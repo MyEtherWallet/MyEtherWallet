@@ -45,13 +45,25 @@ export const useInFocusInput = (inputEl: Ref<HTMLElement | null>) => {
    * Sets the `inFocusInput` to true and focuses the `baseInput`.
    *
    * This function should be called when the input field needs to be focused.
+   *
+   * Callers also bind it to the input's own `@focus`. Chrome on iOS can fire
+   * `focus` synchronously from inside `focus()`, which re-enters this function,
+   * so the nested call skips `focus()` instead of recursing until the stack
+   * overflows (Sentry APP-MEW-WEB-FS).
    */
+  let isFocusing = false
   const setInFocusInput = () => {
     if (isPendingOutOfFocusTimeout.value) {
       stopOutOfFocusTimeout()
     }
     inFocusInput.value = true
-    inputEl.value?.focus()
+    if (isFocusing) return
+    isFocusing = true
+    try {
+      inputEl.value?.focus()
+    } finally {
+      isFocusing = false
+    }
   }
 
   /* The `onBeforeUnmount` lifecycle hook ensures that the out-of-focus timeout
