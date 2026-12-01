@@ -4,8 +4,12 @@
     <div class="w-[624px] flex flex-col items-center justify-center">
       <app-sheet :title="$t('sign-message')">
         <div class="flex items-center flex-col gap-1 pt-6">
+          <!-- `data-private`: what the user signs is theirs. The message and
+               the signature stay out of session replay, here and in the
+               result below. -->
           <app-text-area-legacy
             v-model="message"
+            data-private
             surface="alternative"
             :placeholder="$t('sign_message.enter_message_to_sign')"
             class="w-full"
@@ -41,6 +45,7 @@
                   {{ $t('sign_message.message_label') }}
                 </h3>
                 <div
+                  data-private
                   class="bg-background-default rounded-xl p-4 text-s-14 break-all border border-border-default text-text-subtle"
                 >
                   {{ hexMessage }}
@@ -61,6 +66,7 @@
                   {{ $t('sign_message.signature_label') }}
                 </h3>
                 <div
+                  data-private
                   class="bg-background-default rounded-xl p-4 text-s-12 break-all border border-border-default text-text-subtle font-mono"
                 >
                   {{ signature }}
@@ -85,8 +91,8 @@ import { useToastStore } from '@/stores/toastStore'
 import { ToastType } from '@/types/notification'
 import { storeToRefs } from 'pinia'
 import verifier from '@/utils/verifySignature'
-import type { HexPrefixedString } from '@/providers/types'
 import { toHex } from 'viem'
+import { isUserRejectionError } from '@/utils/walletUtils'
 import { useAccessStore } from '@/stores/accessStore'
 import { analytics, ConnectWalletEvent } from '@/analytics'
 import { captureException } from '@sentry/vue'
@@ -108,7 +114,6 @@ const { wallet, isWatchOnly, walletAddress, isWalletConnected } =
 
 const message = ref('')
 const signedModal = ref(false)
-const signing = ref(false)
 const signature = ref('')
 const hexMessage = computed(() => {
   return selectedChain.value?.type === 'BITCOIN'
@@ -158,17 +163,22 @@ const handleSigner = async () => {
 }
 
 const signMessage = async () => {
-  signing.value = true
   try {
-    wallet.value
-      ?.SignMessage({
-        message: message.value,
-      })
-      .then((sig: HexPrefixedString) => {
-        signature.value = sig
-        signedModal.value = true
-      })
+    const sig = await wallet.value?.SignMessage({ message: message.value })
+    if (sig) {
+      signature.value = sig
+      signedModal.value = true
+    }
   } catch (e) {
+    // Trust Wallet over WalletConnect reports a cancel as -32602 "User
+    // canceled" instead of 4001 (APP-MEW-WEB-1SB)
+    if (isUserRejectionError(e)) {
+      toastStore.addToastMessage({
+        type: ToastType.Info,
+        text: t('common.error.user_canceled_request'),
+      })
+      return
+    }
     toastStore.addToastMessage({
       text: t('sign_message.signing_failed'),
       textSecondary: e instanceof Error ? e.message : String(e),
@@ -185,7 +195,6 @@ const signMessage = async () => {
       })
     }
   }
-  signing.value = false
 }
 
 const cansignMessage = computed(() => {

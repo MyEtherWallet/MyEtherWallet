@@ -80,6 +80,9 @@ export const initAnalytics = async (): Promise<void> => {
     defaultTracking: {
       formInteractions: false,
     },
+    remoteConfig: {
+      fetchRemoteConfig: false,
+    },
   })
 
   const inEU = await isEU()
@@ -94,7 +97,9 @@ export const initAnalytics = async (): Promise<void> => {
   sessionReplay.init(__TMP_HASHED_VERSION__, {
     configServerUrl: configUrl,
     trackServerUrl: sessionReplayUrl,
-    optOut: !consentToTrack,
+    // Read again: the recorder looks at the choice only here, and the user may
+    // have turned tracking off while the region check above was running.
+    optOut: !consentToTrack || !getConsentToTrack(),
     sessionId: sessionId,
     deviceId: deviceId,
     serverZone: inEU ? 'EU' : 'US',

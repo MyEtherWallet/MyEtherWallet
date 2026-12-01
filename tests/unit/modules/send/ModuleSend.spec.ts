@@ -15,6 +15,7 @@ const h = vi.hoisted(() => ({
   /** Moves the form's amount the way the MAX composable does. */
   setAmount: (() => undefined) as (value: string) => void,
   addToastMessage: vi.fn(),
+  isWatchOnly: null as unknown as { value: boolean },
 }))
 
 const SIGNER = '0x1111111111111111111111111111111111111111'
@@ -25,6 +26,7 @@ vi.mock('@/stores/walletStore', async () => {
   const { ref, computed } = await import('vue')
   h.wallet = ref(null)
   h.walletAddress = ref(null)
+  h.isWatchOnly = ref(false)
   return {
     MAIN_TOKEN_CONTRACT: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
     useWalletStore: () => ({
@@ -35,7 +37,7 @@ vi.mock('@/stores/walletStore', async () => {
       ),
       isLoadingBalances: ref(false),
       balanceWei: ref('10000000000000000000'),
-      isWatchOnly: ref(false),
+      isWatchOnly: h.isWatchOnly,
       hasChainBalance: ref(true),
       getTokenBalance: (contract: string) => ({
         contract,
@@ -143,7 +145,7 @@ const AppEnterAmount = {
   name: 'AppEnterAmount',
   props: ['amount'],
   emits: ['update:amount'],
-  template: '<div />',
+  template: '<div><slot name="footer" /></div>',
 }
 const AppSelectTxFee = {
   name: 'AppSelectTxFee',
@@ -172,6 +174,11 @@ const stubs = {
   AppNeedHelp: { template: '<div />' },
   EvmTransactionConfirmation,
   SendInitiatedModal: { template: '<div />' },
+  AppChip: {
+    props: ['label', 'disabled'],
+    template:
+      '<button data-testid="max" :disabled="disabled">{{ label }}</button>',
+  },
 }
 
 type QuoteBody = { to: string; value: string; data: string }
@@ -642,5 +649,34 @@ describe('ModuleSend review', () => {
       expect(wallet.getGasFee).toHaveBeenCalledTimes(1)
       expect(reviewOf(w).props('modelValue')).toBe(true)
     })
+  })
+})
+
+// MEW-2699: MAX shows whenever canUseMax allows it, and stays disabled until a
+// wallet (watch-only included) gives it a balance to size from.
+describe('ModuleSend MAX chip', () => {
+  beforeEach(() => {
+    h.wallet.value = null
+    h.walletAddress.value = null
+    h.isWatchOnly.value = false
+  })
+
+  const maxDisabled = async () => {
+    const w = mount(ModuleSend, {
+      global: { stubs, mocks: { $t: (k: string) => k } },
+    })
+    await flushPromises()
+    return w.get('[data-testid="max"]').attributes('disabled') !== undefined
+  }
+
+  it('is enabled for a watch-only wallet', async () => {
+    h.wallet.value = makeWallet()
+    h.walletAddress.value = SIGNER
+    h.isWatchOnly.value = true
+    expect(await maxDisabled()).toBe(false)
+  })
+
+  it('is visible but disabled with no wallet connected', async () => {
+    expect(await maxDisabled()).toBe(true)
   })
 })

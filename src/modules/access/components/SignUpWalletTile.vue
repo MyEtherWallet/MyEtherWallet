@@ -7,20 +7,15 @@
     class="flex h-12 grow basis-0 cursor-pointer items-center justify-center rounded-12 bg-background-alternative transition-colors hover:bg-background-alternative-hover"
     @click="emit('select', wallet)"
   >
-    <!-- Round brand marks already fill their circle; the wallet avatar would
-         inset them as if they were square logos (same as WalletCard). -->
-    <img
-      v-if="wallet.roundIcon && iconUrl"
-      :src="iconUrl"
-      alt=""
-      class="size-8 shrink-0 rounded-full"
-    />
+    <!-- Every mark fills its circle, so the row reads as one uniform set of
+         circular icons (same as WalletCard). -->
     <AppAvatar
-      v-else
       type="wallet"
       size="m"
+      fit="cover"
       :url="iconUrl"
       :name="displayName"
+      class="shrink-0"
     />
   </button>
 </template>

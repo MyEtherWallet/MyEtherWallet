@@ -67,6 +67,22 @@ export function isWatchOnlyWalletSignError(err: unknown): boolean {
 }
 
 /**
+ * Whether an error is Enkrypt refusing to connect because the extension has no
+ * wallet set up yet. Enkrypt rejects `eth_requestAccounts` with a plain
+ * `{ code: 8546, message: "Enkrypt not initialized" }` object, which the
+ * connect flow wraps as "8546: Enkrypt not initialized" (APP-MEW-WEB-2W).
+ * Wallet-side user state, and the flow already shows "check your wallet".
+ */
+export function isEnkryptNotInitializedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const message = (err as { message?: unknown }).message
+  return (
+    typeof message === 'string' &&
+    /^(?:8546: )?enkrypt not initialized$/i.test(message)
+  )
+}
+
+/**
  * Whether an error is the external "not found rainbowkit" rejection. It is
  * emitted by a wallet's injected in-app-browser detection script (observed on
  * mobile Safari / iOS in-app wallet browsers), never by app code or any bundled
@@ -177,6 +193,13 @@ export function isTrezorHandshakeError(err: unknown): boolean {
 // bundles are served from `app.myetherwallet.com/assets/…`.
 const APP_FRAME_URL =
   /^(?:https?:\/\/(?:(?:[a-z0-9-]+\.)*myetherwallet\.com|localhost|127\.0\.0\.1)(?::\d+)?(?:\/|$)|\/assets\/)/i
+// ...and it must point at a script file. A frame whose URL is the page itself
+// (`https://app.myetherwallet.com/`, `/access`) is an inline script in the HTML
+// document, which is where Chrome iOS attributes the scripts it injects
+// (APP-MEW-WEB-1SP / MEW-2692). Our code always runs from a script file
+// (`/assets/*.js` in prod, `/src/*.ts|vue` in dev). The extension is matched
+// before any `?`/`#`, so a route query like `?token=a.js` doesn't count.
+const SCRIPT_FILE = /^[^?#]*\.(?:[cm]?js|tsx?|vue)(?:[?#]|$)/i
 
 interface SentryFrameLike {
   filename?: unknown
@@ -199,9 +222,10 @@ interface SentryEventLike {
  * reported as if they were ours. Since iOS 16.4 / WebKit masks the source URL
  * of such scripts (`webkit-masked-url://` or an empty URL), the event carries
  * only frames Sentry cannot attribute to a file (rendered as `undefined:LL:CC`).
+ * Chrome iOS instead attributes its injected scripts to the page URL itself.
  *
- * A genuine in-app recursion always leaves at least one frame whose URL is an
- * app origin, so the presence of any app frame keeps the event. This is
+ * A genuine in-app recursion always leaves at least one frame in one of our
+ * script files, so the presence of any app frame keeps the event. This is
  * event-based (not `originalException`-based) because "no app frame" is only
  * reliable on the parsed event frames — the raw exception often has no stack.
  */
@@ -225,7 +249,11 @@ export function isForeignStackOverflow(event: unknown): boolean {
     if (!Array.isArray(frames)) return false
     return frames.some(f => {
       const filename = (f as SentryFrameLike)?.filename
-      return typeof filename === 'string' && APP_FRAME_URL.test(filename)
+      return (
+        typeof filename === 'string' &&
+        APP_FRAME_URL.test(filename) &&
+        SCRIPT_FILE.test(filename)
+      )
     })
   })
   return !hasAppFrame
@@ -358,6 +386,38 @@ export function isLockedDeviceError(err: unknown): boolean {
   if (e.name === 'LockedDeviceError') return true
   const message = typeof e.message === 'string' ? e.message.toLowerCase() : ''
   return message.includes('0x5515') || message.includes('locked device')
+}
+
+const LEDGER_APP_NOT_OPEN_STATUS_CODES = [0x6511, 0x6e00, 0x6e01]
+const LEDGER_APP_NOT_OPEN_MESSAGE_MARKERS = [
+  '0x6511',
+  '0x6e00',
+  '0x6e01',
+  'cla_not_supported',
+]
+
+/**
+ * Whether the Ledger rejected a request because the required app isn't open.
+ * Device state the flows already toast (`common.error.ledger_app_not_open`),
+ * so it is unactionable noise (APP-MEW-WEB-AT / APP-MEW-WEB-4A).
+ */
+export function isLedgerAppNotOpenError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const { statusCode, message } = err as {
+    statusCode?: unknown
+    message?: unknown
+  }
+  if (
+    typeof statusCode === 'number' &&
+    LEDGER_APP_NOT_OPEN_STATUS_CODES.includes(statusCode)
+  ) {
+    return true
+  }
+  const lowerCaseMessage =
+    typeof message === 'string' ? message.toLowerCase() : ''
+  return LEDGER_APP_NOT_OPEN_MESSAGE_MARKERS.some(marker =>
+    lowerCaseMessage.includes(marker),
+  )
 }
 
 /**

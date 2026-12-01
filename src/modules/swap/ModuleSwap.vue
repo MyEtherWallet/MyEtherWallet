@@ -56,9 +56,7 @@
         :to-loading="toLoadingState"
         :show-balance="isWalletConnected"
         :is-pristine="isPristine"
-        :show-quick-actions="
-          isWalletConnected && !isWatchOnly && !!fromTokenSelected
-        "
+        :show-quick-actions="!!fromTokenSelected"
         :max-disabled="!canUseMax()"
         :show-from-network="!isSwapView"
         :from-chains="fromChains"
@@ -145,6 +143,9 @@
       :swap-info="swapInfo || undefined"
       :swap-gas-fee-quote="swapGasFeeQuote || undefined"
       :swap-fee-error="swapFeeError"
+      :expires-at="quoteExpiresAt ?? undefined"
+      :suppress-decline-tracking="quoteRefreshFailed"
+      @expired="refreshExpiredQuote"
     />
     <!--
       Fed from the snapshot taken when the user confirmed the offer, not from
@@ -210,6 +211,9 @@ const {
   bestOfferSelectionOpen,
   swapInitiatedOpen,
   txProceeding,
+  quoteExpiresAt,
+  quoteRefreshFailed,
+  refreshExpiredQuote,
   isSwapView,
   isCrossChain,
   parsedFromTokens,
