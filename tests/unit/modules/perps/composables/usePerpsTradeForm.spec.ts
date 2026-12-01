@@ -375,6 +375,80 @@ describe('usePerpsTradeForm — hide disabled tokens (MEW-2025)', () => {
   })
 })
 
+describe('usePerpsTradeForm — panel price change and % presets (MEW-2661)', () => {
+  const contract = (priceChangePercent?: string) =>
+    ({
+      market: 'AAA-USD',
+      baseCurrency: 'AAA',
+      quoteCurrency: 'USD',
+      disabled: false,
+      usdVolume: '0',
+      priceChangePercent,
+      bid: '10',
+      ask: '10',
+      tags: [],
+    }) as unknown as Contract
+
+  beforeEach(() => {
+    walletMenuState.selectedTradeOrderSide = 'buy'
+    walletMenuState.selectedTradeManageMode = null
+    walletMenuState.selectedTradeTokenSymbol = 'AAA-USD'
+  })
+
+  afterEach(() => {
+    mockContracts.contracts.value = []
+    mockPerpsState.balance.value = null
+  })
+
+  it('reads the 24h change from the contract', () => {
+    mockContracts.contracts.value = [contract('-1.57')]
+    expect(usePerpsTradeForm().priceChange.value).toBe(-1.57)
+  })
+
+  it('has no change when the contract does not report one', () => {
+    mockContracts.contracts.value = [contract(undefined)]
+    expect(usePerpsTradeForm().priceChange.value).toBeNull()
+  })
+
+  it('fills a % of the available margin when there is no max order size yet', () => {
+    mockContracts.contracts.value = [contract('0')]
+    mockPerpsState.balance.value = { availableMargin: '200' } as PerpsBalance
+    const form = usePerpsTradeForm()
+    form.setPercentage(25)
+    expect(form.inputAmount.value).toBe('50.00')
+    expect(form.sliderValue.value).toBe(25)
+  })
+
+  it('never fills more than the available margin', () => {
+    mockContracts.contracts.value = [contract('0')]
+    mockPerpsState.balance.value = {
+      availableMargin: '45.717758',
+    } as PerpsBalance
+    const form = usePerpsTradeForm()
+    form.setPercentage(100)
+    expect(form.inputAmount.value).toBe('45.71')
+  })
+
+  it('floors without binary float drift (0.29 stays 0.29)', () => {
+    mockContracts.contracts.value = [contract('0')]
+    mockPerpsState.balance.value = { availableMargin: '0.29' } as PerpsBalance
+    const form = usePerpsTradeForm()
+    form.setPercentage(100)
+    expect(form.inputAmount.value).toBe('0.29')
+  })
+
+  it('blocks a market order when the market has no quote', () => {
+    mockContracts.contracts.value = [
+      { ...contract('0'), bid: undefined, ask: undefined } as Contract,
+    ]
+    mockPerpsState.balance.value = { availableMargin: '200' } as PerpsBalance
+    const form = usePerpsTradeForm()
+    form.inputAmount.value = '50'
+    expect(form.orderSize.value).toBe('0')
+    expect(form.submitDisabled.value).toBe(true)
+  })
+})
+
 describe('usePerpsTradeForm — ignores a prefill with no perps market', () => {
   const makeContract = (market: string) =>
     ({
@@ -595,5 +669,54 @@ describe('triggerOrderPriceErrorKey (MEW-2075)', () => {
       triggerOrderPriceErrorKey('insufficient margin available'),
     ).toBeNull()
     expect(triggerOrderPriceErrorKey('')).toBeNull()
+  })
+})
+
+// MEW-2684 review: a position whose direction is missing or 'neutral' now
+// renders in the positions table, so its Close action must not fall back to a
+// buy order. Close stays disabled and the handler never submits.
+describe('usePerpsTradeForm — close with an unknown direction (MEW-2684)', () => {
+  const position = (direction?: string) =>
+    ({
+      market: 'AAPL-USD',
+      netQuantity: '1',
+      ...(direction ? { direction } : {}),
+    }) as unknown as Position
+
+  beforeEach(() => {
+    walletMenuState.selectedTradeOrderSide = 'buy'
+    walletMenuState.selectedTradeManageMode = null
+    walletMenuState.selectedTradeTokenSymbol = 'AAPL-USD'
+    mockPerpsState.markets.value = []
+  })
+
+  afterEach(() => {
+    mockPerpsState.positions.value = []
+  })
+
+  it.each([undefined, 'neutral'])(
+    'disables Close and does not submit when direction is %s',
+    async direction => {
+      mockPerpsState.positions.value = [position(direction)]
+      const form = usePerpsTradeForm()
+      form.closeSliderValue.value = 100
+
+      expect(form.closeDisabled.value).toBe(true)
+      // Confirm from an already-open modal: no order, and the modal stays open
+      // with an error instead of closing as if the close succeeded.
+      form.showCloseConfirmModal.value = true
+      await form.confirmAndClosePosition()
+      expect(form.isClosing.value).toBe(false)
+      expect(form.closeError.value).toBe('perps.errors.close-position-failed')
+      expect(form.showCloseConfirmModal.value).toBe(true)
+    },
+  )
+
+  it('keeps Close enabled for a known direction', () => {
+    mockPerpsState.positions.value = [position('long')]
+    const form = usePerpsTradeForm()
+    form.closeSliderValue.value = 100
+
+    expect(form.closeDisabled.value).toBe(false)
   })
 })

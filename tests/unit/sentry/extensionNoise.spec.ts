@@ -10,6 +10,7 @@ import {
   isBluetoothGattDisconnectedError,
   isCoinNotFoundApiError,
   isEip6963NullProviderError,
+  isEnkryptNotInitializedError,
   isExpectedTradeClientError,
   isExtensionContextInvalidatedError,
   isExtensionOrProviderError,
@@ -31,6 +32,7 @@ import {
   isWatchOnlyWalletSignError,
 } from '@/sentry/extensionNoise'
 import { describeMewApiFetchError } from '@/utils/mewApiFetchError'
+import { toReportableWalletError } from '@/utils/walletUtils'
 import configs from '@/configs'
 
 describe('isExtensionOrProviderError', () => {
@@ -415,6 +417,59 @@ describe('isForeignStackOverflow', () => {
         ]),
       ),
     ).toBe(true)
+  })
+
+  it('is true when every frame is the page document URL (Chrome iOS injected script)', () => {
+    // APP-MEW-WEB-1SP / 1SN / 1GE: Chrome Mobile iOS injects a script into the
+    // page and its frames carry the document URL itself, not a script file.
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'https://app.myetherwallet.com/' },
+        ]),
+      ),
+    ).toBe(true)
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'https://app.myetherwallet.com/access' },
+          { filename: 'https://app.myetherwallet.com/' },
+        ]),
+      ),
+    ).toBe(true)
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'https://app.myetherwallet.com/portfolio/stock/USHYon' },
+          { filename: '/access' },
+          { filename: 'https://app.myetherwallet.com/swap?token=a.js' },
+        ]),
+      ),
+    ).toBe(true)
+  })
+
+  it('is FALSE when a real bundle frame sits among document-URL frames', () => {
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'https://app.myetherwallet.com/access' },
+          { filename: '[native code]' },
+          {
+            filename: 'https://app.myetherwallet.com/assets/index-CdBOKFxJ.js',
+          },
+        ]),
+      ),
+    ).toBe(false)
+  })
+
+  it('is FALSE for a dev-server module frame with a query string', () => {
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'http://localhost:5173/src/App.vue?t=1732100000000' },
+        ]),
+      ),
+    ).toBe(false)
   })
 
   it('is FALSE for a non-stack-overflow error, even with no app frame', () => {
@@ -1321,5 +1376,46 @@ describe('isWatchOnlyWalletSignError', () => {
     expect(isWatchOnlyWalletSignError(null)).toBe(false)
     expect(isWatchOnlyWalletSignError(MSG)).toBe(false)
     expect(isWatchOnlyWalletSignError({ message: 42 })).toBe(false)
+  })
+})
+
+describe('isEnkryptNotInitializedError', () => {
+  // APP-MEW-WEB-2W: Enkrypt rejects the connect request with a plain
+  // { code: 8546, message } object when the extension has no wallet set up yet.
+  const rejection = { code: 8546, message: 'Enkrypt not initialized' }
+
+  it('is true for the exact production payload (connect flow wraps the rejection)', () => {
+    // What useConnectWallet hands to captureException: "8546: Enkrypt not initialized"
+    expect(
+      isEnkryptNotInitializedError(toReportableWalletError(rejection)),
+    ).toBe(true)
+  })
+
+  it('is true for the raw plain-object rejection', () => {
+    expect(isEnkryptNotInitializedError(rejection)).toBe(true)
+  })
+
+  it('is false for other Enkrypt errors, app errors and non-matching inputs', () => {
+    expect(
+      isEnkryptNotInitializedError({
+        code: 8546,
+        message:
+          'Enkrypt: Geo restricted https://www.myetherwallet.com/blocked',
+      }),
+    ).toBe(false)
+    expect(
+      isEnkryptNotInitializedError(new Error('Store not initialized')),
+    ).toBe(false)
+    // A distinct failure that only mentions the phrase must still be reported.
+    expect(
+      isEnkryptNotInitializedError(
+        new Error(
+          'Unexpected failure after Enkrypt not initialized: recovery failed',
+        ),
+      ),
+    ).toBe(false)
+    expect(isEnkryptNotInitializedError(null)).toBe(false)
+    expect(isEnkryptNotInitializedError('Enkrypt not initialized')).toBe(false)
+    expect(isEnkryptNotInitializedError({ message: 42 })).toBe(false)
   })
 })
