@@ -4,42 +4,42 @@ self.__precacheManifest = (self.__precacheManifest || []).concat([
     "url": ".well-known/security.txt"
   },
   {
-    "url": "app.32f804ced4cccbdad62d.js"
+    "url": "app.acad0f87c7a314d5e2ab.js"
   },
   {
-    "revision": "20ac00b282a1c2fe7fd7",
+    "revision": "f6e95fc04a9fd862e6c1",
     "url": "css/app.7415e366.css"
   },
   {
-    "revision": "1b7d482826ba82e5af11",
+    "revision": "ae12febba314ca949738",
     "url": "css/chunk-052b1007.06a7cc71.css"
   },
   {
-    "revision": "8239c3f6983b57b380a0",
+    "revision": "7ad586c84ac9bda9421d",
     "url": "css/chunk-100ca42c.e3aa2322.css"
   },
   {
-    "revision": "67e047ff9c612624d861",
+    "revision": "ff4d71fa278980add63b",
     "url": "css/chunk-14f082da.03c5832c.css"
   },
   {
-    "revision": "f07a817ce21afe16e8f4",
-    "url": "css/chunk-4e2826fc.e23eab0f.css"
+    "revision": "d9038b38d586a9f325b0",
+    "url": "css/chunk-4c91860d.8b8edd9c.css"
   },
   {
-    "revision": "1559e4278f35addb2176",
+    "revision": "2adcb742a00a95fb7f80",
     "url": "css/chunk-7542466c.9f04a4b1.css"
   },
   {
-    "revision": "3827408f3650733157e5",
+    "revision": "0fdccb1be22eacaf22df",
     "url": "css/chunk-8c59f1ea.4715fd41.css"
   },
   {
-    "revision": "2eec33bba1f2389168a9",
+    "revision": "e9a66298f3b13164aa24",
     "url": "css/chunk-de49ea2c.fd0e00b9.css"
   },
   {
-    "revision": "8211ec4ec3664fd99d49",
+    "revision": "80e1afefd69e3ce9189b",
     "url": "css/dapp.8433a41d.css"
   },
   {
@@ -2439,52 +2439,52 @@ self.__precacheManifest = (self.__precacheManifest || []).concat([
     "url": "index.css"
   },
   {
-    "revision": "1b7d482826ba82e5af11",
-    "url": "js/chunk-052b1007.34db392c.js"
+    "revision": "ae12febba314ca949738",
+    "url": "js/chunk-052b1007.2daabb2d.js"
   },
   {
-    "revision": "8239c3f6983b57b380a0",
-    "url": "js/chunk-100ca42c.bb7b8874.js"
+    "revision": "7ad586c84ac9bda9421d",
+    "url": "js/chunk-100ca42c.a1b8cb47.js"
   },
   {
-    "revision": "67e047ff9c612624d861",
-    "url": "js/chunk-14f082da.8eabbd41.js"
+    "revision": "ff4d71fa278980add63b",
+    "url": "js/chunk-14f082da.2e77e3f0.js"
   },
   {
-    "revision": "c488fd37ab1bba37bf7d",
-    "url": "js/chunk-2d21f46d.136b7f86.js"
+    "revision": "e5fe4122e8e494390d79",
+    "url": "js/chunk-2d21f46d.16b35c64.js"
   },
   {
-    "revision": "083d22c7afe3e21933d8",
-    "url": "js/chunk-2d221825.1fe38b1a.js"
+    "revision": "50ce12bd4d7e9e232d14",
+    "url": "js/chunk-2d221825.e27d845e.js"
   },
   {
     "revision": "e693be1a76052ae256ce",
     "url": "js/chunk-392c02ce.883f1036.js"
   },
   {
-    "revision": "f07a817ce21afe16e8f4",
-    "url": "js/chunk-4e2826fc.11e61dc1.js"
+    "revision": "d9038b38d586a9f325b0",
+    "url": "js/chunk-4c91860d.2dc19042.js"
   },
   {
-    "revision": "1559e4278f35addb2176",
-    "url": "js/chunk-7542466c.dfb3097e.js"
+    "revision": "2adcb742a00a95fb7f80",
+    "url": "js/chunk-7542466c.40b25296.js"
   },
   {
     "revision": "5e6a93ac0f3dbe46a858",
     "url": "js/chunk-804ded24.92387772.js"
   },
   {
-    "revision": "3827408f3650733157e5",
-    "url": "js/chunk-8c59f1ea.3be89945.js"
+    "revision": "0fdccb1be22eacaf22df",
+    "url": "js/chunk-8c59f1ea.a7807033.js"
   },
   {
-    "revision": "2eec33bba1f2389168a9",
-    "url": "js/chunk-de49ea2c.5fb0f2e9.js"
+    "revision": "e9a66298f3b13164aa24",
+    "url": "js/chunk-de49ea2c.a2a4bacb.js"
   },
   {
-    "revision": "8211ec4ec3664fd99d49",
-    "url": "js/dapp.526930ad.js"
+    "revision": "80e1afefd69e3ce9189b",
+    "url": "js/dapp.d9145189.js"
   },
   {
     "revision": "c602a56b31026e37801043eac8f574a9",

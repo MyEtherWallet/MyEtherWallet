@@ -15,10 +15,10 @@ importScripts("workbox-v4.3.1/workbox-sw.js");
 workbox.setConfig({modulePathPrefix: "workbox-v4.3.1"});
 
 importScripts(
-  "precache-manifest.a28fa7b55944138fc854f4b0fbf782d5.js"
+  "precache-manifest.6355d15e83d17837454802a57f8cc1ed.js"
 );
 
-workbox.core.setCacheNameDetails({prefix: "myetherwallet-6.9.28"});
+workbox.core.setCacheNameDetails({prefix: "myetherwallet-6.9.29"});
 
 workbox.core.skipWaiting();
 
