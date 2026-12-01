@@ -29,6 +29,9 @@ const toastStore = useToastStore()
  *
  * @example Small copy button with a custom label
  * <app-btn-copy size="s" icon-size="xxs" copyValue="0x1234" label="Copy Important value: 1234" />
+ *
+ * @example Copy a secret without showing it in the toast
+ * <app-btn-copy :copy-value="pairingLink" hide-value />
  */
 const props = defineProps({
   /**
@@ -43,6 +46,14 @@ const props = defineProps({
   copyValue: {
     type: String,
     default: '',
+  },
+  /**
+   * @hideValue Leaves the copied value out of the confirmation toast, for a
+   * value that must not be shown or end up in a session replay.
+   */
+  hideValue: {
+    type: Boolean,
+    default: false,
   },
   size: {
     type: String as PropType<BtnIconSize>,
@@ -66,7 +77,7 @@ const copyClick = async (payload: MouseEvent) => {
     await navigator.clipboard.writeText(props.copyValue)
     toastStore.addToastMessage({
       text: `${t('common.copied_to_clipboard')}`,
-      hash: props.copyValue,
+      hash: props.hideValue ? undefined : props.copyValue,
     })
     emit('copy', payload)
   } catch (err) {

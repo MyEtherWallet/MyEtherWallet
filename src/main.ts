@@ -32,6 +32,7 @@ import {
   isForeignStackOverflow,
   isIndexedDbMutationError,
   isInvalidWalletAddressError,
+  isLedgerAppNotOpenError,
   isLockedDeviceError,
   isMetaMaskSdkDecryptError,
   isMetaMaskSdkUndefinedProviderError,
@@ -131,6 +132,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
         isExtensionOrProviderError(originalException) ||
         isIndexedDbMutationError(originalException) ||
         isInvalidWalletAddressError(originalException) ||
+        // Ledger app not open (0x6511 / 0x6e00 / 0x6e01) — device state,
+        // already toasted by the flow (APP-MEW-WEB-AT / APP-MEW-WEB-4A).
+        isLedgerAppNotOpenError(originalException) ||
         // Ledger "locked device" (0x5515) — hardware/user-state error, already
         // shown to the user as a toast; unactionable noise (APP-MEW-WEB-BH).
         isLockedDeviceError(originalException) ||
@@ -194,6 +198,13 @@ if (dsn && process.env.NODE_ENV === 'production') {
     integrations: [
       browserTracingIntegration({ router }),
       replayIntegration({
+        // Replays exist to explain errors and are kept for every user,
+        // whatever their tracking choice, so they hold no readable content.
+        // The first three are the SDK defaults, spelled out so an upgrade
+        // cannot loosen them; `block` leaves marked elements out altogether.
+        maskAllText: true,
+        maskAllInputs: true,
+        blockAllMedia: true,
         block: ['[data-private]'],
       }),
       vueIntegration({
@@ -212,9 +223,10 @@ if (dsn && process.env.NODE_ENV === 'production') {
       /^https?:\/\/www\.app\.beta\.myetherwallet\.com(?:\/|$)/,
       /^https?:\/\/app\.beta\.myetherwallet\.com(?:\/|$)/,
     ],
-    // Session Replay
-    replaysSessionSampleRate: 0.1, // This sets the sample rate at 10%. You may want to change it to 100% while in development and then sample at a lower rate in production.
-    replaysOnErrorSampleRate: 1.0, // If you're not already sampling the entire session, change the sample rate to 100% when sampling sessions where errors occur.
+    // Session Replay: only sessions in which an error is reported are kept.
+    // Ordinary sessions are never uploaded.
+    replaysSessionSampleRate: 0,
+    replaysOnErrorSampleRate: 1.0,
 
     enableLogs: true,
   })

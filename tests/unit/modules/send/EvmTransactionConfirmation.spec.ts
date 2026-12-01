@@ -66,7 +66,7 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-const mountReview = async () => {
+const mountReview = async (signedTx = '0x02') => {
   const w = mount(EvmTransactionConfirmation, {
     props: {
       modelValue: false,
@@ -78,7 +78,7 @@ const mountReview = async () => {
       toToken: { symbol: 'ETH' } as never,
       toAmount: '0.1',
       toAmountFiat: '300',
-      signedTx: '0x02',
+      signedTx,
     },
     global: {
       stubs: {
@@ -257,4 +257,56 @@ describe('EvmTransactionConfirmation with a WalletConnect wallet that signs with
     expect(wallet.SendTransaction).not.toHaveBeenCalled()
     expect(w.findComponent(AppBaseButton).props('isLoading')).toBe(false)
   })
+})
+
+describe('EvmTransactionConfirmation signing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const PRE_SIGNED_TX = '0x02000000000101'
+  const UNSIGNED_TX = '70736274ff01'
+  const DEVICE_SIGNED_TX = '0x02000000000102'
+
+  const makeWallet = (walletType: WalletType) => ({
+    getWalletType: () => walletType,
+    SignTransaction: vi.fn(() => Promise.resolve({ signed: DEVICE_SIGNED_TX })),
+    broadcastTransaction: vi.fn(() => Promise.resolve('txid')),
+  })
+
+  const confirmSend = async (signedTx: string) => {
+    const w = await mountReview(signedTx)
+    await w.findComponent(AppBaseButton).trigger('click')
+    await flushPromises()
+    return w
+  }
+
+  // APP-MEW-WEB-1RV: the Send panel already signs for these wallets, and the
+  // Bitcoin signer can't parse its own signed output as a PSBT.
+  it.each([WalletType.MNEMONIC, WalletType.PRIVATE_KEY])(
+    'broadcasts the pre-signed tx without signing again for %s wallets',
+    async walletType => {
+      const wallet = makeWallet(walletType)
+      h.wallet.value = wallet
+
+      const w = await confirmSend(PRE_SIGNED_TX)
+
+      expect(wallet.SignTransaction).not.toHaveBeenCalled()
+      expect(wallet.broadcastTransaction).toHaveBeenCalledWith(PRE_SIGNED_TX)
+      expect(w.emitted('tx-sent')).toEqual([['txid']])
+    },
+  )
+
+  it.each([WalletType.LEDGER, WalletType.TREZOR])(
+    'signs on confirm for %s wallets',
+    async walletType => {
+      const wallet = makeWallet(walletType)
+      h.wallet.value = wallet
+
+      await confirmSend(UNSIGNED_TX)
+
+      expect(wallet.SignTransaction).toHaveBeenCalledWith(UNSIGNED_TX)
+      expect(wallet.broadcastTransaction).toHaveBeenCalledWith(DEVICE_SIGNED_TX)
+    },
+  )
 })

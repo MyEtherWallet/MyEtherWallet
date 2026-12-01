@@ -234,19 +234,22 @@ const confirmTransaction = async () => {
     if (!wallet.value) {
       return
     }
-    showApproveMessage.value = !(
-      wallet.value?.getWalletType() === WalletType.PRIVATE_KEY ||
-      wallet.value?.getWalletType() === WalletType.MNEMONIC
-    )
+    const walletType = wallet.value.getWalletType()
+    // The parent already signed for these; a second pass breaks Bitcoin.
+    const isPreSigned =
+      walletType === WalletType.PRIVATE_KEY ||
+      walletType === WalletType.MNEMONIC
+    showApproveMessage.value = !isPreSigned
     signing.value = true
     // This is done because the modal needs to be shown and the user needs to actually
     // consent to signing the transaction. A wallet that can sign without
     // sending answers here, which is what lets a closed review drop it.
-    const send = await signForSend(
-      wallet.value,
-      props.signedTx as HexPrefixedString,
-      { isAbandoned },
-    )
+    // A pre-signed transaction only needs broadcasting.
+    const activeWallet = wallet.value
+    const serializedTx = props.signedTx as HexPrefixedString
+    const send = isPreSigned
+      ? () => activeWallet.broadcastTransaction(serializedTx)
+      : await signForSend(activeWallet, serializedTx, { isAbandoned })
     if (isAbandoned()) return
 
     // TODO: handle hash for user
