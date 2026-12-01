@@ -388,6 +388,38 @@ export function isLockedDeviceError(err: unknown): boolean {
   return message.includes('0x5515') || message.includes('locked device')
 }
 
+const LEDGER_APP_NOT_OPEN_STATUS_CODES = [0x6511, 0x6e00, 0x6e01]
+const LEDGER_APP_NOT_OPEN_MESSAGE_MARKERS = [
+  '0x6511',
+  '0x6e00',
+  '0x6e01',
+  'cla_not_supported',
+]
+
+/**
+ * Whether the Ledger rejected a request because the required app isn't open.
+ * Device state the flows already toast (`common.error.ledger_app_not_open`),
+ * so it is unactionable noise (APP-MEW-WEB-AT / APP-MEW-WEB-4A).
+ */
+export function isLedgerAppNotOpenError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const { statusCode, message } = err as {
+    statusCode?: unknown
+    message?: unknown
+  }
+  if (
+    typeof statusCode === 'number' &&
+    LEDGER_APP_NOT_OPEN_STATUS_CODES.includes(statusCode)
+  ) {
+    return true
+  }
+  const lowerCaseMessage =
+    typeof message === 'string' ? message.toLowerCase() : ''
+  return LEDGER_APP_NOT_OPEN_MESSAGE_MARKERS.some(marker =>
+    lowerCaseMessage.includes(marker),
+  )
+}
+
 /**
  * Whether an error is mew-api's "CoinGecko coin not found" 400 — returned
  * when a user navigates directly to (or shares) a `/token/<symbol>` URL for a
