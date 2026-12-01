@@ -204,7 +204,7 @@ describe('TradeAmountCard', () => {
   it('shows a feedback error on its own line once it is visible, leaving the red conversion in the info row', async () => {
     vi.useFakeTimers()
     try {
-      const message = 'Minimum to trade OIP is $10'
+      const message = 'Minimum trade for pair is 10$'
       const card = mountCard({ feedbackError: true })
       const info = () => card.get('[data-testid="transaction-input-card-info"]')
 
@@ -254,7 +254,7 @@ describe('TradeAmountCard', () => {
       const buySide = mountCard({ side: 'buy', feedbackError: true })
       await buySide.setProps({
         amount: '9.99',
-        error: 'Minimum to trade OIP is $10',
+        error: 'Minimum trade for pair is 10$',
       })
       await settle()
       expect(buySide.find(FEEDBACK).exists()).toBe(false)
