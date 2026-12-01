@@ -2,8 +2,11 @@
   <div
     ref="pillRef"
     class="relative w-full flex items-center justify-between bg-white border-1 border-border-default rounded-full px-3 py-2"
+    @mouseenter="onHoverStart"
+    @mouseleave="onHoverEnd"
   >
-    <!-- The whole pill toggles the popover. The popover holds a link and a close
+    <!-- Hovering the pill opens the popover; clicking anywhere on it pins it
+         open (or closes a pinned one). The popover holds a link and a close
          button, so it can't live inside a <button>: this one covers the pill
          underneath the (click-through) labels instead. -->
     <button
@@ -11,7 +14,7 @@
       :aria-label="$t('trade.market_status.info_label')"
       :aria-expanded="infoOpen"
       class="absolute inset-0 rounded-full hoverNoBG"
-      @click="infoOpen = !infoOpen"
+      @click="onClick"
     />
     <div class="relative flex items-center gap-1 pointer-events-none">
       <p
@@ -55,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onClickOutside, onKeyStroke } from '@vueuse/core'
 import TradeMarketStatusPopover from './TradeMarketStatusPopover.vue'
 import type { TimelineSessionRanges } from './TradeMarketTimeline.vue'
@@ -88,6 +91,41 @@ onClickOutside(pillRef, () => {
 onKeyStroke('Escape', () => {
   if (infoOpen.value) infoOpen.value = false
 })
+
+// Hover opens it, leaving closes it after a short grace period (so the pointer
+// can cross the gap into the popover, which lives inside the pill). A click
+// pins it: it then stays until a second click, the X, Esc or an outside click.
+const HOVER_CLOSE_DELAY_MS = 150
+const pinned = ref(false)
+let closeTimer: ReturnType<typeof setTimeout> | undefined
+const cancelClose = () => {
+  clearTimeout(closeTimer)
+  closeTimer = undefined
+}
+const onHoverStart = () => {
+  cancelClose()
+  infoOpen.value = true
+}
+const onHoverEnd = () => {
+  if (pinned.value) return
+  cancelClose()
+  closeTimer = setTimeout(() => (infoOpen.value = false), HOVER_CLOSE_DELAY_MS)
+}
+const onClick = () => {
+  cancelClose()
+  if (infoOpen.value && pinned.value) {
+    infoOpen.value = false
+  } else {
+    infoOpen.value = true
+    pinned.value = true
+  }
+}
+// However it closes (X, Esc, outside click, second click), the next hover
+// starts unpinned.
+watch(infoOpen, open => {
+  if (!open) pinned.value = false
+})
+onBeforeUnmount(cancelClose)
 
 const isLimited = computed(() =>
   ['premarket', 'postmarket', 'overnight', 'weekend'].includes(props.status),
