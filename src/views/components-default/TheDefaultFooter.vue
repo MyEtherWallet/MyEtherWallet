@@ -7,21 +7,19 @@
             <a href="https://www.myetherwallet.com/about" @click="trackAboutUs"
               >About us</a
             >
-            <a
-              href="https://www.myetherwallet.com/careers"
-              @click="trackCareers"
+            <a href="https://v6.myetherwallet.com/careers" @click="trackCareers"
               >Careers</a
             >
             <a
-              href="https://www.myetherwallet.com/how-it-works"
+              href="https://v6.myetherwallet.com/how-it-works"
               @click="trackHowItWorks"
               >How it works</a
             >
-            <a href="https://www.myetherwallet.com/team" @click="trackTeam"
+            <a href="https://v6.myetherwallet.com/team" @click="trackTeam"
               >Team</a
             >
             <a
-              href="https://www.myetherwallet.com/advertise-with-us"
+              href="https://v6.myetherwallet.com/advertise-with-us"
               @click="trackAdvertiseWithUs"
               >Advertise With Us</a
             >
@@ -61,7 +59,7 @@
               >Enkrypt</a
             >
             <a
-              href="https://www.myetherwallet.com/wallet/access"
+              href="https://app.myetherwallet.com"
               target="_blank"
               @click="trackPortfolio"
               >MEW Portfolio Manager</a
@@ -80,7 +78,7 @@
             >
 
             <a
-              href="https://www.myetherwallet.com/presskit"
+              href="https://v6.myetherwallet.com/presskit"
               @click="trackPressKit"
               >Press Kit</a
             >
@@ -107,17 +105,17 @@
               >Security Policy</a
             >
             <a
-              href="https://www.myetherwallet.com/tools?tool=verify"
+              href="https://v6.myetherwallet.com/tools?tool=verify"
               @click="trackVerifyMessage"
               >Verify Message</a
             >
             <a
-              href="https://www.myetherwallet.com/tools?tool=convert"
+              href="https://v6.myetherwallet.com/tools?tool=convert"
               @click="trackConvertUnits"
               >Convert Units</a
             >
             <a
-              href="https://www.myetherwallet.com/tools?tool=offline"
+              href="https://v6.myetherwallet.com/tools?tool=offline"
               @click="trackSendOfflineHelper"
               >Send Offline Helper</a
             >
