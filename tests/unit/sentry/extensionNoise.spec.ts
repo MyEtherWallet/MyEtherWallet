@@ -17,6 +17,7 @@ import {
   isForeignStackOverflow,
   isIndexedDbMutationError,
   isInvalidWalletAddressError,
+  isLedgerAppNotOpenError,
   isLockedDeviceError,
   isMetaMaskSdkDecryptError,
   isMetaMaskSdkUndefinedProviderError,
@@ -843,6 +844,63 @@ describe('isLockedDeviceError', () => {
     expect(isLockedDeviceError(undefined)).toBe(false)
     expect(isLockedDeviceError('Locked device (0x5515)')).toBe(false)
     expect(isLockedDeviceError({ message: 42 })).toBe(false)
+  })
+})
+
+describe('isLedgerAppNotOpenError', () => {
+  it('drops the TransportStatusError by status code (APP-MEW-WEB-AT)', () => {
+    const err = Object.assign(
+      new Error('Ledger device: UNKNOWN_ERROR (0x6511)'),
+      { name: 'TransportStatusError', statusCode: 0x6511 },
+    )
+    expect(isLedgerAppNotOpenError(err)).toBe(true)
+  })
+
+  it('matches every app-not-open status code without a message', () => {
+    expect(isLedgerAppNotOpenError({ statusCode: 0x6511 })).toBe(true)
+    expect(isLedgerAppNotOpenError({ statusCode: 0x6e00 })).toBe(true)
+    expect(isLedgerAppNotOpenError({ statusCode: 0x6e01 })).toBe(true)
+  })
+
+  it('matches the message shape on a plain Error', () => {
+    // The send flow rethrows a lowercased message without the status code.
+    expect(
+      isLedgerAppNotOpenError(
+        new Error('ledger device: unknown_error (0x6511)'),
+      ),
+    ).toBe(true)
+    expect(
+      isLedgerAppNotOpenError(
+        new Error('Ledger device: CLA_NOT_SUPPORTED (0x6e00)'),
+      ),
+    ).toBe(true)
+  })
+
+  it('is false for other Ledger status codes and unrelated errors', () => {
+    expect(
+      isLedgerAppNotOpenError(
+        Object.assign(new Error('Ledger device: UNKNOWN_APDU (0x6d02)'), {
+          statusCode: 0x6d02,
+        }),
+      ),
+    ).toBe(false)
+    expect(
+      isLedgerAppNotOpenError(
+        new Error('Ledger device: Locked device (0x5515)'),
+      ),
+    ).toBe(false)
+    expect(
+      isLedgerAppNotOpenError(
+        new TypeError("Cannot read properties of undefined (reading 'x')"),
+      ),
+    ).toBe(false)
+  })
+
+  it('handles non-error inputs', () => {
+    expect(isLedgerAppNotOpenError(null)).toBe(false)
+    expect(isLedgerAppNotOpenError(undefined)).toBe(false)
+    expect(isLedgerAppNotOpenError('UNKNOWN_ERROR (0x6511)')).toBe(false)
+    expect(isLedgerAppNotOpenError({ message: 42 })).toBe(false)
   })
 })
 
