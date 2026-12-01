@@ -110,6 +110,13 @@ describe('TheDepositDialog', () => {
     trackDepositEvent.mockClear()
   })
 
+  it('caps the modal at the desktop width so it does not stretch on wide phones', () => {
+    // AppModal forwards class to its panel; below sm the panel is full width.
+    expect(factory().findComponent({ name: 'AppModal' }).classes()).toContain(
+      'max-w-120',
+    )
+  })
+
   it('puts the chain title and description in the left-aligned modal header', () => {
     const w = factory()
     const modal = w.findComponent({ name: 'AppModal' })

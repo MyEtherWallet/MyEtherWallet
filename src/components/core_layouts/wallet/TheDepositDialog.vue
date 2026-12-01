@@ -5,6 +5,7 @@
     :title="$t('common.deposit_title', { chain: chainName })"
     :subtitle="$t('common.deposit_description', { chain: chainName })"
     header-align="left"
+    class="max-w-120"
   >
     <div
       v-if="walletAddress"
