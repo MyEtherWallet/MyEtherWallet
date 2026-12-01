@@ -45,7 +45,9 @@
         </div>
         <div class="flex items-center gap-1 text-base font-semibold">
           <span>{{ $t('wc_dialog.or_copy_link') }}</span>
-          <AppBtnCopy v-if="uri" :copy-value="uri" />
+          <!-- `hide-value`: the "copied" toast would otherwise print the
+               pairing link as plain text, outside the private box above. -->
+          <AppBtnCopy v-if="uri" :copy-value="uri" hide-value />
         </div>
         <a
           class="text-xs text-text-subtle"
