@@ -32,6 +32,7 @@ import {
   isForeignStackOverflow,
   isIndexedDbMutationError,
   isInvalidWalletAddressError,
+  isLedgerAppNotOpenError,
   isLockedDeviceError,
   isMetaMaskSdkDecryptError,
   isMetaMaskSdkUndefinedProviderError,
@@ -131,6 +132,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
         isExtensionOrProviderError(originalException) ||
         isIndexedDbMutationError(originalException) ||
         isInvalidWalletAddressError(originalException) ||
+        // Ledger app not open (0x6511 / 0x6e00 / 0x6e01) — device state,
+        // already toasted by the flow (APP-MEW-WEB-AT / APP-MEW-WEB-4A).
+        isLedgerAppNotOpenError(originalException) ||
         // Ledger "locked device" (0x5515) — hardware/user-state error, already
         // shown to the user as a toast; unactionable noise (APP-MEW-WEB-BH).
         isLockedDeviceError(originalException) ||
