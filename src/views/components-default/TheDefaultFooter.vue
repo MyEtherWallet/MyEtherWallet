@@ -15,7 +15,7 @@
               @click="trackHowItWorks"
               >How it works</a
             >
-            <a href="https://v6.myetherwallet.com/team" @click="trackTeam"
+            <a href="https://www.myetherwallet.com/team" @click="trackTeam"
               >Team</a
             >
             <a
@@ -78,7 +78,7 @@
             >
 
             <a
-              href="https://v6.myetherwallet.com/presskit"
+              href="https://www.myetherwallet.com/presskit"
               @click="trackPressKit"
               >Press Kit</a
             >
