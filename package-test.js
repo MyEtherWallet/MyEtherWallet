@@ -125,7 +125,8 @@ const EXCEPTIONS = [
   'lodash',
   'scrollmagic',
   'bignumber.js',
-  'moment'
+  'moment',
+  'xss'
 ];
 const CUSTOM_DIST = {
   ['babel-core']: 'bridge'

@@ -80,7 +80,7 @@ export default {
               label: 'MEW web',
               description: 'Ethereum desktop wallet',
               img: require('@/assets/images/icons/icon-mew-logo.svg'),
-              link: 'https://www.myetherwallet.com/'
+              link: 'https://v6.myetherwallet.com/'
             },
             {
               label: 'MEW wallet',
