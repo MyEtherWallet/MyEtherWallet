@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, toRaw } from 'vue'
+import { captureException } from '@sentry/vue'
 import { analytics } from '@/analytics'
 import {
   AccountSecurityEvent,
@@ -20,6 +21,10 @@ import { WalletType, type HexPrefixedString } from '@/providers/types'
 import { ROUTES_AUTH } from '@/router/routeNames'
 import { useChainsStore } from '@/stores/chainsStore'
 import { useWalletStore } from '@/stores/walletStore'
+import {
+  subscribeToEmailUpdates,
+  unsubscribeFromEmailUpdates,
+} from '@/utils/emailUpdates'
 
 export type AuthStatus = 'anonymous' | 'authenticated'
 export type LoginMethod = 'google' | 'email'
@@ -100,32 +105,27 @@ const isPrivyWallet = (wallet: unknown): boolean =>
   WalletType.PRIVY
 
 /**
- * Tell MEW's email service whether this account wants email updates.
+ * Tell MEW's email service whether this account wants email updates: put its
+ * address on the updates list, or take it off.
  *
- * TODO: empty until the backend can turn email updates off.
+ * The service cannot say whether an address is on the list. So the choice is
+ * known for the login it was made in and no longer: after a reload, or on
+ * another device, the switch starts at off whatever the list holds. Needed
+ * from the backend to close that: a way to read an address's state, to fill
+ * `emailOptIn` from at login.
  *
- * Where things stand (2026-12-01):
- * - Account creation asks "Get updates" or "Create account only", and
- *   Settings has an "Email notifications" switch. Both only set `emailOptIn`,
- *   which lives in memory. It is gone after a reload, and no address is put
- *   on or taken off any mailing list.
- * - The one email call the app has is `POST configs.MEW_EMAIL` (`/email-web`,
- *   see useEmailSubscription). It adds an address to a list. Neither the MEW
- *   API schema nor the wallet backend's `/swagger.json` has a call to remove
- *   an address, or to read whether one is subscribed.
- * - Subscribing from here with no way to unsubscribe would make the switch a
- *   one-way door, so nothing is sent.
- *
- * Needed from the backend: an unsubscribe call, and a way to read an
- * address's state so the switch is right after a reload and on a new device.
- * When both exist: make the calls here, send the "Get updates" answer through
- * this function as well (setOptIn), and fill `emailOptIn` from the service
- * at login.
- *
- * @param subscribed the choice made on the "Email notifications" switch
+ * @param address the login's email address
+ * @param subscribed the choice made
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const saveEmailNotifications = async (subscribed: boolean): Promise<void> => {}
+const saveEmailNotifications = async (
+  address: string | null,
+  subscribed: boolean,
+): Promise<void> => {
+  if (!address) throw new Error('The account has no email address')
+  await (subscribed
+    ? subscribeToEmailUpdates(address)
+    : unsubscribeFromEmailUpdates(address))
+}
 
 const errorCode = (error: unknown): string => {
   const code = (error as { code?: unknown } | null)?.code
@@ -153,8 +153,25 @@ export const useAuthStore = defineStore('authStore', () => {
   /** Analytics only: the flow branches on `hasWallet`. */
   const isNew = ref(false)
   const loginMethod = ref<LoginMethod | null>(null)
-  /** "Get updates" choice; null = not answered. Captured, not persisted. */
+  /**
+   * Whether the account gets email updates: the "Get updates" answer, then
+   * the Settings switch. null = not answered. Known for this login only (see
+   * saveEmailNotifications).
+   */
   const emailOptIn = ref<boolean | null>(null)
+  /**
+   * The value of `emailOptIn` that is not waiting on the email service: what
+   * the switch goes back to when a change cannot be saved.
+   */
+  let settledOptIn: boolean | null = null
+  /**
+   * Changes to email updates on their way to the service. They are sent one
+   * after another: two at once could arrive in either order, and leave the
+   * list saying the opposite of the switch.
+   */
+  let emailSaves: Promise<void> = Promise.resolve()
+  /** Counts those changes, so a refused one knows whether a later one replaced it. */
+  let emailChanges = 0
   /** Privy error code of the last failed step, for the screens to map. */
   const error = ref<string | null>(null)
   /**
@@ -185,6 +202,7 @@ export const useAuthStore = defineStore('authStore', () => {
     isNew.value = false
     loginMethod.value = null
     emailOptIn.value = null
+    settledOptIn = null
     error.value = null
     passkeyAdded.value = false
   }
@@ -753,24 +771,63 @@ export const useAuthStore = defineStore('authStore', () => {
   }
 
   /**
-   * The "Get updates" / "Create account only" answer at account creation.
-   * It is recorded and counted in analytics, nothing more: no address is
-   * subscribed anywhere yet (see saveEmailNotifications at the top).
+   * Show a choice about email updates at once and send it to the email
+   * service, after the changes made before it. A change the service refuses
+   * is reported, the switch goes back to what the service has, and the
+   * failure is passed on. A change made for a login that has since ended is
+   * still sent, and no longer touches the store.
+   */
+  const changeEmailUpdates = (value: boolean): Promise<void> => {
+    const epoch = loginEpoch
+    const change = ++emailChanges
+    const address = email.value
+    emailOptIn.value = value
+    const saved = emailSaves
+      .then(() => saveEmailNotifications(address, value))
+      .then(
+        () => {
+          if (epoch === loginEpoch) settledOptIn = value
+        },
+        (failure: unknown) => {
+          captureException(failure)
+          // A later change is the switch's value now: that one stays.
+          if (epoch === loginEpoch && change === emailChanges) {
+            emailOptIn.value = settledOptIn
+          }
+          throw failure
+        },
+      )
+    emailSaves = saved.catch(() => {})
+    return saved
+  }
+
+  /**
+   * The "Get updates" / "Create account only" answer at account creation,
+   * counted in analytics. "Get updates" puts the account's address on the
+   * updates list. That is not waited for and its failure is not passed on:
+   * creating the account does not depend on the mailing list. "Create account
+   * only" sends nothing. It is not a request to leave the list, which the
+   * address may be on from the website's own form.
    */
   const setOptIn = (value: boolean): void => {
-    emailOptIn.value = value
     void analytics.trackOnboardingEvent(OnboardingEvent.OPT_IN, { value })
+    if (value) {
+      changeEmailUpdates(true).catch(() => {})
+      return
+    }
+    emailOptIn.value = false
+    settledOptIn = false
   }
 
   /**
    * The "Email notifications" switch in Settings. It starts from the "Get
-   * updates" answer and, like that answer, lasts for this login only: the
-   * choice is not stored anywhere yet (see saveEmailNotifications).
+   * updates" answer and puts the account's address on the updates list or
+   * takes it off.
+   *
+   * @throws when the change could not be saved; the switch is back by then
    */
-  const setEmailNotifications = async (value: boolean): Promise<void> => {
-    emailOptIn.value = value
-    await saveEmailNotifications(value)
-  }
+  const setEmailNotifications = (value: boolean): Promise<void> =>
+    changeEmailUpdates(value)
 
   return {
     status,

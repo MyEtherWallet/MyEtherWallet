@@ -18,6 +18,7 @@ const h = await vi.hoisted(async () => {
     loginMethod: ref<string | null>(null),
     emailOptIn: ref<boolean | null>(null),
     setEmailNotifications: vi.fn(),
+    addToastMessage: vi.fn(),
     disconnectWallet: vi.fn(),
     analytics: { consent: true, setTrackingConsent: vi.fn() },
     walletAddress: ref<string | null>(null),
@@ -65,6 +66,9 @@ vi.mock('@/stores/authStore', () => ({
     setEmailNotifications: h.setEmailNotifications,
   }),
 }))
+vi.mock('@/stores/toastStore', () => ({
+  useToastStore: () => ({ addToastMessage: h.addToastMessage }),
+}))
 vi.mock('@/stores/analyticsStore', () => ({
   useAnalyticsStore: () => h.analytics,
 }))
@@ -109,6 +113,7 @@ vi.mock('pinia', async importOriginal => {
 import TheSettingsPopup from '@/components/core_layouts/TheSettingsPopup.vue'
 import SettingsLoginMethods from '@/components/core_layouts/settings/SettingsLoginMethods.vue'
 import SettingsPhraseAcknowledge from '@/components/core_layouts/settings/SettingsPhraseAcknowledge.vue'
+import { ToastType } from '@/types/notification'
 
 // The mocked stores are shared refs: a component left mounted by one test
 // would react to the next test's changes.
@@ -175,6 +180,7 @@ describe('TheSettingsPopup', () => {
     h.email.value = null
     h.loginMethod.value = null
     h.emailOptIn.value = null
+    h.setEmailNotifications.mockReset().mockResolvedValue(undefined)
     h.analytics.consent = true
     h.walletAddress.value = null
     h.selectedChain.value = { nameLong: 'Ethereum', icon: '', type: 'EVM' }
@@ -306,6 +312,35 @@ describe('TheSettingsPopup', () => {
         await flushPromises()
         await emailSwitch(w).trigger('click')
         expect(h.setEmailNotifications).toHaveBeenLastCalledWith(false)
+      })
+
+      // The account puts the switch back itself; the user is told why it moved.
+      it('says so when the change could not be saved', async () => {
+        connectPrivy()
+        h.setEmailNotifications.mockRejectedValue(
+          new Error('Response status: 424'),
+        )
+        const w = open()
+
+        await emailSwitch(w).trigger('click')
+        await flushPromises()
+
+        expect(h.addToastMessage).toHaveBeenCalledExactlyOnceWith({
+          text: 'common.something_went_wrong',
+          textSecondary: 'common.subscribe.error',
+          type: ToastType.Error,
+        })
+      })
+
+      it('says nothing when the change was saved', async () => {
+        connectPrivy()
+        const w = open()
+
+        await emailSwitch(w).trigger('click')
+        await flushPromises()
+
+        expect(h.setEmailNotifications).toHaveBeenCalledOnce()
+        expect(h.addToastMessage).not.toHaveBeenCalled()
       })
 
       it('is not offered to a wallet that is not a Privy account', () => {

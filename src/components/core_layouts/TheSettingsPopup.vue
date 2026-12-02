@@ -246,9 +246,8 @@
                     </template>
                   </app-cell>
                   <!-- The "Get updates" answer from account creation, and the
-                       place to change it. It changes nothing outside the app
-                       yet: authStore's saveEmailNotifications is empty until
-                       the email service can unsubscribe an address. -->
+                       place to change it: on puts the account's address on
+                       MEW's updates list, off takes it off. -->
                   <app-cell
                     size="small"
                     inset
@@ -265,7 +264,7 @@
                         data-test="settings-email-notifications"
                         :model-value="emailNotifications"
                         :aria-label="$t('settings.email_notifications')"
-                        @update:model-value="setEmailNotifications($event)"
+                        @update:model-value="changeEmailNotifications"
                       />
                     </template>
                   </app-cell>
@@ -600,6 +599,8 @@ import { useCurrencyStore, SUPPORTED_CURRENCIES } from '@/stores/currencyStore'
 import { useWalletStore } from '@/stores/walletStore'
 import { usePrivyAccount } from '@/composables/usePrivyAccount'
 import { useAuthStore } from '@/stores/authStore'
+import { useToastStore } from '@/stores/toastStore'
+import { ToastType } from '@/types/notification'
 import { loginMethodsOffered } from '@/providers/privy/accountOffer'
 import configs from '@/configs'
 import { analytics } from '@/analytics'
@@ -717,6 +718,21 @@ const { isWalletUnlocked, walletAddress } = storeToRefs(walletStore)
 const { isPrivyConnected, email, loginMethod, emailNotifications } =
   usePrivyAccount()
 const { setEmailNotifications } = useAuthStore()
+const { addToastMessage } = useToastStore()
+
+// The account shows the change at once and puts the switch back when the
+// email service refuses it, so all that is left here is to say why it moved.
+const changeEmailNotifications = async (value: boolean): Promise<void> => {
+  try {
+    await setEmailNotifications(value)
+  } catch {
+    addToastMessage({
+      text: t('common.something_went_wrong'),
+      textSecondary: t('common.subscribe.error'),
+      type: ToastType.Error,
+    })
+  }
+}
 // Login methods is not offered for now. While it is off the row and the panel
 // are not rendered, so nothing can open the 'login-methods' view.
 const showLoginMethods = loginMethodsOffered()

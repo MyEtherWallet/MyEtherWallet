@@ -34,6 +34,9 @@ const fake = vi.hoisted(() => ({
   answerPasskeyChecks: vi.fn(),
   createBitcoinWallet: vi.fn(),
   bitcoinHashSigner: vi.fn(),
+  subscribeToEmailUpdates: vi.fn(),
+  unsubscribeFromEmailUpdates: vi.fn(),
+  captureException: vi.fn(),
 }))
 /**
  * Stands in for the Privy Bitcoin wallet, keeping what the store built it
@@ -98,6 +101,12 @@ vi.mock('@/providers/privy/passkey', () => ({
 vi.mock('@/providers/privy/mfaChallenge', () => ({
   answerPasskeyChecks: fake.answerPasskeyChecks,
 }))
+// The two requests to MEW's email service; they have their own spec.
+vi.mock('@/utils/emailUpdates', () => ({
+  subscribeToEmailUpdates: fake.subscribeToEmailUpdates,
+  unsubscribeFromEmailUpdates: fake.unsubscribeFromEmailUpdates,
+}))
+vi.mock('@sentry/vue', () => ({ captureException: fake.captureException }))
 vi.mock('@/analytics', () => ({
   analytics: {
     trackOnboardingEvent: fake.trackOnboardingEvent,
@@ -172,6 +181,21 @@ const holdLogin = (user: unknown) => {
   fake.privy.user.get.mockResolvedValue({ user })
 }
 
+/** A request to the email service that is answered when the test says so. */
+const pendingRequest = () => {
+  let accept!: () => void
+  let refuse!: (error: Error) => void
+  const promise = new Promise<void>((resolve, reject) => {
+    accept = resolve
+    refuse = reject
+  })
+  return { promise, accept, refuse }
+}
+/** What the email service answers a change it cannot make with. */
+const REFUSED = new Error('Response status: 424')
+/** Lets work that nobody awaits run to its end. */
+const settled = () => new Promise(resolve => setTimeout(resolve, 0))
+
 const loggedInStore = async (user: unknown, isNew = false) => {
   fake.privy.auth.email.loginWithCode.mockResolvedValue({
     user,
@@ -205,6 +229,8 @@ describe('authStore', () => {
     })
     fake.createBitcoinWallet.mockResolvedValue(undefined)
     fake.bitcoinHashSigner.mockReturnValue(async () => new Uint8Array(64))
+    fake.subscribeToEmailUpdates.mockReset().mockResolvedValue(undefined)
+    fake.unsubscribeFromEmailUpdates.mockReset().mockResolvedValue(undefined)
     fake.walletStore.setWallet.mockResolvedValue(undefined)
     fake.walletStore.setWatchOnlyIfExist.mockResolvedValue(undefined)
     fake.walletStore.wallet = undefined
@@ -1563,13 +1589,95 @@ describe('authStore', () => {
   })
 
   describe('setEmailNotifications (the Settings switch)', () => {
-    it('keeps the choice for this login', async () => {
+    it("puts the login's address on the updates list when turned on", async () => {
       const store = await loggedInStore(userWithWallet)
 
       await store.setEmailNotifications(true)
+
+      expect(fake.subscribeToEmailUpdates).toHaveBeenCalledExactlyOnceWith(
+        'ada@example.com',
+      )
+      expect(fake.unsubscribeFromEmailUpdates).not.toHaveBeenCalled()
       expect(store.emailOptIn).toBe(true)
+    })
+
+    it('takes the address off the list when turned off', async () => {
+      const store = await loggedInStore(userWithWallet)
+      await store.setEmailNotifications(true)
 
       await store.setEmailNotifications(false)
+
+      expect(fake.unsubscribeFromEmailUpdates).toHaveBeenCalledExactlyOnceWith(
+        'ada@example.com',
+      )
+      expect(fake.subscribeToEmailUpdates).toHaveBeenCalledOnce()
+      expect(store.emailOptIn).toBe(false)
+    })
+
+    it('shows the change at once, without waiting for the service', async () => {
+      const request = pendingRequest()
+      fake.subscribeToEmailUpdates.mockReturnValue(request.promise)
+      const store = await loggedInStore(userWithWallet)
+
+      const saved = store.setEmailNotifications(true)
+
+      expect(store.emailOptIn).toBe(true)
+      request.accept()
+      await saved
+    })
+
+    it('puts the switch back, reports the failure and passes it on when a change is refused', async () => {
+      const store = await loggedInStore(userWithWallet)
+      await store.setEmailNotifications(true)
+      fake.unsubscribeFromEmailUpdates.mockRejectedValue(REFUSED)
+
+      await expect(store.setEmailNotifications(false)).rejects.toBe(REFUSED)
+
+      expect(store.emailOptIn).toBe(true)
+      expect(fake.captureException).toHaveBeenCalledExactlyOnceWith(REFUSED)
+    })
+
+    it('is off again when the first change of a login is refused', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.subscribeToEmailUpdates.mockRejectedValue(REFUSED)
+
+      await expect(store.setEmailNotifications(true)).rejects.toBe(REFUSED)
+
+      expect(store.emailOptIn).toBeNull()
+    })
+
+    // Two requests on their way at once could reach the service in either
+    // order, and leave the list saying the opposite of the switch.
+    it('sends changes one after another, in the order they were made', async () => {
+      const first = pendingRequest()
+      fake.subscribeToEmailUpdates.mockReturnValue(first.promise)
+      const store = await loggedInStore(userWithWallet)
+
+      const on = store.setEmailNotifications(true)
+      const off = store.setEmailNotifications(false)
+      await settled()
+      expect(fake.subscribeToEmailUpdates).toHaveBeenCalledOnce()
+      expect(fake.unsubscribeFromEmailUpdates).not.toHaveBeenCalled()
+
+      first.accept()
+      await Promise.all([on, off])
+
+      expect(fake.unsubscribeFromEmailUpdates).toHaveBeenCalledOnce()
+      expect(store.emailOptIn).toBe(false)
+    })
+
+    it('keeps a later choice when the one before it is refused', async () => {
+      const first = pendingRequest()
+      fake.subscribeToEmailUpdates.mockReturnValue(first.promise)
+      const store = await loggedInStore(userWithWallet)
+
+      const on = store.setEmailNotifications(true)
+      const off = store.setEmailNotifications(false)
+      first.refuse(REFUSED)
+
+      await expect(on).rejects.toBe(REFUSED)
+      await off
+      expect(fake.unsubscribeFromEmailUpdates).toHaveBeenCalledOnce()
       expect(store.emailOptIn).toBe(false)
     })
 
@@ -1582,24 +1690,63 @@ describe('authStore', () => {
       expect(store.emailOptIn).toBeNull()
     })
 
-    // The email service has no call to turn updates off or to read their
-    // state, so for now the switch tells nobody. This test is the reminder:
-    // it changes on the day that function gets its body.
-    it('sends nothing to any service yet', async () => {
-      const request = vi.spyOn(globalThis, 'fetch')
+    it('does not bring a refused choice back into a login that has ended', async () => {
       const store = await loggedInStore(userWithWallet)
-
       await store.setEmailNotifications(true)
-      await store.setEmailNotifications(false)
+      const request = pendingRequest()
+      fake.unsubscribeFromEmailUpdates.mockReturnValue(request.promise)
+      const off = store.setEmailNotifications(false)
+      await store.useDifferentAccount()
 
-      expect(request).not.toHaveBeenCalled()
-      request.mockRestore()
+      request.refuse(REFUSED)
+
+      await expect(off).rejects.toBe(REFUSED)
+      expect(store.emailOptIn).toBeNull()
+    })
+
+    it('starts from off again for the next login', async () => {
+      const store = await loggedInStore(userWithWallet)
+      await store.setEmailNotifications(true)
+      await store.useDifferentAccount()
+      await loggedInStore(userWithWallet)
+      fake.unsubscribeFromEmailUpdates.mockRejectedValue(REFUSED)
+
+      await expect(store.setEmailNotifications(false)).rejects.toBe(REFUSED)
+
+      expect(store.emailOptIn).toBeNull()
+    })
+
+    it("does not take a choice saved for an earlier login as the next login's", async () => {
+      const request = pendingRequest()
+      fake.subscribeToEmailUpdates.mockReturnValue(request.promise)
+      const store = await loggedInStore(userWithWallet)
+      const on = store.setEmailNotifications(true)
+      await store.useDifferentAccount()
+      await loggedInStore(userWithWallet)
+      request.accept()
+      await on
+      fake.unsubscribeFromEmailUpdates.mockRejectedValue(REFUSED)
+
+      await expect(store.setEmailNotifications(false)).rejects.toBe(REFUSED)
+
+      expect(store.emailOptIn).toBeNull()
+    })
+
+    it('cannot be changed for an account that has no email address', async () => {
+      const store = await loggedInStore(userWith([walletAccount]))
+
+      await expect(store.setEmailNotifications(true)).rejects.toThrow(
+        'no email address',
+      )
+
+      expect(fake.subscribeToEmailUpdates).not.toHaveBeenCalled()
+      expect(store.emailOptIn).toBeNull()
     })
   })
 
-  describe('setOptIn', () => {
-    it('records the choice and reports it to analytics', () => {
-      const store = useAuthStore()
+  describe('setOptIn (the "Get updates" question at account creation)', () => {
+    it('records the answer and reports it to analytics', async () => {
+      const store = await loggedInStore(newUser, true)
 
       store.setOptIn(true)
 
@@ -1608,6 +1755,56 @@ describe('authStore', () => {
         'Onboarding_Opt_In',
         { value: true },
       )
+    })
+
+    it('"Get updates" puts the account\'s address on the updates list', async () => {
+      const store = await loggedInStore(newUser, true)
+
+      store.setOptIn(true)
+      await settled()
+
+      expect(fake.subscribeToEmailUpdates).toHaveBeenCalledExactlyOnceWith(
+        'ada@example.com',
+      )
+    })
+
+    // "No updates for this account" is not "take me off the list": the
+    // address may be on it from the website's own form.
+    it('"Create account only" is recorded and sends nothing', async () => {
+      const store = await loggedInStore(newUser, true)
+
+      store.setOptIn(false)
+      await settled()
+
+      expect(store.emailOptIn).toBe(false)
+      expect(fake.trackOnboardingEvent).toHaveBeenCalledWith(
+        'Onboarding_Opt_In',
+        { value: false },
+      )
+      expect(fake.subscribeToEmailUpdates).not.toHaveBeenCalled()
+      expect(fake.unsubscribeFromEmailUpdates).not.toHaveBeenCalled()
+    })
+
+    // Creating the account goes on whatever the mailing list answers.
+    it('keeps a refused subscription from the caller: it is reported, and the switch shows off', async () => {
+      fake.subscribeToEmailUpdates.mockRejectedValue(REFUSED)
+      const store = await loggedInStore(newUser, true)
+
+      expect(() => store.setOptIn(true)).not.toThrow()
+      await settled()
+
+      expect(store.emailOptIn).not.toBe(true)
+      expect(fake.captureException).toHaveBeenCalledExactlyOnceWith(REFUSED)
+    })
+
+    it('is what the switch goes back to when a later change is refused', async () => {
+      const store = await loggedInStore(newUser, true)
+      store.setOptIn(false)
+      fake.subscribeToEmailUpdates.mockRejectedValue(REFUSED)
+
+      await expect(store.setEmailNotifications(true)).rejects.toBe(REFUSED)
+
+      expect(store.emailOptIn).toBe(false)
     })
   })
 })

@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { watchDebounced } from '@vueuse/core'
 import { useToastStore } from '@/stores/toastStore'
 import { ToastType } from '@/types/notification'
-import Configs from '@/configs'
+import { subscribeToEmailUpdates } from '@/utils/emailUpdates'
 import { captureException } from '@sentry/vue'
 
 export const useEmailSubscription = () => {
@@ -44,43 +44,19 @@ export const useEmailSubscription = () => {
     { debounce: 500, maxWait: 1500 },
   )
 
-  // The only email call the app has. It adds an address to a list; there is
-  // no call to remove one or to read whether one is subscribed. That is what
-  // keeps a Privy account's "Email notifications" switch from doing anything
-  // yet (see saveEmailNotifications in stores/authStore.ts).
+  // Adds the address to the updates list. A Privy account's "Email
+  // notifications" switch adds to the same list and takes off it (see
+  // utils/emailUpdates.ts).
   const subscribeToUpdates = async (): Promise<boolean> => {
     validateEmail()
     if (isValidEmail.value && email.value !== '') {
-      const _url = Configs.MEW_EMAIL
       isLoading.value = true
-
-      const groups = ['V7_UPDATES']
-      const _body = JSON.stringify({
-        email: email.value,
-        fields: {
-          platform: 'web',
-        },
-        groups: [...groups],
-        product: 'MEW_PORTFOLIO',
-      })
       try {
-        const response = await fetch(_url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: _body,
+        await subscribeToEmailUpdates(email.value)
+        toastStore.addToastMessage({
+          text: t('common.subscribe.success'),
         })
-
-        if (!response.ok) {
-          throw new Error(`Response status: ${response.status}`)
-        } else {
-          toastStore.addToastMessage({
-            text: t('common.subscribe.success'),
-          })
-          isLoading.value = false
-        }
+        isLoading.value = false
         return true
       } catch (e) {
         captureException(e)
