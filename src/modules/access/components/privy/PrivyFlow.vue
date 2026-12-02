@@ -2,6 +2,7 @@
   <AccessSignUp
     v-if="state === 'entry'"
     :email-error="emailError ? t(emailError) : undefined"
+    :create-wallet="createWallet"
     @sign-up="onSignUp"
   />
 
@@ -170,6 +171,11 @@ import { useAccessStore } from '@/stores/accessStore'
 import AccessSignUp, { type SignUpPayload } from '../AccessSignUp.vue'
 import PrivyEmailCode from './PrivyEmailCode.vue'
 import PrivyScreen from './PrivyScreen.vue'
+
+defineProps<{
+  /** Opened from the chooser's "Don't have a wallet?" (see AccessSignUp). */
+  createWallet?: boolean
+}>()
 
 const { t } = useI18n()
 const route = useRoute()

@@ -47,7 +47,7 @@ vi.mock('vue-router', async orig => ({
 vi.mock('@/modules/access/components/AccessSignUp.vue', () => ({
   default: {
     name: 'AccessSignUp',
-    props: ['emailError'],
+    props: ['emailError', 'createWallet'],
     emits: ['sign-up'],
     template: '<div data-testid="entry">{{ emailError }}</div>',
   },
@@ -71,9 +71,10 @@ const i18n = createI18n({
 })
 
 let wrapper: VueWrapper | undefined
-const mountFlow = (state: string) => {
+const mountFlow = (state: string, props: Record<string, unknown> = {}) => {
   flow.state.value = state
   wrapper = mount(PrivyFlow, {
+    props,
     attachTo: document.body,
     global: { plugins: [i18n], stubs: { AppSpinner: true } },
   })
@@ -108,6 +109,15 @@ describe('PrivyFlow', () => {
     })
 
     expect(flow.chooseGoogle).toHaveBeenCalledWith('/stocks?tab=all')
+  })
+
+  it('tells the entry screen when it was opened to create a wallet', () => {
+    const entry = (w: VueWrapper) =>
+      w.getComponent({ name: 'AccessSignUp' }).props('createWallet')
+
+    expect(entry(mountFlow('entry', { createWallet: true }))).toBe(true)
+    wrapper?.unmount()
+    expect(entry(mountFlow('entry'))).toBeFalsy()
   })
 
   it('sends the email code for an email sign-up', () => {

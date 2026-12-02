@@ -16,6 +16,7 @@
     },
     "log_out": "Cerrar sesión",
     "recovery_phrase": "Frase de recuperación",
+    "email_notifications": "Notificaciones por correo",
     "phrase": {
       "before_title": "Antes de continuar",
       "warning": "Cualquiera que conozca tu frase de recuperación puede acceder a tu billetera y a todos tus fondos.",

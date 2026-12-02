@@ -16,6 +16,7 @@
     },
     "log_out": "退出登录",
     "recovery_phrase": "助记词",
+    "email_notifications": "邮件通知",
     "phrase": {
       "before_title": "继续之前",
       "warning": "任何知道您助记词的人都可以访问您的钱包和全部资金。",

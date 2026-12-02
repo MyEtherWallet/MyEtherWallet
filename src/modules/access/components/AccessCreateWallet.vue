@@ -19,7 +19,7 @@
           type="button"
           data-testid="sign-up-cta"
           class="shrink-0 text-base font-semibold text-text-brand cursor-pointer"
-          @click="accessStore.setCurrentView('sign_up')"
+          @click="emit('sign-up')"
         >
           {{ t('access_wallet.sign_up.cta') }}
         </button>
@@ -35,19 +35,18 @@ import { useI18n } from 'vue-i18n'
 import AppIcon from '@/components/icon/AppIcon.vue'
 import AccessCell from './AccessCell.vue'
 import AccessDownloadWallets from './AccessDownloadWallets.vue'
-import { useAccessStore } from '@/stores/accessStore'
 
 /**
  * "Don't have a wallet?" row under the wallet chooser. Its + unfolds the two
- * MEW wallets a newcomer can create (MEW Mobile, Enkrypt); Sign Up opens the
- * Google / email login instead.
+ * MEW wallets a newcomer can create (MEW Mobile, Enkrypt). Sign Up is only
+ * reported: the dialog opens Log in/Sign Up in its create-a-wallet form.
  *
  * `expanded` can be bound by the parent, so the list is still open when the
  * user comes back from the MEW Mobile download step.
  */
 const expanded = defineModel<boolean>('expanded', { default: false })
+const emit = defineEmits<{ 'sign-up': [] }>()
 
 const { t } = useI18n()
-const accessStore = useAccessStore()
 const listId = useId()
 </script>

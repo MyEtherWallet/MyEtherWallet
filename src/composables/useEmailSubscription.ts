@@ -44,6 +44,10 @@ export const useEmailSubscription = () => {
     { debounce: 500, maxWait: 1500 },
   )
 
+  // The only email call the app has. It adds an address to a list; there is
+  // no call to remove one or to read whether one is subscribed. That is what
+  // keeps a Privy account's "Email notifications" switch from doing anything
+  // yet (see saveEmailNotifications in stores/authStore.ts).
   const subscribeToUpdates = async (): Promise<boolean> => {
     validateEmail()
     if (isValidEmail.value && email.value !== '') {

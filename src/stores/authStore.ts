@@ -74,6 +74,34 @@ const loadPrivy = async (): Promise<PrivyModules> => {
   return loadedModules
 }
 
+/**
+ * Tell MEW's email service whether this account wants email updates.
+ *
+ * TODO: empty until the backend can turn email updates off.
+ *
+ * Where things stand (2026-12-01):
+ * - Account creation asks "Get updates" or "Create account only", and
+ *   Settings has an "Email notifications" switch. Both only set `emailOptIn`,
+ *   which lives in memory. It is gone after a reload, and no address is put
+ *   on or taken off any mailing list.
+ * - The one email call the app has is `POST configs.MEW_EMAIL` (`/email-web`,
+ *   see useEmailSubscription). It adds an address to a list. Neither the MEW
+ *   API schema nor the wallet backend's `/swagger.json` has a call to remove
+ *   an address, or to read whether one is subscribed.
+ * - Subscribing from here with no way to unsubscribe would make the switch a
+ *   one-way door, so nothing is sent.
+ *
+ * Needed from the backend: an unsubscribe call, and a way to read an
+ * address's state so the switch is right after a reload and on a new device.
+ * When both exist: make the calls here, send the "Get updates" answer through
+ * this function as well (setOptIn), and fill `emailOptIn` from the service
+ * at login.
+ *
+ * @param subscribed the choice made on the "Email notifications" switch
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const saveEmailNotifications = async (subscribed: boolean): Promise<void> => {}
+
 const errorCode = (error: unknown): string => {
   const code = (error as { code?: unknown } | null)?.code
   return typeof code === 'string' ? code : 'unknown'
@@ -564,9 +592,24 @@ export const useAuthStore = defineStore('authStore', () => {
     passkeyAdded.value = false
   }
 
+  /**
+   * The "Get updates" / "Create account only" answer at account creation.
+   * It is recorded and counted in analytics, nothing more: no address is
+   * subscribed anywhere yet (see saveEmailNotifications at the top).
+   */
   const setOptIn = (value: boolean): void => {
     emailOptIn.value = value
     void analytics.trackOnboardingEvent(OnboardingEvent.OPT_IN, { value })
+  }
+
+  /**
+   * The "Email notifications" switch in Settings. It starts from the "Get
+   * updates" answer and, like that answer, lasts for this login only: the
+   * choice is not stored anywhere yet (see saveEmailNotifications).
+   */
+  const setEmailNotifications = async (value: boolean): Promise<void> => {
+    emailOptIn.value = value
+    await saveEmailNotifications(value)
   }
 
   return {
@@ -595,5 +638,6 @@ export const useAuthStore = defineStore('authStore', () => {
     useDifferentAccount,
     endLoginFor,
     setOptIn,
+    setEmailNotifications,
   }
 })

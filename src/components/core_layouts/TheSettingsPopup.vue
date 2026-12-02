@@ -244,6 +244,30 @@
                       </span>
                     </template>
                   </app-cell>
+                  <!-- The "Get updates" answer from account creation, and the
+                       place to change it. It changes nothing outside the app
+                       yet: authStore's saveEmailNotifications is empty until
+                       the email service can unsubscribe an address. -->
+                  <app-cell
+                    size="small"
+                    inset
+                    :interactive="false"
+                    :title="$t('settings.email_notifications')"
+                  >
+                    <template #avatar>
+                      <span class="flex size-7 items-center justify-center">
+                        <AppIcon name="envelope" size="s" />
+                      </span>
+                    </template>
+                    <template #action>
+                      <app-toggle
+                        data-test="settings-email-notifications"
+                        :model-value="emailNotifications"
+                        :aria-label="$t('settings.email_notifications')"
+                        @update:model-value="setEmailNotifications($event)"
+                      />
+                    </template>
+                  </app-cell>
                 </div>
               </section>
 
@@ -573,6 +597,7 @@ import { useAppBreakpoints } from '@/composables/useAppBreakpoints'
 import { useCurrencyStore, SUPPORTED_CURRENCIES } from '@/stores/currencyStore'
 import { useWalletStore } from '@/stores/walletStore'
 import { usePrivyAccount } from '@/composables/usePrivyAccount'
+import { useAuthStore } from '@/stores/authStore'
 import configs from '@/configs'
 import { analytics } from '@/analytics'
 import { AccountSecurityEvent } from '@/analytics/events'
@@ -686,7 +711,9 @@ const view = ref<SettingsView>('main')
 // for any wallet that is connected, and is the same as disconnecting it.
 const walletStore = useWalletStore()
 const { isWalletUnlocked, walletAddress } = storeToRefs(walletStore)
-const { isPrivyConnected, email, loginMethod } = usePrivyAccount()
+const { isPrivyConnected, email, loginMethod, emailNotifications } =
+  usePrivyAccount()
+const { setEmailNotifications } = useAuthStore()
 
 const logOut = () => {
   walletStore.disconnectWallet()

@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   isWatchOnly: false,
   email: null as string | null,
   loginMethod: null as string | null,
+  emailOptIn: null as boolean | null,
 }))
 vi.mock('@/stores/walletStore', () => ({
   useWalletStore: defineStore('wallet', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/stores/authStore', () => ({
   useAuthStore: defineStore('authStore', () => ({
     email: ref(state.email),
     loginMethod: ref(state.loginMethod),
+    emailOptIn: ref(state.emailOptIn),
   })),
 }))
 
@@ -38,6 +40,7 @@ const account = (
     isWatchOnly: false,
     email: 'ada@example.com',
     loginMethod: 'google',
+    emailOptIn: null,
     ...overrides,
   })
   setActivePinia(createPinia())
@@ -75,6 +78,21 @@ describe('usePrivyAccount', () => {
     expect(isPrivyConnected.value).toBe(false)
     expect(email.value).toBeNull()
     expect(loginMethod.value).toBeNull()
+  })
+
+  it('has email notifications on only for a connected account that opted in', () => {
+    expect(account({ emailOptIn: true }).emailNotifications.value).toBe(true)
+    expect(account({ emailOptIn: false }).emailNotifications.value).toBe(false)
+    // Never asked (an account that logged in again) counts as off.
+    expect(account({ emailOptIn: null }).emailNotifications.value).toBe(false)
+  })
+
+  it("keeps one login's email choice off any other wallet", () => {
+    const viewed = account({ emailOptIn: true, isWatchOnly: true })
+    const other = account({ emailOptIn: true, walletType: WalletType.INJECTED })
+
+    expect(viewed.emailNotifications.value).toBe(false)
+    expect(other.emailNotifications.value).toBe(false)
   })
 
   it('is not connected when there is no wallet', () => {

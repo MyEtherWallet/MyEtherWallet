@@ -5,17 +5,7 @@
     :show-back-button="showBack"
     :persistent="inLoginFlow && isPersistent"
     :aria-label="inLoginFlow ? t('access_wallet.social.title') : undefined"
-    :class="[
-      'w-full',
-      dialogWidth,
-      // Pin the top so switching network/tab/search grows the modal downward
-      // instead of re-centering it. At full height the bottom gap matches the
-      // top one: the overlay padding (16px) plus 5dvh, or 10vh from sm, so the
-      // cap is 100dvh - 2 * (16px + offset).
-      isNewView
-        ? 'self-start mt-[5dvh] max-h-[calc(90dvh-32px)] sm:mt-[10vh] sm:max-h-[calc(80vh-32px)]'
-        : 'max-h-[95vh] bg-background-default',
-    ]"
+    :class="['w-full', dialogWidth, dialogPlace]"
     @back="goBack"
     @close="closeAccess()"
   >
@@ -62,10 +52,13 @@
             <WalletTabs />
             <div class="flex flex-col gap-4 pt-2">
               <AppDivider />
-              <AccessCreateWallet v-model:expanded="isCreateWalletOpen" />
+              <AccessCreateWallet
+                v-model:expanded="isCreateWalletOpen"
+                @sign-up="openSignUpToCreate"
+              />
             </div>
           </div>
-          <PrivyFlow v-else-if="inLoginFlow" />
+          <PrivyFlow v-else-if="inLoginFlow" :create-wallet="signUpToCreate" />
           <AccessDownloadMobile v-else-if="currentView === 'download_mobile'" />
           <module-access-keystore v-else-if="currentView === 'keystore'" />
           <module-access-private-key
@@ -163,10 +156,38 @@ const {
   cancel: cancelLogin,
 } = usePrivyOnboarding()
 const inLoginFlow = computed(() => currentView.value === FIRST_ACCESS_VIEW)
+
+/**-------------------------------
+ * Log in / Sign Up, opened to create a wallet
+ * "Sign Up" under the chooser's "Don't have a wallet?" opens the same screen
+ * in another form (Figma 3225:41509): the two MEW wallets to download where
+ * the wallet row is, and a Back to the chooser. It lasts until the user is
+ * back on the chooser or the dialog closes, so a trip to the MEW Mobile
+ * download step returns to it.
+ -------------------------------*/
+const signUpToCreate = ref(false)
+const openSignUpToCreate = () => {
+  signUpToCreate.value = true
+  accessStore.setCurrentView(FIRST_ACCESS_VIEW)
+}
+watch(currentView, view => {
+  if (view === 'default') signUpToCreate.value = false
+})
+/** Its entry screens lead back to the chooser; the later ones do not. */
+const LOGIN_ENTRY_STATES = ['entry', 'existing_login']
+const backToChooser = computed(
+  () =>
+    inLoginFlow.value &&
+    signUpToCreate.value &&
+    backTarget.value === null &&
+    LOGIN_ENTRY_STATES.includes(loginState.value),
+)
+
 // Log in / Sign Up is the first screen: it has a Back only on its own later
-// screens. Every other view leads back to where it was opened from.
+// screens, and to the chooser when it was opened from there. Every other view
+// leads back to where it was opened from.
 const showBack = computed(() =>
-  inLoginFlow.value ? backTarget.value !== null : true,
+  inLoginFlow.value ? backTarget.value !== null || backToChooser.value : true,
 )
 
 /**-------------------------------
@@ -203,6 +224,7 @@ watch(isOpenAccessDialog, open => {
   if (open) return
   void cancelLogin()
   isCreateWalletOpen.value = false
+  signUpToCreate.value = false
   openedFrom.value = FIRST_ACCESS_VIEW
 })
 
@@ -211,6 +233,10 @@ const closeAccess = () => {
 }
 
 const goBack = () => {
+  if (backToChooser.value) {
+    accessStore.setCurrentView('default')
+    return
+  }
   if (inLoginFlow.value) {
     loginBack()
     return
@@ -243,9 +269,30 @@ const CAPPED_VIEWS: WalletView[] = ['default', 'mnemonic', 'ledger', 'trezor']
 const isCappedView = computed(() => CAPPED_VIEWS.includes(currentView.value))
 
 // Every redesigned step keeps the chooser's width so the modal doesn't jump.
-const dialogWidth = computed(() =>
-  isNewView.value ? 'max-w-[560px]' : '!max-w-[900px]',
-)
+// The Privy screens (Log in/Sign Up and all that follows it) are the design's
+// exception (2026-12-01): 480 wide, like every other Privy modal.
+const dialogWidth = computed(() => {
+  if (inLoginFlow.value) return 'max-w-[480px]'
+  return isNewView.value ? 'max-w-[560px]' : '!max-w-[900px]'
+})
+
+/**
+ * Where the dialog sits and how tall it may get.
+ *
+ * The Privy screens are centred on the screen. That is where AppModal puts a
+ * panel that is left alone, so they only keep its height cap.
+ *
+ * The other redesigned steps are pinned near the top, so that switching
+ * network, tab or search grows the modal downward instead of re-centring it.
+ * At full height the bottom gap matches the top one: the overlay padding
+ * (16px) plus 5dvh, or 10vh from sm, so the cap is 100dvh - 2 * (16px + offset).
+ */
+const dialogPlace = computed(() => {
+  if (inLoginFlow.value) return 'max-h-full'
+  return isNewView.value
+    ? 'self-start mt-[5dvh] max-h-[calc(90dvh-32px)] sm:mt-[10vh] sm:max-h-[calc(80vh-32px)]'
+    : 'max-h-[95vh] bg-background-default'
+})
 
 /** Measured content height, animated by the wrapper in the content slot. */
 const contentRef = ref<HTMLElement | null>(null)

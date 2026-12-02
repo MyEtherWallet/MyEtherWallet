@@ -13,6 +13,8 @@ const h = await vi.hoisted(async () => {
     isWatchOnly: ref(false),
     email: ref<string | null>(null),
     loginMethod: ref<string | null>(null),
+    emailOptIn: ref<boolean | null>(null),
+    setEmailNotifications: vi.fn(),
     disconnectWallet: vi.fn(),
     analytics: { consent: true, setTrackingConsent: vi.fn() },
     walletAddress: ref<string | null>(null),
@@ -45,6 +47,8 @@ vi.mock('@/stores/authStore', () => ({
   useAuthStore: () => ({
     email: h.email,
     loginMethod: h.loginMethod,
+    emailOptIn: h.emailOptIn,
+    setEmailNotifications: h.setEmailNotifications,
   }),
 }))
 vi.mock('@/stores/analyticsStore', () => ({
@@ -157,6 +161,7 @@ describe('TheSettingsPopup', () => {
     h.isWatchOnly.value = false
     h.email.value = null
     h.loginMethod.value = null
+    h.emailOptIn.value = null
     h.analytics.consent = true
     h.walletAddress.value = null
   })
@@ -227,7 +232,7 @@ describe('TheSettingsPopup', () => {
       expect(main(w).text()).not.toContain('settings.connected_wallet')
     })
 
-    it('gives a connected Privy wallet the Connected wallet section, with Login methods and Recovery Phrase as its rows, and Log out', () => {
+    it('gives a connected Privy wallet the Connected wallet section, with Login methods, Recovery Phrase and Email notifications as its rows, and Log out', () => {
       connectPrivy()
       const w = open()
 
@@ -237,8 +242,62 @@ describe('TheSettingsPopup', () => {
       expect(rows.map(cell => cell.text())).toEqual([
         'settings.login_methods',
         'settings.recovery_phrase',
+        'settings.email_notifications',
       ])
       expect(logOut(w)).toBeDefined()
+    })
+
+    // Design review: account creation asks whether to "Get updates", so the
+    // account needs a place to see that answer and change it.
+    describe('Email notifications', () => {
+      const emailSwitch = (w: Popup) =>
+        w.find('[data-test="settings-email-notifications"]')
+
+      it('is a switch named for screen readers', () => {
+        connectPrivy()
+        const control = emailSwitch(open())
+
+        expect(control.attributes('role')).toBe('switch')
+        expect(control.attributes('aria-label')).toBe(
+          'settings.email_notifications',
+        )
+      })
+
+      it('is on for an account that chose "Get updates"', () => {
+        connectPrivy()
+        h.emailOptIn.value = true
+
+        expect(emailSwitch(open()).attributes('aria-checked')).toBe('true')
+      })
+
+      it.each([
+        ['chose "Create account only"', false],
+        ['was never asked', null],
+      ])('is off for an account that %s', (_case, answer) => {
+        connectPrivy()
+        h.emailOptIn.value = answer
+
+        expect(emailSwitch(open()).attributes('aria-checked')).toBe('false')
+      })
+
+      it('hands a change to the account, on and off', async () => {
+        connectPrivy()
+        const w = open()
+
+        await emailSwitch(w).trigger('click')
+        expect(h.setEmailNotifications).toHaveBeenLastCalledWith(true)
+
+        h.emailOptIn.value = true
+        await flushPromises()
+        await emailSwitch(w).trigger('click')
+        expect(h.setEmailNotifications).toHaveBeenLastCalledWith(false)
+      })
+
+      it('is not offered to a wallet that is not a Privy account', () => {
+        connect('INJECTED')
+
+        expect(emailSwitch(open()).exists()).toBe(false)
+      })
     })
 
     it('opens Login methods with the method and email of the login, and comes back', async () => {

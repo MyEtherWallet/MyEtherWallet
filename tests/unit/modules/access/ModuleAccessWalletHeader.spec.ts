@@ -11,9 +11,13 @@ vi.mock('@/modules/access/components/WalletTabs.vue', () => stub('WalletTabs'))
 vi.mock('@/modules/access/components/AccessSignUp.vue', () =>
   stub('AccessSignUp'),
 )
-vi.mock('@/modules/access/components/privy/PrivyFlow.vue', () =>
-  stub('PrivyFlow'),
-)
+vi.mock('@/modules/access/components/privy/PrivyFlow.vue', () => ({
+  default: {
+    name: 'PrivyFlow',
+    props: ['createWallet'],
+    template: '<div />',
+  },
+}))
 vi.mock('@/modules/access/components/AccessDownloadMobile.vue', () =>
   stub('AccessDownloadMobile'),
 )
@@ -356,6 +360,99 @@ describe('ModuleAccessWallet header', () => {
     expect(setCurrentView).toHaveBeenCalledWith('default')
   })
 
+  describe('Sign Up under "Don\'t have a wallet?"', () => {
+    /** Whether Log in/Sign Up is showing in its create-a-wallet form. */
+    const forCreating = (w: VueWrapper) =>
+      w.findComponent({ name: 'PrivyFlow' }).props('createWallet')
+    const pressSignUp = async (w: VueWrapper) => {
+      await w.get('[data-testid="sign-up-cta"]').trigger('click')
+      await nextTick()
+    }
+
+    it('opens Log in/Sign Up in its create-a-wallet form', async () => {
+      const w = mountAt('default')
+
+      await pressSignUp(w)
+
+      expect(currentView.value).toBe('sign_up')
+      expect(forCreating(w)).toBe(true)
+    })
+
+    it('leaves the form the dialog starts on as it is', () => {
+      expect(forCreating(mountAt('sign_up'))).toBe(false)
+    })
+
+    it('has a Back there, which returns to the chooser', async () => {
+      const w = mountAt('default')
+      await pressSignUp(w)
+
+      await back(w).trigger('click')
+
+      expect(currentView.value).toBe('default')
+      expect(flow.back).not.toHaveBeenCalled()
+    })
+
+    it('shows the plain first screen again once the user has gone back', async () => {
+      const w = mountAt('default')
+      await pressSignUp(w)
+      await back(w).trigger('click') // to the chooser
+      await back(w).trigger('click') // on to the first screen
+      await nextTick()
+
+      expect(currentView.value).toBe('sign_up')
+      expect(forCreating(w)).toBe(false)
+      expect(back(w).exists()).toBe(false)
+    })
+
+    it("keeps the code screen's own Back", async () => {
+      const w = mountAt('default')
+      await pressSignUp(w)
+      flow.state.value = 'email.code'
+      flow.backTarget.value = 'entry'
+      await nextTick()
+
+      await back(w).trigger('click')
+
+      expect(flow.back).toHaveBeenCalledTimes(1)
+      expect(currentView.value).toBe('sign_up')
+    })
+
+    it('has no Back on the login screens that have nowhere to go back to', async () => {
+      const w = mountAt('default')
+      await pressSignUp(w)
+      flow.state.value = 'google.verifying'
+      await nextTick()
+
+      expect(back(w).exists()).toBe(false)
+    })
+
+    it('comes back to the same form from the MEW Mobile download step', async () => {
+      const w = mountAt('default')
+      await pressSignUp(w)
+      currentView.value = 'download_mobile'
+      await nextTick()
+
+      await back(w).trigger('click')
+      await nextTick()
+
+      expect(currentView.value).toBe('sign_up')
+      expect(forCreating(w)).toBe(true)
+    })
+
+    it('is forgotten when the dialog closes', async () => {
+      const w = mountAt('default')
+      await pressSignUp(w)
+
+      isOpenAccessDialog.value = false
+      await nextTick()
+      isOpenAccessDialog.value = true
+      currentView.value = 'sign_up'
+      await nextTick()
+
+      expect(forCreating(w)).toBe(false)
+    })
+  })
+
   it('goes back from a step to Log in/Sign Up when its wallet row opened it', async () => {
     const w = mountAt('sign_up')
     currentView.value = 'private_key'
@@ -386,9 +483,14 @@ describe('ModuleAccessWallet header', () => {
     expect(setSelectedChain).toHaveBeenLastCalledWith(CHAINS[1])
   })
 
+  const modalClasses = (w: VueWrapper) =>
+    w.findComponent({ name: 'AppModal' }).classes()
+  /** Pinned near the top of the screen, as the wallet chooser is. */
+  const isPinnedToTop = (classes: string[]) =>
+    classes.includes('self-start') || classes.some(c => /(^|:)mt-/.test(c))
+
   it.each([
     'default',
-    'sign_up',
     'download_mobile',
     'wallet_connect',
     'keystore',
@@ -396,10 +498,60 @@ describe('ModuleAccessWallet header', () => {
     'private_key',
     'ledger',
     'trezor',
-  ])('keeps the chooser width on %s', view => {
-    const w = mountAt(view)
-    expect(w.findComponent({ name: 'AppModal' }).classes()).toContain(
-      'max-w-[560px]',
-    )
+  ])('keeps the chooser width and its place near the top on %s', view => {
+    const classes = modalClasses(mountAt(view))
+
+    expect(classes).toContain('max-w-[560px]')
+    expect(isPinnedToTop(classes)).toBe(true)
+  })
+
+  // Design, 2026-12-01: every Privy modal is 480 wide and centred on the
+  // screen. They are all screens of the one login flow.
+  describe('the Privy screens', () => {
+    it.each([
+      'entry',
+      'existing_login',
+      'google.verifying',
+      'google.connected',
+      'email.code',
+      'email.code.error',
+      'email.code.success',
+      'wallet.setup',
+      'account.ready',
+      'error',
+    ])('are 480 wide and centred on the screen: %s', state => {
+      flow.state.value = state
+
+      const classes = modalClasses(mountAt('sign_up'))
+
+      expect(classes).toContain('max-w-[480px]')
+      expect(classes).not.toContain('max-w-[560px]')
+      // AppModal centres its panel; nothing here may pull it to the top.
+      expect(isPinnedToTop(classes)).toBe(false)
+    })
+
+    it('are that size and place in the create-a-wallet form too', async () => {
+      const w = mountAt('default')
+      await w.get('[data-testid="sign-up-cta"]').trigger('click')
+      await nextTick()
+
+      expect(modalClasses(w)).toContain('max-w-[480px]')
+      expect(isPinnedToTop(modalClasses(w))).toBe(false)
+    })
+
+    it('still fit a short screen: the panel is capped at the room there is', () => {
+      const classes = modalClasses(mountAt('sign_up'))
+
+      expect(classes.some(c => c.startsWith('max-h-'))).toBe(true)
+    })
+
+    it('give way to the chooser size when the user moves on to the wallets', async () => {
+      const w = mountAt('sign_up')
+      currentView.value = 'default'
+      await nextTick()
+
+      expect(modalClasses(w)).toContain('max-w-[560px]')
+      expect(isPinnedToTop(modalClasses(w))).toBe(true)
+    })
   })
 })

@@ -116,6 +116,47 @@ describe('AccessSignUp', () => {
     expect(w.find('[data-testid="wallet-row"]').exists()).toBe(true)
   })
 
+  // Design review: MEW Mobile and Enkrypt are already among the wallets of
+  // that row, so the first Log in/Sign Up does not list them a second time.
+  it('leaves the MEW wallet downloads off the first Log in/Sign Up', () => {
+    const w = mountSignUp()
+
+    expect(w.find('[data-testid="download-mew-mobile"]').exists()).toBe(false)
+    expect(w.find('[data-testid="download-enkrypt"]').exists()).toBe(false)
+  })
+
+  describe('opened from "Don\'t have a wallet?" (create a wallet)', () => {
+    it('offers the two MEW wallets to download under the Google/email login', () => {
+      const w = mountSignUp({ createWallet: true })
+
+      expect(w.find('[data-testid="google"]').exists()).toBe(true)
+      expect(w.find('input[type="email"]').exists()).toBe(true)
+      expect(w.find('[data-testid="terms-link"]').exists()).toBe(true)
+      expect(w.find('[data-testid="download-mew-mobile"]').exists()).toBe(true)
+      expect(w.find('[data-testid="download-enkrypt"]').exists()).toBe(true)
+    })
+
+    // Figma 3225:41509: someone without a wallet has no use for a wallet row.
+    it('has no wallet row', () => {
+      const w = mountSignUp({ createWallet: true })
+
+      expect(w.find('[data-testid="wallet-row"]').exists()).toBe(false)
+    })
+
+    it('shows the downloads alone, with no empty card, where Google and email are not offered', () => {
+      access.selectedChain = { type: 'BITCOIN' }
+
+      const w = mountSignUp({ createWallet: true })
+
+      expect(w.find('[data-testid="google"]').exists()).toBe(false)
+      expect(w.find('[data-testid="wallet-row"]').exists()).toBe(false)
+      expect(w.find('[data-testid="download-enkrypt"]').exists()).toBe(true)
+      for (const section of w.findAll('section')) {
+        expect(section.element.children.length).toBeGreaterThan(0)
+      }
+    })
+  })
+
   // The embedded wallet is an Ethereum one.
   it.each(['SOLANA', 'KADENA', 'POLKADOT'])(
     'keeps only the wallet row when %s is selected',
@@ -152,7 +193,7 @@ describe('AccessSignUp', () => {
   // MEW-2669: stacked, the two cards took most of a phone's modal.
   it('keeps both download cards in one row, compact on small screens', () => {
     configs.SHOW_SOCIAL_LOGIN = false
-    const w = mountSignUp()
+    const w = mountSignUp({ createWallet: true })
     const mobile = w.get('[data-testid="download-mew-mobile"]')
     expect(mobile.element.parentElement!.classList).toContain('grid-cols-2')
     expect(mobile.element.parentElement!.classList).not.toContain(
@@ -166,7 +207,7 @@ describe('AccessSignUp', () => {
   })
 
   it('opens the MEW Mobile download view and links Enkrypt externally', async () => {
-    const w = mountSignUp()
+    const w = mountSignUp({ createWallet: true })
     await w.get('[data-testid="download-mew-mobile"]').trigger('click')
     expect(setCurrentView).toHaveBeenCalledWith('download_mobile')
     expect(

@@ -1,6 +1,11 @@
 <template>
   <div class="flex flex-col gap-6">
-    <section class="flex flex-col gap-4 rounded-16 bg-background-default p-5">
+    <!-- The card holds Google / email and the wallet row. Opened to create a
+         wallet on a network without Google / email it would hold nothing. -->
+    <section
+      v-if="offersSocialLogin || !createWallet"
+      class="flex flex-col gap-4 rounded-16 bg-background-default p-5"
+    >
       <!-- The embedded wallet is Ethereum-only: on any other kind of network
            only the wallet row is offered. -->
       <template v-if="offersSocialLogin">
@@ -78,10 +83,13 @@
           </template>
         </i18n-t>
       </template>
-      <SignUpWalletRow />
+      <!-- Someone who said they have no wallet has no use for a wallet row. -->
+      <SignUpWalletRow v-if="!createWallet" />
       <PrivyProtectedBy v-if="offersSocialLogin" />
     </section>
-    <AccessDownloadWallets />
+    <!-- Design review: MEW Mobile and Enkrypt are already among the wallets of
+         the row above, so the first Log in/Sign Up does not list them again. -->
+    <AccessDownloadWallets v-if="createWallet" />
   </div>
 </template>
 
@@ -108,10 +116,16 @@ import { useAccessStore } from '@/stores/accessStore'
 /**
  * Entry screen of the Google / email login (Figma Onboarding, Variant A). It
  * only reports what the user chose; PrivyFlow runs the login.
+ *
+ * It has two forms. The one the dialog starts on has the wallet row. The one
+ * opened from the chooser's "Don't have a wallet?" (`createWallet`, Figma
+ * 3225:41509) offers the two MEW wallets to download in its place.
  */
 defineProps<{
   /** Why the code could not be sent, shown under the email field. */
   emailError?: string
+  /** Opened from "Don't have a wallet?": downloads instead of the wallet row. */
+  createWallet?: boolean
 }>()
 const emit = defineEmits<{ 'sign-up': [payload: SignUpPayload] }>()
 const { t } = useI18n()

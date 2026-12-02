@@ -16,6 +16,7 @@
     },
     "log_out": "Log out",
     "recovery_phrase": "Recovery Phrase",
+    "email_notifications": "Email notifications",
     "phrase": {
       "before_title": "Before you continue",
       "warning": "Anyone who knows your Recovery Phrase can access your wallet and all funds.",

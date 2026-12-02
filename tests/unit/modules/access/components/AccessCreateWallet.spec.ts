@@ -122,13 +122,16 @@ describe('AccessCreateWallet', () => {
     expect(setCurrentView).toHaveBeenCalledWith('download_mobile')
   })
 
-  it('still offers Sign Up, which opens the Google / email login', async () => {
+  // The dialog decides what Sign Up opens: Log in/Sign Up in its
+  // create-a-wallet form, which is not the same screen the dialog starts on.
+  it('still offers Sign Up, and reports the press to the dialog', async () => {
     const w = mountRow()
 
     const signUp = w.get('[data-testid="sign-up-cta"]')
     expect(signUp.text()).toBe('Sign Up')
     await signUp.trigger('click')
 
-    expect(setCurrentView).toHaveBeenCalledWith('sign_up')
+    expect(w.emitted('sign-up')).toHaveLength(1)
+    expect(setCurrentView).not.toHaveBeenCalled()
   })
 })

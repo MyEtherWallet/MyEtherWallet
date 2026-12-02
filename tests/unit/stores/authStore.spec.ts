@@ -1088,6 +1088,41 @@ describe('authStore', () => {
     })
   })
 
+  describe('setEmailNotifications (the Settings switch)', () => {
+    it('keeps the choice for this login', async () => {
+      const store = await loggedInStore(userWithWallet)
+
+      await store.setEmailNotifications(true)
+      expect(store.emailOptIn).toBe(true)
+
+      await store.setEmailNotifications(false)
+      expect(store.emailOptIn).toBe(false)
+    })
+
+    it('forgets it when the login ends', async () => {
+      const store = await loggedInStore(userWithWallet)
+      await store.setEmailNotifications(true)
+
+      await store.useDifferentAccount()
+
+      expect(store.emailOptIn).toBeNull()
+    })
+
+    // The email service has no call to turn updates off or to read their
+    // state, so for now the switch tells nobody. This test is the reminder:
+    // it changes on the day that function gets its body.
+    it('sends nothing to any service yet', async () => {
+      const request = vi.spyOn(globalThis, 'fetch')
+      const store = await loggedInStore(userWithWallet)
+
+      await store.setEmailNotifications(true)
+      await store.setEmailNotifications(false)
+
+      expect(request).not.toHaveBeenCalled()
+      request.mockRestore()
+    })
+  })
+
   describe('setOptIn', () => {
     it('records the choice and reports it to analytics', () => {
       const store = useAuthStore()
