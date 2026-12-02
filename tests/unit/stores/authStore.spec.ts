@@ -872,6 +872,79 @@ describe('authStore', () => {
       expect(store.passkeys).toEqual([])
     })
 
+    // A logout forgets the login at once, but the tab holds its tokens for a
+    // moment longer, so Privy still answers "who is logged in" with that user.
+    describe('a passkey change that finishes after its login has ended', () => {
+      const withPasskey = userWith([
+        emailAccount,
+        walletAccount,
+        passkeyAccount('cred-a', true),
+      ])
+      /** Keep a Privy call open until the test lets it finish. */
+      const hold = (call: ReturnType<typeof vi.fn>) => {
+        let finish: () => void = () => undefined
+        call.mockImplementation(
+          () => new Promise<void>(resolve => (finish = resolve)),
+        )
+        return () => finish()
+      }
+
+      it('does not bring the login back after a removal', async () => {
+        const store = await loggedInStore(withPasskey)
+        fake.privy.user.get.mockResolvedValue({ user: withPasskey })
+        const finishRemoval = hold(fake.unlinkPasskey)
+        const removing = store.removePasskey('cred-a')
+        await vi.waitFor(() => expect(fake.unlinkPasskey).toHaveBeenCalled())
+
+        await store.useDifferentAccount()
+        finishRemoval()
+        await removing.catch(() => undefined)
+
+        expect(store.status).toBe('anonymous')
+        expect(store.user).toBeNull()
+        expect(store.email).toBeNull()
+      })
+
+      it('does not bring the login back, or announce a passkey, after an add', async () => {
+        const store = await loggedInStore(userWithWallet)
+        fake.linkPasskey.mockResolvedValue(withPasskey)
+        fake.privy.user.get.mockResolvedValue({ user: withPasskey })
+        const finishEnrolling = hold(fake.enrollPasskeys)
+        const adding = store.addPasskey('settings')
+        await vi.waitFor(() => expect(fake.enrollPasskeys).toHaveBeenCalled())
+
+        await store.useDifferentAccount()
+        finishEnrolling()
+        await adding.catch(() => undefined)
+
+        expect(store.status).toBe('anonymous')
+        expect(store.user).toBeNull()
+        expect(store.passkeyAdded).toBe(false)
+      })
+
+      it('does not bring the login back, or announce a passkey, after an activation', async () => {
+        const store = await loggedInStore(
+          userWith([
+            emailAccount,
+            walletAccount,
+            passkeyAccount('cred-a', false),
+          ]),
+        )
+        fake.privy.user.get.mockResolvedValue({ user: withPasskey })
+        const finishEnrolling = hold(fake.enrollPasskeys)
+        const activating = store.activatePasskeys('settings')
+        await vi.waitFor(() => expect(fake.enrollPasskeys).toHaveBeenCalled())
+
+        await store.useDifferentAccount()
+        finishEnrolling()
+        await activating.catch(() => undefined)
+
+        expect(store.status).toBe('anonymous')
+        expect(store.user).toBeNull()
+        expect(store.passkeyAdded).toBe(false)
+      })
+    })
+
     it('reports adding a passkey to analytics with where it started and never with a credential', async () => {
       const store = await loggedInStore(userWithWallet)
       fake.linkPasskey.mockRejectedValue(

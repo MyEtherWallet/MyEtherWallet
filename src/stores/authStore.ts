@@ -498,9 +498,19 @@ export const useAuthStore = defineStore('authStore', () => {
     await dropLogin()
   }
 
-  /** Take the user as Privy has them now, after a change to their passkeys. */
-  const refreshUser = async (loaded: PrivyModules): Promise<void> => {
-    const epoch = loginEpoch
+  /**
+   * Take the user as Privy has them now, after a change to their passkeys.
+   *
+   * @param epoch the login the change was made under, read BEFORE the change
+   *   was sent. A logout forgets the login at once while the tab still holds
+   *   its tokens for a moment, so Privy would answer for a login that is
+   *   over: nothing is asked or applied once that login has ended.
+   */
+  const refreshUser = async (
+    loaded: PrivyModules,
+    epoch: number,
+  ): Promise<void> => {
+    if (epoch !== loginEpoch) return
     const { user: latest } = await loaded.privy.user.get()
     if (epoch === loginEpoch) applyUser(latest, loaded)
   }
@@ -508,12 +518,20 @@ export const useAuthStore = defineStore('authStore', () => {
   /**
    * Make every passkey of the account the check. Privy takes the whole list
    * at once, so the ones already in use are named again with a new one.
+   *
+   * @param epoch the login this is done for (see refreshUser)
+   * @throws when that login ended while Privy was answering, so the caller
+   *   reports nothing as added
    */
-  const enrollLinkedPasskeys = async (loaded: PrivyModules): Promise<void> => {
+  const enrollLinkedPasskeys = async (
+    loaded: PrivyModules,
+    epoch: number,
+  ): Promise<void> => {
     await loaded.enrollPasskeys(
       passkeys.value.map(passkey => passkey.credentialId),
     )
-    await refreshUser(loaded)
+    if (epoch !== loginEpoch) throw new Error('The Privy login ended')
+    await refreshUser(loaded, epoch)
   }
 
   /**
@@ -544,7 +562,7 @@ export const useAuthStore = defineStore('authStore', () => {
         }
         if (epoch !== loginEpoch) throw new Error('The Privy login ended')
         applyUser(withPasskey, loaded)
-        await enrollLinkedPasskeys(loaded)
+        await enrollLinkedPasskeys(loaded, epoch)
         passkeyAdded.value = true
         void analytics.trackAccountSecurityEvent(
           AccountSecurityEvent.PASSKEY_ADD_SUCCEEDED,
@@ -566,7 +584,8 @@ export const useAuthStore = defineStore('authStore', () => {
    */
   const activatePasskeys = (source: PasskeySource): Promise<void> =>
     attempt(async () => {
-      await enrollLinkedPasskeys(await loadPrivy())
+      const epoch = loginEpoch
+      await enrollLinkedPasskeys(await loadPrivy(), epoch)
       passkeyAdded.value = true
       void analytics.trackAccountSecurityEvent(
         AccountSecurityEvent.PASSKEY_ADD_SUCCEEDED,
@@ -580,9 +599,10 @@ export const useAuthStore = defineStore('authStore', () => {
    */
   const removePasskey = (credentialId: string): Promise<void> =>
     attempt(async () => {
+      const epoch = loginEpoch
       const loaded = await loadPrivy()
       await loaded.unlinkPasskey(credentialId)
-      await refreshUser(loaded)
+      await refreshUser(loaded, epoch)
       void analytics.trackAccountSecurityEvent(
         AccountSecurityEvent.PASSKEY_REMOVED,
       )

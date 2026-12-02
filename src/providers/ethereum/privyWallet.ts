@@ -32,6 +32,11 @@ const isHexPrefixed = (value: unknown): value is HexPrefixedString =>
  * What Privy is asked to sign: the fields of the transaction MEW built, each
  * exactly as built. Privy fills in nothing, and the chain travels with the
  * transaction, so Privy's own list of chains does not come into it.
+ *
+ * An access list is the one field not sent: Privy's SDK (js-sdk-core 0.79.4)
+ * has no place for one in this request and would drop it. A transaction that
+ * carries one therefore comes back signed without it, and `verifiedSignedTx`
+ * refuses it: such a transaction fails to sign, it is never sent altered.
  */
 const signingRequest = (
   unsigned: ParsedTransaction,
