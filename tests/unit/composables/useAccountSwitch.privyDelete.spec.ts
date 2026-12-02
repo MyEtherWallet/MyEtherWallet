@@ -152,7 +152,7 @@ const connectPrivyWallet = async () => {
   const auth = useAuthStore()
   const wallets = useWalletStore()
   await auth.loginWithEmailCode('ada@example.com', '123456')
-  await auth.provisionWallet('1')
+  await auth.provisionWallet({ type: 'EVM', name: 'ETHEREUM', chainID: '1' })
   await vi.waitFor(() => expect(wallets.walletAddress).toBe(ADDRESS))
   expect(wallets.wallet).toBeInstanceOf(PrivyWallet)
   return { auth, wallets, saved: useWatchOnlyStore() }

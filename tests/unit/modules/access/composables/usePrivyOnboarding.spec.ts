@@ -131,19 +131,70 @@ describe('usePrivyOnboarding', () => {
       await pending
 
       expect(fake.auth.continueWithExistingLogin).toHaveBeenCalledTimes(1)
-      expect(fake.auth.provisionWallet).toHaveBeenCalledWith('137')
+      expect(fake.auth.provisionWallet).toHaveBeenCalledWith({
+        name: 'POLYGON',
+        type: 'EVM',
+        chainID: '137',
+      })
       expect(flow.state.value).toBe('done')
     })
 
-    it('does not offer to continue when the selected network is not an EVM one', async () => {
-      fake.access.selectedChain = { name: 'BITCOIN', type: 'BITCOIN' }
-      mocked('findExistingLogin').mockResolvedValue({
-        email: 'ada@example.com',
+    it.each([
+      ['Litecoin', { name: 'LITECOIN', type: 'BITCOIN' }],
+      ['Solana', { name: 'SOLANA', type: 'SOLANA' }],
+    ])(
+      'does not offer to continue on %s, a network with no Privy wallet',
+      async (_network, chain) => {
+        fake.access.selectedChain = chain
+        mocked('findExistingLogin').mockResolvedValue({
+          email: 'ada@example.com',
+        })
+
+        await flow.enter()
+
+        expect(flow.state.value).toBe('entry')
+      },
+    )
+
+    describe('on the Bitcoin network', () => {
+      const BITCOIN = { name: 'BITCOIN', type: 'BITCOIN' }
+      beforeEach(() => {
+        fake.access.selectedChain = BITCOIN
       })
 
-      await flow.enter()
+      it('asks whether to continue with a login still valid in the tab', async () => {
+        mocked('findExistingLogin').mockResolvedValue({
+          email: 'ada@example.com',
+        })
 
-      expect(flow.state.value).toBe('entry')
+        await flow.enter()
+
+        expect(flow.state.value).toBe('existing_login')
+      })
+
+      it('connects the wallet on Bitcoin and leaves the app on that network', async () => {
+        loginSucceeds('continueWithExistingLogin', true)
+
+        const pending = flow.continueAsExisting()
+        await vi.runAllTimersAsync()
+        await pending
+
+        expect(fake.auth.provisionWallet).toHaveBeenCalledWith(BITCOIN)
+        expect(flow.state.value).toBe('done')
+        expect(fake.setSelectedNetwork).toHaveBeenCalledWith('BITCOIN')
+      })
+    })
+
+    it("connects on the app's own network when the dialog has picked none", async () => {
+      fake.access.selectedChain = null
+      loginSucceeds('continueWithExistingLogin', true)
+
+      const pending = flow.continueAsExisting()
+      await vi.runAllTimersAsync()
+      await pending
+
+      expect(fake.auth.provisionWallet).toHaveBeenCalledWith(undefined)
+      expect(fake.setSelectedNetwork).not.toHaveBeenCalled()
     })
 
     it('does not put the prompt over a screen the user has already moved to', async () => {
@@ -267,7 +318,11 @@ describe('usePrivyOnboarding', () => {
       await pending
 
       expect(fake.auth.completeOAuth).toHaveBeenCalledWith('code-1', 'state-1')
-      expect(fake.auth.provisionWallet).toHaveBeenCalledWith('137')
+      expect(fake.auth.provisionWallet).toHaveBeenCalledWith({
+        name: 'POLYGON',
+        type: 'EVM',
+        chainID: '137',
+      })
       expect(flow.state.value).toBe('done')
       expect(fake.access.closeAccessDialog).toHaveBeenCalled()
       expect(fake.setSelectedNetwork).toHaveBeenCalledWith('POLYGON')

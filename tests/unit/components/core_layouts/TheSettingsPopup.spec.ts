@@ -18,6 +18,10 @@ const h = await vi.hoisted(async () => {
     disconnectWallet: vi.fn(),
     analytics: { consent: true, setTrackingConsent: vi.fn() },
     walletAddress: ref<string | null>(null),
+    selectedChain: ref<{ nameLong: string; icon: string; type?: string }>({
+      nameLong: 'Ethereum',
+      icon: '',
+    }),
     track: vi.fn(),
   }
 })
@@ -59,11 +63,9 @@ vi.mock('@/stores/globalStore', async () => {
   const store = { defaultGasPriceType: ref('REGULAR'), locale: ref('en') }
   return { useGlobalStore: () => store }
 })
-vi.mock('@/stores/chainsStore', async () => {
-  const { ref } = await import('vue')
-  const store = { selectedChain: ref({ nameLong: 'Ethereum', icon: '' }) }
-  return { useChainsStore: () => store }
-})
+vi.mock('@/stores/chainsStore', () => ({
+  useChainsStore: () => ({ selectedChain: h.selectedChain }),
+}))
 vi.mock('@/stores/currencyStore', async () => {
   const { ref } = await import('vue')
   const store = {
@@ -164,6 +166,7 @@ describe('TheSettingsPopup', () => {
     h.emailOptIn.value = null
     h.analytics.consent = true
     h.walletAddress.value = null
+    h.selectedChain.value = { nameLong: 'Ethereum', icon: '', type: 'EVM' }
   })
 
   describe('for every user', () => {
@@ -400,6 +403,16 @@ describe('TheSettingsPopup', () => {
       await flushPromises()
 
       expect(isInert(main(w))).toBe(false)
+    })
+
+    // The account's Bitcoin wallet is derived from its Ethereum wallet: the
+    // one recovery phrase holds both.
+    it("has the Recovery Phrase row while the account's Bitcoin wallet is the connected one too", () => {
+      connectPrivy()
+      h.selectedChain.value = { nameLong: 'Bitcoin', icon: '', type: 'BITCOIN' }
+      const w = open()
+
+      expect(row(w, 'settings.recovery_phrase')).toBeDefined()
     })
 
     it('has no Recovery Phrase row for a wallet that is not Privy', () => {

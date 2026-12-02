@@ -723,7 +723,9 @@ const logOut = () => {
 
 // The recovery phrase of the connected Privy wallet. Settings never holds it:
 // Privy shows it, on the wallet export page, after the user has logged in
-// again there. Settings says what to know first and opens that page.
+// again there. Settings says what to know first and opens that page. The
+// account has one phrase: its Bitcoin wallet is derived from its Ethereum
+// wallet, so the row is there whichever of the two is connected.
 const openPhrase = () => {
   view.value = 'phrase-ack'
   void analytics.trackAccountSecurityEvent(

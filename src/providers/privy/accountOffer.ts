@@ -18,3 +18,21 @@ export const passkeysOffered = (): boolean => false
  * an empty Privy wallet. Off ("don't update address dropdown for now").
  */
 export const fundActionsOffered = (): boolean => false
+
+/** A network, as far as offering the Privy wallet on it goes. */
+export type PrivyNetwork = { type: string; name: string; chainID?: string }
+
+/** The one Bitcoin-like network Privy's Bitcoin wallet is a wallet of. */
+const BITCOIN_MAINNET = 'BITCOIN'
+
+/**
+ * Whether the Privy wallet (Google / email login) can be connected on this
+ * network: every EVM network, and Bitcoin itself. Litecoin, Dogecoin and the
+ * Bitcoin test network work like Bitcoin in the app, but Privy's Bitcoin
+ * wallet is a Bitcoin mainnet one.
+ */
+export const privyWalletOffered = (
+  chain: PrivyNetwork | null | undefined,
+): chain is PrivyNetwork =>
+  chain?.type === 'EVM' ||
+  (chain?.type === 'BITCOIN' && chain.name === BITCOIN_MAINNET)

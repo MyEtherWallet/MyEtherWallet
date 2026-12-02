@@ -6,7 +6,7 @@
       v-if="offersSocialLogin || !createWallet"
       class="flex flex-col gap-4 rounded-16 bg-background-default p-5"
     >
-      <!-- The embedded wallet is Ethereum-only: on any other kind of network
+      <!-- The embedded wallet is an Ethereum or a Bitcoin one: on any other network
            only the wallet row is offered. -->
       <template v-if="offersSocialLogin">
         <AppBaseButton
@@ -111,6 +111,7 @@ import AccessDownloadWallets from './AccessDownloadWallets.vue'
 import SignUpWalletRow from './SignUpWalletRow.vue'
 import PrivyProtectedBy from './privy/PrivyProtectedBy.vue'
 import configs from '@/configs'
+import { privyWalletOffered } from '@/providers/privy/accountOffer'
 import { useAccessStore } from '@/stores/accessStore'
 
 /**
@@ -130,11 +131,13 @@ defineProps<{
 const emit = defineEmits<{ 'sign-up': [payload: SignUpPayload] }>()
 const { t } = useI18n()
 const accessStore = useAccessStore()
-// Google and email, on an EVM network: the rule the login flow itself goes
-// by (usePrivyOnboarding). Before the dialog has picked a network they are
-// offered as well, as they were; the login then connects on the app's own.
+// Google and email, on an EVM network or Bitcoin: the rule the login flow
+// itself goes by (usePrivyOnboarding). Before the dialog has picked a network
+// they are offered as well, as they were; the login then connects on the
+// app's own.
 const offersSocialLogin = computed(
-  () => !accessStore.selectedChain || accessStore.isEvmChain,
+  () =>
+    !accessStore.selectedChain || privyWalletOffered(accessStore.selectedChain),
 )
 
 const email = ref('')

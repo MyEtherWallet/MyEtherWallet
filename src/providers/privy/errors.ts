@@ -15,11 +15,12 @@ export class PrivyLoginExpiredError extends Error {
 }
 
 export type PrivySignatureFailure =
-  'not_a_transaction' | 'different_transaction'
+  'not_a_transaction' | 'not_a_signature' | 'different_transaction'
 
 /**
- * Privy answered a signing request with something other than the requested
- * transaction signed by this wallet. Nothing was broadcast.
+ * Privy answered a signing request with something other than what was asked
+ * for, signed by this wallet: another transaction, another key's signature,
+ * or bytes that are neither. Nothing was broadcast.
  */
 export class PrivySignatureError extends Error {
   readonly code: PrivySignatureFailure

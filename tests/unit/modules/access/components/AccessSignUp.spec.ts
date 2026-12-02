@@ -11,7 +11,7 @@ vi.mock('@/modules/access/common/walletConfigs', () => ({
 const setCurrentView = vi.fn()
 // The access store's own rules, over a network the test picks.
 const access = reactive({
-  selectedChain: { type: 'EVM' } as { type: string } | null,
+  selectedChain: { type: 'EVM' } as { type: string; name?: string } | null,
   get isEvmChain(): boolean {
     return this.selectedChain?.type === 'EVM'
   },
@@ -144,7 +144,7 @@ describe('AccessSignUp', () => {
     })
 
     it('shows the downloads alone, with no empty card, where Google and email are not offered', () => {
-      access.selectedChain = { type: 'BITCOIN' }
+      access.selectedChain = { type: 'SOLANA', name: 'SOLANA' }
 
       const w = mountSignUp({ createWallet: true })
 
@@ -157,7 +157,7 @@ describe('AccessSignUp', () => {
     })
   })
 
-  // The embedded wallet is an Ethereum one.
+  // The embedded wallet is an Ethereum or a Bitcoin one.
   it.each(['SOLANA', 'KADENA', 'POLKADOT'])(
     'keeps only the wallet row when %s is selected',
     type => {
@@ -180,15 +180,29 @@ describe('AccessSignUp', () => {
     expect(w.find('input[type="email"]').exists()).toBe(true)
   })
 
-  it('keeps only the wallet row when Bitcoin is selected', () => {
-    access.selectedChain = { type: 'BITCOIN' }
+  it('offers Google and email when Bitcoin is selected', () => {
+    access.selectedChain = { type: 'BITCOIN', name: 'BITCOIN' }
 
     const w = mountSignUp()
 
-    expect(w.find('[data-testid="google"]').exists()).toBe(false)
-    expect(w.find('input[type="email"]').exists()).toBe(false)
+    expect(w.find('[data-testid="google"]').exists()).toBe(true)
+    expect(w.find('input[type="email"]').exists()).toBe(true)
     expect(w.find('[data-testid="wallet-row"]').exists()).toBe(true)
   })
+
+  // They work like Bitcoin in the app, but Privy's wallet is a Bitcoin one.
+  it.each(['LITECOIN', 'DOGECOIN'])(
+    'keeps only the wallet row when %s is selected',
+    name => {
+      access.selectedChain = { type: 'BITCOIN', name }
+
+      const w = mountSignUp()
+
+      expect(w.find('[data-testid="google"]').exists()).toBe(false)
+      expect(w.find('input[type="email"]').exists()).toBe(false)
+      expect(w.find('[data-testid="wallet-row"]').exists()).toBe(true)
+    },
+  )
 
   // MEW-2669: stacked, the two cards took most of a phone's modal.
   it('keeps both download cards in one row, compact on small screens', () => {

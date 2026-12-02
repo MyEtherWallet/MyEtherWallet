@@ -11,6 +11,7 @@ import {
   type OnboardingError,
   type OnboardingState,
 } from '@/modules/access/common/privyOnboarding'
+import { privyWalletOffered } from '@/providers/privy/accountOffer'
 import { useAccessStore } from '@/stores/accessStore'
 import { useAuthStore } from '@/stores/authStore'
 import { useGlobalStore } from '@/stores/globalStore'
@@ -120,9 +121,14 @@ export const usePrivyOnboarding = () => {
   const toastStore = useToastStore()
   const { t } = i18n.global
 
-  /** The embedded wallet is Ethereum-only: use the modal's chain when it is EVM. */
-  const evmChain = () =>
-    accessStore.selectedChain?.type === 'EVM' ? accessStore.selectedChain : null
+  /**
+   * The modal's network, when the embedded wallet can be connected on it: an
+   * EVM network or Bitcoin.
+   */
+  const walletChain = () =>
+    privyWalletOffered(accessStore.selectedChain)
+      ? accessStore.selectedChain
+      : null
 
   const fail = (kind: OnboardingError): void => {
     // Blocked storage reaches every Privy call; it has its own message.
@@ -131,11 +137,11 @@ export const usePrivyOnboarding = () => {
   }
 
   const connectWallet = (): Promise<void> =>
-    auth.provisionWallet(evmChain()?.chainID)
+    auth.provisionWallet(walletChain() ?? undefined)
 
   const finish = (): void => {
     state.value = 'done'
-    const chain = evmChain()
+    const chain = walletChain()
     if (chain) globalStore.setSelectedNetwork(chain.name)
     accessStore.closeAccessDialog()
     toastStore.addToastMessage({
@@ -203,9 +209,9 @@ export const usePrivyOnboarding = () => {
     reset()
     const token = run
     track(OnboardingEvent.ENTRY_VIEWED)
-    // Google and email are not offered on a non-EVM network, so neither is
-    // continuing with a login made through them.
-    if (!evmChain()) return
+    // Google and email are not offered on a network that has no embedded
+    // wallet, so neither is continuing with a login made through them.
+    if (!walletChain()) return
     const existing = await auth.findExistingLogin().catch(() => null)
     // Only over the untouched entry screen: the user may have moved on.
     if (token !== run || !existing || state.value !== 'entry') return
