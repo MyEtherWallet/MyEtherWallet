@@ -9,6 +9,9 @@ const h = await vi.hoisted(async () => {
   const { ref } = await import('vue')
   return {
     isSettingsOpen: ref(true),
+    recoveryPhraseRequested: ref(false),
+    // What the Privy account is offered; a test turns Login methods on.
+    offer: { loginMethods: false },
     wallet: ref<FakeWallet>(null),
     isWatchOnly: ref(false),
     email: ref<string | null>(null),
@@ -30,8 +33,15 @@ vi.mock('@/analytics', () => ({
   analytics: { trackAccountSecurityEvent: h.track },
 }))
 
+vi.mock('@/providers/privy/accountOffer', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/providers/privy/accountOffer')>()),
+  loginMethodsOffered: () => h.offer.loginMethods,
+}))
 vi.mock('@/stores/appLayoutStore', () => ({
-  useAppLayoutStore: () => ({ isSettingsOpen: h.isSettingsOpen }),
+  useAppLayoutStore: () => ({
+    isSettingsOpen: h.isSettingsOpen,
+    recoveryPhraseRequested: h.recoveryPhraseRequested,
+  }),
 }))
 vi.mock('@/stores/walletStore', async () => {
   const { computed } = await import('vue')
@@ -159,6 +169,7 @@ describe('TheSettingsPopup', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     h.isSettingsOpen.value = true
+    h.recoveryPhraseRequested.value = false
     h.wallet.value = null
     h.isWatchOnly.value = false
     h.email.value = null
@@ -167,6 +178,8 @@ describe('TheSettingsPopup', () => {
     h.analytics.consent = true
     h.walletAddress.value = null
     h.selectedChain.value = { nameLong: 'Ethereum', icon: '', type: 'EVM' }
+    // Each test starts with Login methods hidden, whatever the app ships with.
+    h.offer.loginMethods = false
   })
 
   describe('for every user', () => {
@@ -235,7 +248,7 @@ describe('TheSettingsPopup', () => {
       expect(main(w).text()).not.toContain('settings.connected_wallet')
     })
 
-    it('gives a connected Privy wallet the Connected wallet section, with Login methods, Recovery Phrase and Email notifications as its rows, and Log out', () => {
+    it('gives a connected Privy wallet the Connected wallet section, with Recovery Phrase and Email notifications as its rows, and Log out', () => {
       connectPrivy()
       const w = open()
 
@@ -243,7 +256,6 @@ describe('TheSettingsPopup', () => {
       expect(section.text()).toContain('settings.connected_wallet')
       const rows = section.findAll('[data-testid="cell"]')
       expect(rows.map(cell => cell.text())).toEqual([
-        'settings.login_methods',
         'settings.recovery_phrase',
         'settings.email_notifications',
       ])
@@ -303,34 +315,69 @@ describe('TheSettingsPopup', () => {
       })
     })
 
-    it('opens Login methods with the method and email of the login, and comes back', async () => {
-      connectPrivy()
-      const w = open()
+    // Login methods is shown only while accountOffer's loginMethodsOffered() is on.
+    describe('Login methods', () => {
+      it('has no row and no panel while it is hidden', () => {
+        connectPrivy()
+        const w = open()
 
-      await row(w, 'settings.login_methods')!.trigger('click')
+        expect(row(w, 'settings.login_methods')).toBeUndefined()
+        expect(loginMethods(w).exists()).toBe(false)
+        expect(w.findComponent(SettingsLoginMethods).exists()).toBe(false)
+      })
 
-      expect(isInert(main(w))).toBe(true)
-      expect(isInert(loginMethods(w))).toBe(false)
-      const screen = w.findComponent(SettingsLoginMethods)
-      expect(screen.props()).toMatchObject({ method: 'google', email: EMAIL })
+      describe('when it is shown', () => {
+        beforeEach(() => {
+          h.offer.loginMethods = true
+        })
 
-      screen.vm.$emit('back')
-      await flushPromises()
+        it('is the first row of the Connected wallet section', () => {
+          connectPrivy()
+          const w = open()
 
-      expect(isInert(main(w))).toBe(false)
-      expect(isInert(loginMethods(w))).toBe(true)
-    })
+          const rows = w
+            .find('[data-test="settings-connected-wallet"]')
+            .findAll('[data-testid="cell"]')
+          expect(rows.map(cell => cell.text())).toEqual([
+            'settings.login_methods',
+            'settings.recovery_phrase',
+            'settings.email_notifications',
+          ])
+        })
 
-    it('leaves Login methods when the Privy wallet stops being the connected one', async () => {
-      connectPrivy()
-      const w = open()
-      await row(w, 'settings.login_methods')!.trigger('click')
+        it('opens with the method and email of the login, and comes back', async () => {
+          connectPrivy()
+          const w = open()
 
-      h.isWatchOnly.value = true
-      await flushPromises()
+          await row(w, 'settings.login_methods')!.trigger('click')
 
-      expect(isInert(main(w))).toBe(false)
-      expect(isInert(loginMethods(w))).toBe(true)
+          expect(isInert(main(w))).toBe(true)
+          expect(isInert(loginMethods(w))).toBe(false)
+          const screen = w.findComponent(SettingsLoginMethods)
+          expect(screen.props()).toMatchObject({
+            method: 'google',
+            email: EMAIL,
+          })
+
+          screen.vm.$emit('back')
+          await flushPromises()
+
+          expect(isInert(main(w))).toBe(false)
+          expect(isInert(loginMethods(w))).toBe(true)
+        })
+
+        it('closes when the Privy wallet stops being the connected one', async () => {
+          connectPrivy()
+          const w = open()
+          await row(w, 'settings.login_methods')!.trigger('click')
+
+          h.isWatchOnly.value = true
+          await flushPromises()
+
+          expect(isInert(main(w))).toBe(false)
+          expect(isInert(loginMethods(w))).toBe(true)
+        })
+      })
     })
 
     it('disconnects the wallet and closes on Log out', async () => {
@@ -405,6 +452,83 @@ describe('TheSettingsPopup', () => {
       expect(isInert(main(w))).toBe(false)
     })
 
+    // The account menu's "View Recovery Phrase" is a second way in: it asks
+    // for this screen and opens Settings, which was closed.
+    describe('asked for from outside Settings', () => {
+      /** What appLayoutStore's openRecoveryPhrase() does. */
+      const request = async () => {
+        h.recoveryPhraseRequested.value = true
+        h.isSettingsOpen.value = true
+        await flushPromises()
+      }
+
+      it('opens Settings on "Before you continue", for a connected Privy wallet', async () => {
+        connectPrivy()
+        h.isSettingsOpen.value = false
+        const w = open()
+
+        await request()
+
+        expect(isInert(acknowledge(w))).toBe(false)
+        expect(isInert(main(w))).toBe(true)
+        expect(h.track).toHaveBeenCalledWith('Recovery_Phrase_Opened')
+        expect(openWindow).not.toHaveBeenCalled()
+      })
+
+      it('goes on to the wallet export page like the row does', async () => {
+        connectPrivy()
+        h.isSettingsOpen.value = false
+        const w = open()
+        await request()
+
+        w.findComponent(SettingsPhraseAcknowledge).vm.$emit('view')
+        await flushPromises()
+
+        expect(openWindow.mock.calls).toEqual([
+          ['/wallet-export.html', '_blank', 'noopener'],
+        ])
+      })
+
+      it('uses a request once: Settings opens on its main list the next time', async () => {
+        connectPrivy()
+        h.isSettingsOpen.value = false
+        const w = open()
+        await request()
+        expect(h.recoveryPhraseRequested.value).toBe(false)
+
+        w.findComponent(SettingsPhraseAcknowledge).vm.$emit('back')
+        h.isSettingsOpen.value = false
+        await flushPromises()
+        h.isSettingsOpen.value = true
+        await flushPromises()
+
+        expect(isInert(main(w))).toBe(false)
+      })
+
+      it('finds a request made before Settings was mounted', async () => {
+        connectPrivy()
+        h.recoveryPhraseRequested.value = true
+        const w = open()
+        await flushPromises()
+
+        expect(isInert(acknowledge(w))).toBe(false)
+        expect(h.recoveryPhraseRequested.value).toBe(false)
+      })
+
+      it('opens on the main list for a wallet that is not the connected Privy one', async () => {
+        connect('LEDGER')
+        h.isSettingsOpen.value = false
+        const w = open()
+
+        await request()
+
+        expect(isInert(main(w))).toBe(false)
+        expect(isInert(acknowledge(w))).toBe(true)
+        expect(h.recoveryPhraseRequested.value).toBe(false)
+        expect(h.track).not.toHaveBeenCalled()
+      })
+    })
+
     // The account's Bitcoin wallet is derived from its Ethereum wallet: the
     // one recovery phrase holds both.
     it("has the Recovery Phrase row while the account's Bitcoin wallet is the connected one too", () => {
@@ -428,6 +552,10 @@ describe('TheSettingsPopup', () => {
   // controls (removing a passkey, the button to the phrase) cannot be reached.
   describe('a Privy panel on a short screen', () => {
     const SCREEN_HEIGHT = window.innerHeight
+    // Login methods is one of the two panels, so it is shown here.
+    beforeEach(() => {
+      h.offer.loginMethods = true
+    })
     afterEach(() => {
       window.innerHeight = SCREEN_HEIGHT
     })

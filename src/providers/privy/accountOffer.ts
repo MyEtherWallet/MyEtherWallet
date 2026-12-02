@@ -14,6 +14,13 @@
 export const passkeysOffered = (): boolean => false
 
 /**
+ * Whether Settings shows "Login methods" to a connected Privy account: the
+ * row, and the screen behind it (how the account logs in, and its passkeys).
+ * Off ("hide the login methods tab", 2026-12-02): Settings renders neither.
+ */
+export const loginMethodsOffered = (): boolean => false
+
+/**
  * Whether the account menu shows "Buy crypto" and "Deposit from wallet" to
  * an empty Privy wallet. Off ("don't update address dropdown for now").
  */

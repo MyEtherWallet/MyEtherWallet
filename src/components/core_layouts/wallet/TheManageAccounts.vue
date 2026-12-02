@@ -101,10 +101,12 @@
                     :balance="balanceFor(activeAccount)"
                     :balance-loading="balanceLoadingFor(activeAccount)"
                     :connecting="connecting"
+                    :can-view-phrase="canViewPhrase(activeAccount)"
                     @copy="copy(activeAccount.address)"
                     @refresh="refresh(activeAccount)"
                     @rename="onRenameRequest(activeAccount)"
                     @paper="onPaper(activeAccount)"
+                    @phrase="onPhrase"
                     @explorer="openExplorer(activeAccount)"
                     @disconnect="onDisconnect"
                     @delete="onDeleteRequest(activeAccount)"
@@ -181,12 +183,14 @@
                               :balance="balanceFor(acc)"
                               :balance-loading="balanceLoadingFor(acc)"
                               :scroll-root="scrollContainer"
+                              :can-view-phrase="canViewPhrase(acc)"
                               @visibility-change="onRowVisibility(acc, $event)"
                               @select="onSelect(acc)"
                               @copy="copy(acc.address)"
                               @refresh="refresh(acc)"
                               @rename="onRenameRequest(acc)"
                               @paper="onPaper(acc)"
+                              @phrase="onPhrase"
                               @explorer="openExplorer(acc)"
                               @disconnect="onDisconnect"
                               @delete="onDeleteRequest(acc)"
@@ -368,6 +372,7 @@ import ManageAccountsFundActions from '@/components/core_layouts/wallet/ManageAc
 import { usePrivyAccount } from '@/composables/usePrivyAccount'
 import { fundActionsOffered } from '@/providers/privy/accountOffer'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
+import { useAppLayoutStore } from '@/stores/appLayoutStore'
 import ManageAccountsRenameModal from '@/components/core_layouts/wallet/ManageAccountsRenameModal.vue'
 import ManageAccountsDeleteModal from '@/components/core_layouts/wallet/ManageAccountsDeleteModal.vue'
 import ExpandTransition from '@/components/transitions/ExpandTransition.vue'
@@ -869,6 +874,18 @@ const onPaper = (acc: SavedAccount): void => {
   paperTarget.value = acc
   openDialog.value = false
   openPaperWallet.value = true
+}
+// "View Recovery Phrase" is offered where Settings offers its Recovery Phrase
+// row: to the connected Privy wallet. Only the connected address is a
+// 'signing' account, so its row has it, and the card while it shows that
+// address.
+const canViewPhrase = (acc: SavedAccount): boolean =>
+  isPrivyConnected.value && acc.kind === 'signing'
+// It runs the flow Settings has: close the popup, then open Settings on its
+// "Before you continue" screen, which leads to the wallet export page.
+const onPhrase = (): void => {
+  openDialog.value = false
+  useAppLayoutStore().openRecoveryPhrase()
 }
 // Both the footer "Connect another" button and the watch-only card's "Connect
 // address" button open the existing connect flow. Close the popup first so the

@@ -70,6 +70,7 @@
       "copy": "Copy address",
       "refresh": "Refresh balance",
       "paper_wallet": "Open Paper wallet",
+      "recovery_phrase": "View Recovery Phrase",
       "explorer": "Blockchain explorer",
       "disconnect": "Disconnect",
       "remove": "Remove"

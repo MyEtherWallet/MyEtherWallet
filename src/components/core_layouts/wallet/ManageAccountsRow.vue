@@ -91,11 +91,13 @@
         <manage-accounts-menu
           :kind="account.kind"
           :is-active="isActive"
+          :can-view-phrase="canViewPhrase"
           :toggle="toggleMenu"
           @rename="$emit('rename')"
           @copy="$emit('copy')"
           @refresh="$emit('refresh')"
           @paper="$emit('paper')"
+          @phrase="$emit('phrase')"
           @explorer="$emit('explorer')"
           @disconnect="$emit('disconnect')"
           @remove="$emit('delete')"
@@ -122,6 +124,8 @@ const props = defineProps<{
   isActive: boolean
   balance?: AccountBalance
   balanceLoading?: boolean
+  /** The menu offers "View Recovery Phrase": the connected Privy wallet. */
+  canViewPhrase?: boolean
   /** Scroll container to observe against so viewport detection is accurate. */
   scrollRoot?: HTMLElement | null
 }>()
@@ -131,6 +135,7 @@ const emit = defineEmits<{
   copy: []
   refresh: []
   paper: []
+  phrase: []
   explorer: []
   disconnect: []
   rename: []

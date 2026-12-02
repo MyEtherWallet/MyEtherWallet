@@ -70,6 +70,7 @@
       "copy": "Copiar dirección",
       "refresh": "Actualizar saldo",
       "paper_wallet": "Abrir billetera de papel",
+      "recovery_phrase": "Ver frase de recuperación",
       "explorer": "Explorador de bloques",
       "disconnect": "Desconectar",
       "remove": "Eliminar"

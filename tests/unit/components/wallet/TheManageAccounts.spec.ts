@@ -48,6 +48,8 @@ const offer = { fundActions: true }
 vi.mock('@/providers/privy/accountOffer', () => ({ fundActionsOffered: () => offer.fundActions }))
 const openPanel = vi.fn()
 vi.mock('@/stores/walletMenuStore', () => ({ useWalletMenuStore: () => ({ openPanel }) }))
+const openRecoveryPhrase = vi.fn()
+vi.mock('@/stores/appLayoutStore', () => ({ useAppLayoutStore: () => ({ openRecoveryPhrase }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (k: string) => k }) }))
 
 import TheManageAccounts from '@/components/core_layouts/wallet/TheManageAccounts.vue'
@@ -72,12 +74,12 @@ const stubs = {
   },
   ManageAccountsCard: {
     name: 'ManageAccountsCard',
-    props: ['account', 'balance'],
+    props: ['account', 'balance', 'canViewPhrase'],
     template: '<div data-test="active-card" :data-id="account.id" @click="$emit(\'rename\')"><button data-test="card-disconnect" @click.stop="$emit(\'disconnect\')" /><button data-test="card-connect-btn" @click.stop="$emit(\'connect\')" /></div>',
   },
   ManageAccountsRow: {
     name: 'ManageAccountsRow',
-    props: ['account', 'isActive', 'balance', 'balanceLoading', 'scrollRoot'],
+    props: ['account', 'isActive', 'balance', 'balanceLoading', 'scrollRoot', 'canViewPhrase'],
     template: '<div class="row" :data-id="account.id" :data-active="isActive" @click="$emit(\'rename\')"></div>',
   },
 }
@@ -497,3 +499,45 @@ describe('TheManageAccounts fund actions', () => {
   })
 })
 
+// The account menu's "View Recovery Phrase": the same flow as the Recovery
+// Phrase row in Settings, offered to the same wallet.
+describe('TheManageAccounts "View Recovery Phrase"', () => {
+  const card = (w: ReturnType<typeof factory>) => w.findComponent({ name: 'ManageAccountsCard' })
+  const rows = (w: ReturnType<typeof factory>) => w.findAllComponents({ name: 'ManageAccountsRow' })
+  // Address 1 is the connected one ('signing'); Address 2 is only saved.
+  const twoAccounts = store.allAccounts
+
+  beforeEach(() => {
+    store.allAccounts = twoAccounts
+  })
+
+  it('offers it on the connected Privy wallet: its card and its row, and no other row', () => {
+    isPrivyConnected.value = true
+    const w = factory()
+
+    expect(card(w).props('canViewPhrase')).toBe(true)
+    expect(rows(w).map(r => r.props('canViewPhrase'))).toEqual([true, false])
+  })
+
+  it('offers it nowhere while the connected wallet is not the Privy one', () => {
+    isPrivyConnected.value = false
+    const w = factory()
+
+    expect(card(w).props('canViewPhrase')).toBe(false)
+    expect(rows(w).map(r => r.props('canViewPhrase'))).toEqual([false, false])
+  })
+
+  it.each([
+    ['the card', (w: ReturnType<typeof factory>) => card(w)],
+    ['a row', (w: ReturnType<typeof factory>) => rows(w)[0]],
+  ])('closes the menu and opens Settings on its Recovery Phrase screen, from %s', async (_from, source) => {
+    isPrivyConnected.value = true
+    const w = factory()
+
+    source(w).vm.$emit('phrase')
+    await w.vm.$nextTick()
+
+    expect(w.emitted('update:openDialog')?.at(-1)).toEqual([false])
+    expect(openRecoveryPhrase).toHaveBeenCalledTimes(1)
+  })
+})

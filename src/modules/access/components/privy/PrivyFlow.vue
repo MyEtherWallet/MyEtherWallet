@@ -107,19 +107,19 @@
     </template>
     <div class="flex w-full flex-col gap-3">
       <AppBaseButton
+        data-testid="get-updates"
+        class="w-full"
+        @click="chooseOptIn(true)"
+      >
+        {{ t('access_wallet.social.account_ready.get_updates') }}
+      </AppBaseButton>
+      <AppBaseButton
         data-testid="create-account-only"
         type="secondary"
         class="w-full"
         @click="chooseOptIn(false)"
       >
         {{ t('access_wallet.social.account_ready.create_only') }}
-      </AppBaseButton>
-      <AppBaseButton
-        data-testid="get-updates"
-        class="w-full"
-        @click="chooseOptIn(true)"
-      >
-        {{ t('access_wallet.social.account_ready.get_updates') }}
       </AppBaseButton>
     </div>
   </PrivyScreen>

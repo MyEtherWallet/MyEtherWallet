@@ -211,6 +211,7 @@
                 </p>
                 <div class="flex flex-col">
                   <app-cell
+                    v-if="showLoginMethods"
                     size="small"
                     inset
                     :title="$t('settings.login_methods')"
@@ -288,6 +289,7 @@
 
             <!-- Login methods panel (Privy account) -->
             <div
+              v-if="showLoginMethods"
               ref="loginMethodsPanelRef"
               data-test="settings-login-methods"
               :inert="view !== 'login-methods'"
@@ -598,6 +600,7 @@ import { useCurrencyStore, SUPPORTED_CURRENCIES } from '@/stores/currencyStore'
 import { useWalletStore } from '@/stores/walletStore'
 import { usePrivyAccount } from '@/composables/usePrivyAccount'
 import { useAuthStore } from '@/stores/authStore'
+import { loginMethodsOffered } from '@/providers/privy/accountOffer'
 import configs from '@/configs'
 import { analytics } from '@/analytics'
 import { AccountSecurityEvent } from '@/analytics/events'
@@ -617,7 +620,7 @@ import AppIcon from '@/components/icon/AppIcon.vue'
 const GAP = 24
 
 const appLayoutStore = useAppLayoutStore()
-const { isSettingsOpen } = storeToRefs(appLayoutStore)
+const { isSettingsOpen, recoveryPhraseRequested } = storeToRefs(appLayoutStore)
 
 // Below xs the network selector lives inside this popup (see template).
 const { isXS } = useAppBreakpoints()
@@ -714,6 +717,9 @@ const { isWalletUnlocked, walletAddress } = storeToRefs(walletStore)
 const { isPrivyConnected, email, loginMethod, emailNotifications } =
   usePrivyAccount()
 const { setEmailNotifications } = useAuthStore()
+// Login methods is not offered for now. While it is off the row and the panel
+// are not rendered, so nothing can open the 'login-methods' view.
+const showLoginMethods = loginMethodsOffered()
 
 const logOut = () => {
   walletStore.disconnectWallet()
@@ -741,6 +747,19 @@ const openExportPage = () => {
   )
   view.value = 'main'
 }
+// The account menu's "View Recovery Phrase" asks for the same screen from
+// outside the popup, and opens the popup with it. A request is used once. Like
+// the row, the screen is for the connected Privy account: for any other wallet
+// Settings opens on its main list.
+watch(
+  recoveryPhraseRequested,
+  requested => {
+    if (!requested) return
+    recoveryPhraseRequested.value = false
+    if (isPrivyConnected.value) openPhrase()
+  },
+  { immediate: true },
+)
 const selectedFee = computed({
   get: () => FEE_MAP_REVERSE[defaultGasPriceType.value] ?? 'recommended',
   set: (val: string) => {

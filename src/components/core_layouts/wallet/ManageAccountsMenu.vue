@@ -66,6 +66,19 @@
     </button>
 
     <button
+      v-if="canViewPhrase"
+      data-test="menu-phrase"
+      type="button"
+      class="flex items-center gap-2 p-3 rounded-12 w-full cursor-pointer hover:bg-background-default"
+      @click="select('phrase')"
+    >
+      <span class="flex-1 text-left text-text-sm text-black">
+        {{ $t('multi_address.menu.recovery_phrase') }}
+      </span>
+      <AppIcon name="key" variant="filled" size="xxs" class="text-black" />
+    </button>
+
+    <button
       data-test="menu-explorer"
       type="button"
       class="flex items-center gap-2 p-3 rounded-12 w-full cursor-pointer hover:bg-background-default"
@@ -132,6 +145,7 @@ type MenuAction =
   | 'copy'
   | 'refresh'
   | 'paper'
+  | 'phrase'
   | 'explorer'
   | 'disconnect'
   | 'remove'
@@ -140,9 +154,11 @@ const props = withDefaults(
   defineProps<{
     kind: 'signing' | 'watchOnly'
     isActive?: boolean
+    /** Offers "View Recovery Phrase": the account is the connected Privy wallet. */
+    canViewPhrase?: boolean
     toggle?: () => void
   }>(),
-  { isActive: false, toggle: undefined },
+  { isActive: false, canViewPhrase: false, toggle: undefined },
 )
 
 const emit = defineEmits<(e: MenuAction) => void>()
