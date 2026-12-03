@@ -1,5 +1,10 @@
 <template>
-  <div>
+  <!-- Each rewards program has a switch in configs. A card shows only while
+       its program is on; with both off the fees offer would stand here alone,
+       and the portfolio's top card already shows it, so the section goes. -->
+  <div
+    v-if="configs.MEW_REWARDS_API_ENABLED || configs.RWA_REWARDS_API_ENABLED"
+  >
     <h3 class="text-s-16 font-semibold text-black pl-4 mb-5">
       {{ $t('rwaRewards.section_title') }}
     </h3>
@@ -10,6 +15,7 @@
         @scroll="updateScroll"
       >
         <rwa-reward-card
+          v-if="configs.MEW_REWARDS_API_ENABLED"
           class="flex-1 min-w-[440px] order-2"
           illustration="trade"
           campaign="trade"
@@ -24,6 +30,7 @@
           @secondary="onTradeInfo"
         />
         <rwa-reward-card
+          v-if="configs.RWA_REWARDS_API_ENABLED"
           class="flex-1 min-w-[440px] order-1"
           illustration="hold"
           campaign="hold"

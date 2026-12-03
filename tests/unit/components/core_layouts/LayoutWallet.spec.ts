@@ -70,6 +70,8 @@ import LayoutWallet from '@/components/core_layouts/LayoutWallet.vue'
 import AppBtnIconClose from '@/components/AppBtnIconClose.vue'
 import AppActionBar from '@/components/action_bar/AppActionBar.vue'
 import MarketingTooltip from '@/components/core_layouts/MarketingTooltip.vue'
+import RwaRewardModal from '@/modules/rwa_rewards/RwaRewardModal.vue'
+import configs from '@/configs'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { analytics } from '@/analytics'
 import { TRADE_CAMPAIGN_UTM } from '@/composables/useTradeCampaignEntry'
@@ -226,5 +228,27 @@ describe('LayoutWallet panel modules', () => {
       readFileSync(resolve(__dirname, '../../../../src/modules', file), 'utf8'),
     )
     expect(descriptor.template?.ast?.children.map(n => n.type)).toEqual([1])
+  })
+})
+
+describe('LayoutWallet hold reward modal', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    walletStore.isWalletConnected = false
+    route.query = {}
+    route.matched = []
+    pageName.value = 'home'
+  })
+
+  it('is mounted while the hold campaign API is on', () => {
+    configs.RWA_REWARDS_API_ENABLED = true
+
+    expect(factory().findComponent(RwaRewardModal).exists()).toBe(true)
+  })
+
+  it('is left out while the hold campaign API is switched off', () => {
+    configs.RWA_REWARDS_API_ENABLED = false
+
+    expect(factory().findComponent(RwaRewardModal).exists()).toBe(false)
   })
 })

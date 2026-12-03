@@ -67,7 +67,7 @@
          `shouldShowTooltip` gate in weekendTradingAnnouncementStore are
          unchanged. The WeekendTradingDialog is unaffected. -->
     <marketing-tooltip :anchor="tradeBtnRef" />
-    <rwa-reward-modal />
+    <rwa-reward-modal v-if="configs.RWA_REWARDS_API_ENABLED" />
   </div>
 </template>
 <script setup lang="ts">
@@ -96,6 +96,7 @@ import {
 import TheDepositDialog from '@/components/core_layouts/wallet/TheDepositDialog.vue'
 import MarketingTooltip from '@/components/core_layouts/MarketingTooltip.vue'
 import RwaRewardModal from '@/modules/rwa_rewards/RwaRewardModal.vue'
+import configs from '@/configs'
 import { useRoute } from 'vue-router'
 import { pageRouteName } from '@/router/routeHierarchy'
 import { useI18n } from 'vue-i18n'

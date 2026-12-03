@@ -10,6 +10,7 @@ import HeroPortfolioCard from '@/modules/home/components/HeroPortfolioCard.vue'
 import HeroTrendingCard from '@/modules/home/components/HeroTrendingCard.vue'
 import HeroBanner from '@/modules/home/components/HeroBanner.vue'
 import RwaHomeBanner from '@/modules/rwa_rewards/RwaHomeBanner.vue'
+import configs from '@/configs'
 import HeroWatchlistBanner from '@/modules/home/components/HeroWatchlistBanner.vue'
 import HomeWatchlistTable from '@/modules/home/components/HomeWatchlistTable.vue'
 import AddToWatchlistDialog from '@/modules/home/components/AddToWatchlistDialog.vue'
@@ -108,8 +109,9 @@ onMounted(fetchTrending)
 
 <template>
   <div data-test="home-hero" class="flex flex-col gap-6">
-    <!-- Trade & hold campaign: state-driven, dismissible per state. -->
-    <RwaHomeBanner />
+    <!-- Trade & hold campaign: state-driven, dismissible per state. Out while
+         the campaign is switched off in configs. -->
+    <RwaHomeBanner v-if="configs.RWA_REWARDS_API_ENABLED" />
     <HeroBanner v-if="SHOW_HERO_TRADE_BANNER" />
     <!-- Container-query layout so the Hero reflows on the AVAILABLE width (which
          shrinks when the wallet side panel opens), not the viewport:
