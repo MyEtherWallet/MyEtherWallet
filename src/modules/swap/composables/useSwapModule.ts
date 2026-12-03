@@ -1,8 +1,16 @@
-import { ref, computed, watch, nextTick, type Ref, type ComputedRef } from 'vue'
+import {
+  ref,
+  computed,
+  watch,
+  nextTick,
+  onScopeDispose,
+  type Ref,
+  type ComputedRef,
+} from 'vue'
 import { storeToRefs } from 'pinia'
 import BigNumber from 'bignumber.js'
 import { useI18n } from 'vue-i18n'
-import { useDebounceFn } from '@vueuse/core'
+import { until, useDebounceFn } from '@vueuse/core'
 import { useWalletStore, MAIN_TOKEN_CONTRACT } from '@/stores/walletStore'
 import { useSwapStore, type NewTokenInfo } from '@/stores/swapStore'
 import { useMaxAmount } from '@/composables/useMaxAmount'
@@ -45,6 +53,10 @@ import { useSwapQuote } from './useSwapQuote'
 import { useSwapGasFee } from './useSwapGasFee'
 import { useSwapExecution } from './useSwapExecution'
 import { useSwapAnalytics } from './useSwapAnalytics'
+
+// The library returns no expiry for a quote, so the review modal re-quotes on
+// this fixed window.
+const SWAP_QUOTE_TTL_MS = 5 * 60 * 1000
 
 const getErrorMessage = (error: unknown, fallback: string): string => {
   if (error instanceof Error && error.message) return error.message
@@ -89,13 +101,14 @@ import {
 import { ToastType } from '@/types/notification'
 import configs from '@/configs'
 import {
-  isSignableWallet,
   isUserRejectionError,
   isInsufficientFundsError,
 } from '@/utils/walletUtils'
 import { SENTRY_MODULE_TAGS } from '@/sentry/constants'
 import { hydrateTokenBalances } from '@/utils/tokenBalance'
 import { reportModuleError } from '@/utils/reportModuleError'
+import { createSignSession } from '@/utils/signSession'
+import { signForSend, signsWithoutSending } from '@/utils/walletSend'
 interface SwapModuleBindings {
   supportedNetwork: Ref<boolean>
   swapLoaded: Ref<boolean>
@@ -125,6 +138,9 @@ interface SwapModuleBindings {
   bestOfferSelectionOpen: Ref<boolean>
   swapInitiatedOpen: Ref<boolean>
   txProceeding: Ref<boolean>
+  quoteExpiresAt: Ref<number | null>
+  quoteRefreshFailed: Ref<boolean>
+  refreshExpiredQuote: () => Promise<void>
   isSwapView: ComputedRef<boolean>
   isCrossChain: ComputedRef<boolean>
   parsedFromTokens: ComputedRef<NewTokenInfo[]>
@@ -557,7 +573,27 @@ export function useSwapModule(): SwapModuleBindings {
   }
   // --- Swap Logic & Transactions ---
 
-  const handleBitcoinTransaction = async (quoteId: string) => {
+  // Closing the offer modal while the wallet is still waiting abandons that
+  // swap: a reply that lands later prompts no further tx and opens nothing
+  // (MEW-2694). The modal resets its own loading state on close.
+  const swapSession = createSignSession()
+  // Signing keeps its own flag: the selectedQuote watcher also drives
+  // txProceeding and would clear it mid-signature. An abandoned swap is no
+  // longer signing, however long its wallet prompt stays open.
+  let isSigning = false
+  watch(bestOfferSelectionOpen, open => {
+    if (open) return
+    swapSession.abandon()
+    isSigning = false
+  })
+  // Leaving the swap view abandons it the same way (the modal unmounts
+  // without emitting a close).
+  onScopeDispose(swapSession.abandon)
+
+  const handleBitcoinTransaction = async (
+    quoteId: string,
+    isAbandoned: () => boolean,
+  ) => {
     const txCtx = wallet.value
     if (!txCtx) return
 
@@ -565,6 +601,7 @@ export function useSwapModule(): SwapModuleBindings {
       priority: gasPriceType.value as GasPriceType,
       quoteId: quoteId,
     })
+    if (isAbandoned()) return
 
     const isHardware =
       txCtx.getWalletType() !== WalletType.WAGMI &&
@@ -576,13 +613,17 @@ export function useSwapModule(): SwapModuleBindings {
       const signedTx = await txCtx.SignTransaction?.(
         signableTx.serialized as HexPrefixedString,
       )
+      if (isAbandoned()) return
       return txCtx.broadcastTransaction(
         signedTx?.signed as unknown as HexPrefixedString,
       )
     }
   }
 
-  const handleEvmTransaction = async (quoteId: string) => {
+  const handleEvmTransaction = async (
+    quoteId: string,
+    isAbandoned: () => boolean,
+  ) => {
     const txCtx = wallet.value
     if (!txCtx) return
 
@@ -596,17 +637,25 @@ export function useSwapModule(): SwapModuleBindings {
     let lastTxPromise
 
     for (const [index, tx] of txs.serialized.entries()) {
+      // An approval signed after the user closed the offer must not prompt
+      // the swap itself.
+      if (isAbandoned()) return
       const isLast = index === txs.serialized.length - 1
       if (!tx) continue
 
-      if (!isSignableWallet(txCtx)) {
+      const signOnly = await signsWithoutSending(txCtx)
+      // Closed while the wallet's capability was looked up.
+      if (isAbandoned()) return
+      if (!signOnly) {
         const broadcast = await txCtx.SendTransaction?.(tx as HexPrefixedString)
         if (isLast) lastTxPromise = broadcast
       } else {
-        const signedTx = await txCtx.SignTransaction?.(tx as HexPrefixedString)
-        const broadcast = txCtx.broadcastTransaction(
-          signedTx?.signed as unknown as HexPrefixedString,
-        )
+        // The wallet hands the signature back, so a signature for a closed
+        // offer stops here instead of being sent.
+        const send = await signForSend(txCtx, tx as HexPrefixedString, {
+          isAbandoned,
+        })
+        const broadcast = send()
         if (isLast) {
           // The caller awaits this one and surfaces its hash.
           lastTxPromise = broadcast
@@ -629,6 +678,8 @@ export function useSwapModule(): SwapModuleBindings {
   }
 
   const proceedWithSwap = async (quoteId: string) => {
+    const isAbandoned = swapSession.start()
+    isSigning = true
     txProceeding.value = true
     generalError.value = ''
     const analyticsPayload = getAnalyticsShared()
@@ -653,13 +704,18 @@ export function useSwapModule(): SwapModuleBindings {
       if (isBitcoinChain.value) {
         txPromise = handleBitcoinTransaction(
           quoteId,
+          isAbandoned,
         ) as unknown as Promise<string>
       } else {
-        txPromise = handleEvmTransaction(quoteId) as unknown as Promise<string>
+        txPromise = handleEvmTransaction(
+          quoteId,
+          isAbandoned,
+        ) as unknown as Promise<string>
       }
 
       if (txPromise) {
         const hash = await txPromise
+        if (isAbandoned()) return
         txHash.value = hash as HexPrefixedString
         // Set before the modal opens so its open-watcher sees the full set.
         initiatedSwap.value = {
@@ -683,6 +739,7 @@ export function useSwapModule(): SwapModuleBindings {
         })
       }
     } catch (e: unknown) {
+      if (isAbandoned()) return
       const errorMessage = getErrorMessage(e, t('swap.toast.tx-sign-failed'))
       // Lowercased only for the substring checks below — the original casing is
       // what reaches the user, Sentry and analytics.
@@ -749,7 +806,12 @@ export function useSwapModule(): SwapModuleBindings {
         })
       }
     } finally {
-      txProceeding.value = false
+      // An abandoned swap leaves both alone: closing the modal already reset
+      // them, and a newer swap may have set them again.
+      if (!isAbandoned()) {
+        isSigning = false
+        txProceeding.value = false
+      }
     }
   }
 
@@ -946,7 +1008,12 @@ export function useSwapModule(): SwapModuleBindings {
   // debounce when the amount/pair changes mid-flight) — MEW-2293.
   let latestQuotesRequestId = 0
 
-  const fetchQuotes = async () => {
+  const quoteExpiresAt = ref<number | null>(null)
+
+  // `keepCurrent` re-quotes under the open review modal: the offers on screen
+  // stay until the new ones land, and the picked provider is kept if it still
+  // quotes.
+  const fetchQuotes = async ({ keepCurrent = false } = {}) => {
     if (!fromTokenSelected.value || !toTokenSelected.value || isSameToken.value)
       return
     // The debounced call reads the amount when it fires, not when it was
@@ -966,12 +1033,17 @@ export function useSwapModule(): SwapModuleBindings {
     const toToken = toTokenSelected.value
     const requestedFromAddress = userAddress.value
     const requestedToAddress = toAddress.value
+    const keptProvider = keepCurrent
+      ? selectedQuote.value?.quote.provider
+      : undefined
     isLoadingQuotes.value = true
-    providers.value = []
-    selectedQuote.value = undefined
+    if (!keepCurrent) {
+      providers.value = []
+      selectedQuote.value = undefined
+      toAmount.value = '0'
+    }
 
     generalError.value = ''
-    toAmount.value = '0'
     quotesError.value = false
     const analyticsPayload = getAnalyticsShared()
     try {
@@ -1018,9 +1090,16 @@ export function useSwapModule(): SwapModuleBindings {
             quote =>
               BigInt(quote.minMax.minimumFrom.toString()) <= fromAmountBase,
           )
-        selectedQuote.value = providers.value[0] || undefined
+        selectedQuote.value =
+          providers.value.find(q => q.quote.provider === keptProvider) ||
+          providers.value[0] ||
+          undefined
+        if (providers.value.length > 0) {
+          quoteExpiresAt.value = Date.now() + SWAP_QUOTE_TTL_MS
+        }
         if (providers.value.length === 0) {
           quotesError.value = true
+          if (keepCurrent) closeExpiredReview()
           // Every returned quote reported a minimum above the entered amount, so
           // the amount is too low. The smallest declared minimum overstates the
           // real floor when a provider with an undeclared, fee-dependent floor
@@ -1117,6 +1196,37 @@ export function useSwapModule(): SwapModuleBindings {
   }
 
   const debounceFetchQuotes = useDebounceFn(fetchQuotes, 750)
+
+  // True while the review modal is force-closed after a failed re-quote, so the
+  // modal skips the OFFER_DECLINED a user close would fire.
+  const quoteRefreshFailed = ref(false)
+
+  const closeExpiredReview = () => {
+    if (!bestOfferSelectionOpen.value) return
+    quoteRefreshFailed.value = true
+    bestOfferSelectionOpen.value = false
+    providers.value = []
+    selectedQuote.value = undefined
+    toAmount.value = '0'
+    toastStore.addToastMessage({
+      type: ToastType.Error,
+      text: t('swap.error.fetching-quotes'),
+    })
+  }
+
+  const refreshExpiredQuote = async () => {
+    if (txProceeding.value || isSigning) return
+    await fetchQuotes({ keepCurrent: true })
+    // A newer request may have replaced this one; judge by the last to settle.
+    await until(isLoadingQuotes).toBe(false)
+    if (!bestOfferSelectionOpen.value || isSigning) return
+    // Fresh quotes carry a future expiry; one still in the past means the
+    // re-quote failed, and the modal would sit at 00:00 with Confirm disabled.
+    const expiresAt = quoteExpiresAt.value
+    if (selectedQuote.value && expiresAt !== null && expiresAt > Date.now())
+      return
+    closeExpiredReview()
+  }
 
   // --- Token Setup Methods ---
 
@@ -1352,6 +1462,10 @@ export function useSwapModule(): SwapModuleBindings {
   })
 
   const bindWatchers = () => {
+    watch(bestOfferSelectionOpen, isOpen => {
+      if (isOpen) quoteRefreshFailed.value = false
+    })
+
     // Sync swap/bridge pair to pairStore
     watch(fromTokenSelected, token => {
       if (isSwapView.value) {
@@ -1549,7 +1663,7 @@ export function useSwapModule(): SwapModuleBindings {
             extra: { errorMessage },
           })
         } finally {
-          if (!cancelled) txProceeding.value = false
+          if (!cancelled && !isSigning) txProceeding.value = false
         }
       },
       { deep: true },
@@ -1734,6 +1848,9 @@ export function useSwapModule(): SwapModuleBindings {
     bestOfferSelectionOpen,
     swapInitiatedOpen,
     txProceeding,
+    quoteExpiresAt,
+    quoteRefreshFailed,
+    refreshExpiredQuote,
     isSwapView,
     isCrossChain,
     parsedFromTokens: swapTokensFeature.parsedFromTokens,

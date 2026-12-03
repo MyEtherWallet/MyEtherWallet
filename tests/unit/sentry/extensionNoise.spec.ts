@@ -10,12 +10,14 @@ import {
   isBluetoothGattDisconnectedError,
   isCoinNotFoundApiError,
   isEip6963NullProviderError,
+  isEnkryptNotInitializedError,
   isExpectedTradeClientError,
   isExtensionContextInvalidatedError,
   isExtensionOrProviderError,
   isForeignStackOverflow,
   isIndexedDbMutationError,
   isInvalidWalletAddressError,
+  isLedgerAppNotOpenError,
   isLockedDeviceError,
   isMetaMaskSdkDecryptError,
   isMetaMaskSdkUndefinedProviderError,
@@ -31,6 +33,7 @@ import {
   isWatchOnlyWalletSignError,
 } from '@/sentry/extensionNoise'
 import { describeMewApiFetchError } from '@/utils/mewApiFetchError'
+import { toReportableWalletError } from '@/utils/walletUtils'
 import configs from '@/configs'
 
 describe('isExtensionOrProviderError', () => {
@@ -417,6 +420,59 @@ describe('isForeignStackOverflow', () => {
     ).toBe(true)
   })
 
+  it('is true when every frame is the page document URL (Chrome iOS injected script)', () => {
+    // APP-MEW-WEB-1SP / 1SN / 1GE: Chrome Mobile iOS injects a script into the
+    // page and its frames carry the document URL itself, not a script file.
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'https://app.myetherwallet.com/' },
+        ]),
+      ),
+    ).toBe(true)
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'https://app.myetherwallet.com/access' },
+          { filename: 'https://app.myetherwallet.com/' },
+        ]),
+      ),
+    ).toBe(true)
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'https://app.myetherwallet.com/portfolio/stock/USHYon' },
+          { filename: '/access' },
+          { filename: 'https://app.myetherwallet.com/swap?token=a.js' },
+        ]),
+      ),
+    ).toBe(true)
+  })
+
+  it('is FALSE when a real bundle frame sits among document-URL frames', () => {
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'https://app.myetherwallet.com/access' },
+          { filename: '[native code]' },
+          {
+            filename: 'https://app.myetherwallet.com/assets/index-CdBOKFxJ.js',
+          },
+        ]),
+      ),
+    ).toBe(false)
+  })
+
+  it('is FALSE for a dev-server module frame with a query string', () => {
+    expect(
+      isForeignStackOverflow(
+        evt('Maximum call stack size exceeded.', [
+          { filename: 'http://localhost:5173/src/App.vue?t=1732100000000' },
+        ]),
+      ),
+    ).toBe(false)
+  })
+
   it('is FALSE for a non-stack-overflow error, even with no app frame', () => {
     expect(
       isForeignStackOverflow(
@@ -788,6 +844,63 @@ describe('isLockedDeviceError', () => {
     expect(isLockedDeviceError(undefined)).toBe(false)
     expect(isLockedDeviceError('Locked device (0x5515)')).toBe(false)
     expect(isLockedDeviceError({ message: 42 })).toBe(false)
+  })
+})
+
+describe('isLedgerAppNotOpenError', () => {
+  it('drops the TransportStatusError by status code (APP-MEW-WEB-AT)', () => {
+    const err = Object.assign(
+      new Error('Ledger device: UNKNOWN_ERROR (0x6511)'),
+      { name: 'TransportStatusError', statusCode: 0x6511 },
+    )
+    expect(isLedgerAppNotOpenError(err)).toBe(true)
+  })
+
+  it('matches every app-not-open status code without a message', () => {
+    expect(isLedgerAppNotOpenError({ statusCode: 0x6511 })).toBe(true)
+    expect(isLedgerAppNotOpenError({ statusCode: 0x6e00 })).toBe(true)
+    expect(isLedgerAppNotOpenError({ statusCode: 0x6e01 })).toBe(true)
+  })
+
+  it('matches the message shape on a plain Error', () => {
+    // The send flow rethrows a lowercased message without the status code.
+    expect(
+      isLedgerAppNotOpenError(
+        new Error('ledger device: unknown_error (0x6511)'),
+      ),
+    ).toBe(true)
+    expect(
+      isLedgerAppNotOpenError(
+        new Error('Ledger device: CLA_NOT_SUPPORTED (0x6e00)'),
+      ),
+    ).toBe(true)
+  })
+
+  it('is false for other Ledger status codes and unrelated errors', () => {
+    expect(
+      isLedgerAppNotOpenError(
+        Object.assign(new Error('Ledger device: UNKNOWN_APDU (0x6d02)'), {
+          statusCode: 0x6d02,
+        }),
+      ),
+    ).toBe(false)
+    expect(
+      isLedgerAppNotOpenError(
+        new Error('Ledger device: Locked device (0x5515)'),
+      ),
+    ).toBe(false)
+    expect(
+      isLedgerAppNotOpenError(
+        new TypeError("Cannot read properties of undefined (reading 'x')"),
+      ),
+    ).toBe(false)
+  })
+
+  it('handles non-error inputs', () => {
+    expect(isLedgerAppNotOpenError(null)).toBe(false)
+    expect(isLedgerAppNotOpenError(undefined)).toBe(false)
+    expect(isLedgerAppNotOpenError('UNKNOWN_ERROR (0x6511)')).toBe(false)
+    expect(isLedgerAppNotOpenError({ message: 42 })).toBe(false)
   })
 })
 
@@ -1321,5 +1434,46 @@ describe('isWatchOnlyWalletSignError', () => {
     expect(isWatchOnlyWalletSignError(null)).toBe(false)
     expect(isWatchOnlyWalletSignError(MSG)).toBe(false)
     expect(isWatchOnlyWalletSignError({ message: 42 })).toBe(false)
+  })
+})
+
+describe('isEnkryptNotInitializedError', () => {
+  // APP-MEW-WEB-2W: Enkrypt rejects the connect request with a plain
+  // { code: 8546, message } object when the extension has no wallet set up yet.
+  const rejection = { code: 8546, message: 'Enkrypt not initialized' }
+
+  it('is true for the exact production payload (connect flow wraps the rejection)', () => {
+    // What useConnectWallet hands to captureException: "8546: Enkrypt not initialized"
+    expect(
+      isEnkryptNotInitializedError(toReportableWalletError(rejection)),
+    ).toBe(true)
+  })
+
+  it('is true for the raw plain-object rejection', () => {
+    expect(isEnkryptNotInitializedError(rejection)).toBe(true)
+  })
+
+  it('is false for other Enkrypt errors, app errors and non-matching inputs', () => {
+    expect(
+      isEnkryptNotInitializedError({
+        code: 8546,
+        message:
+          'Enkrypt: Geo restricted https://www.myetherwallet.com/blocked',
+      }),
+    ).toBe(false)
+    expect(
+      isEnkryptNotInitializedError(new Error('Store not initialized')),
+    ).toBe(false)
+    // A distinct failure that only mentions the phrase must still be reported.
+    expect(
+      isEnkryptNotInitializedError(
+        new Error(
+          'Unexpected failure after Enkrypt not initialized: recovery failed',
+        ),
+      ),
+    ).toBe(false)
+    expect(isEnkryptNotInitializedError(null)).toBe(false)
+    expect(isEnkryptNotInitializedError('Enkrypt not initialized')).toBe(false)
+    expect(isEnkryptNotInitializedError({ message: 42 })).toBe(false)
   })
 })

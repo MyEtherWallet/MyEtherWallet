@@ -6,7 +6,9 @@
         <div class="flex flex-col gap-1 pt-6">
           <select-chain-for-app v-if="!isWalletConnected" class="mb-8" />
           <!-- `data-private`: the message and its signature stay out of session
-               replay, in both fields and in the result. -->
+               replay, in both fields and in the result. The address field is
+               marked as well: a signed-message JSON pasted into it holds both
+               until the watcher below splits it up. -->
           <app-text-area-legacy
             v-model="message"
             data-private
@@ -16,6 +18,7 @@
           />
           <address-input
             v-model:adr-input="signingAddress"
+            data-private
             :resolved-address="resolvedAddress"
             :network="selectedChain"
             :address-error-messages="adrError"

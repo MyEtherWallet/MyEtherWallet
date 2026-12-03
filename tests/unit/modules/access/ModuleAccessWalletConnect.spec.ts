@@ -19,7 +19,10 @@ vi.mock('@/components/avatar/AppAvatar.vue', () => ({
   default: { template: '<span />' },
 }))
 vi.mock('@/components/AppBtnCopy.vue', () => ({
-  default: { template: '<button />' },
+  default: {
+    props: { copyValue: String, hideValue: Boolean },
+    template: '<button class="copy" :data-hide-value="hideValue" />',
+  },
 }))
 vi.mock('qrcode.vue', () => ({
   default: {
@@ -75,6 +78,16 @@ describe('ModuleAccessWalletConnect', () => {
     }
     const w = mountIt()
     expect(w.get('.qr').element.closest('[data-private]')).not.toBeNull()
+  })
+
+  // The "copied" toast prints what was copied, as plain text outside the box.
+  it('keeps the pairing link out of the copy toast', () => {
+    clickedWalletConnect.value = {
+      walletName: 'MEW Mobile',
+      wagmiWalletData: 'wc:abc@2',
+    }
+    const w = mountIt()
+    expect(w.get('.copy').attributes('data-hide-value')).toBe('true')
   })
 
   it('links the footer to the help center in a new tab', () => {

@@ -123,6 +123,7 @@ vi.mock('@/analytics', () => ({
 vi.mock('@intercom/messenger-js-sdk', () => ({ show: vi.fn() }))
 
 import RwaHeroCard from '@/modules/rwa_rewards/RwaHeroCard.vue'
+import configs from '@/configs'
 
 const reward = (over: Partial<RwaRewardItem> = {}) =>
   ({
@@ -178,6 +179,8 @@ describe('RwaHeroCard', () => {
     totalRewardAmountLabel.value = '25 USDC'
     isTradingRestrictedInRegion.value = false
     isWatchOnly.value = false
+    // The hold campaign can be switched off in configs. On for these tests.
+    configs.RWA_REWARDS_API_ENABLED = true
   })
 
   afterEach(() => {
@@ -414,5 +417,23 @@ describe('RwaHeroCard', () => {
     const text = mountCard().text()
     expect(text).toContain('Zero MEW Fees!')
     expect(text).not.toContain('Hold and get')
+  })
+
+  it('hands the slot to the fees offer while the hold campaign API is switched off', () => {
+    configs.RWA_REWARDS_API_ENABLED = false
+
+    const card = mountCard()
+
+    expect(card.text()).toContain('Zero MEW Fees!')
+    expect(card.text()).not.toContain('Hold and get')
+    expect(card.find('[data-test^="rwa-hero-"]').exists()).toBe(false)
+  })
+
+  it('reports no hold card impression while the hold campaign API is switched off', () => {
+    configs.RWA_REWARDS_API_ENABLED = false
+
+    mountCard()
+
+    expect(trackHoldRewardsMainCardEvent).not.toHaveBeenCalled()
   })
 })

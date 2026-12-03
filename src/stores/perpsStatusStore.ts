@@ -25,6 +25,13 @@ const POLL_INTERVAL_MS = 60_000
 const SERVER_ERROR_STATUS = 500
 
 /**
+ * `/status` is unauthenticated and we send it nothing user-specific, so a 403
+ * there means the API's edge refused this client's region or IP. The app can't
+ * fix that and the poll would re-report it every minute, so it skips Sentry.
+ */
+const FORBIDDEN_STATUS = 403
+
+/**
  * Availability of the perps service, from its `/status` endpoint. Every surface
  * reads the same status, so the page banner and any other consumer can never
  * disagree.
@@ -70,10 +77,12 @@ export const usePerpsStatusStore = defineStore('perpsStatus', () => {
       statusCode.value = 200
     } catch (e) {
       statusCode.value = e instanceof PerpsHttpError ? e.status : null
-      capturePerps(PERPS_FEATURE.STATUS, e, {
-        title: 'PERPS: Error fetching service status',
-        extra: { httpStatus: statusCode.value },
-      })
+      if (statusCode.value !== FORBIDDEN_STATUS) {
+        capturePerps(PERPS_FEATURE.STATUS, e, {
+          title: 'PERPS: Error fetching service status',
+          extra: { httpStatus: statusCode.value },
+        })
+      }
     } finally {
       isLoadingStatus.value = false
     }

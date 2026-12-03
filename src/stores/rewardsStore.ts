@@ -13,6 +13,10 @@ type V2RewardItem = components['schemas']['V2RewardItem']
 
 const REWARDS_BASE_URL = Configs.MEW_REWARDS_API_URL
 
+// The trade minimum quoted in the UI while the API is switched off
+// (Configs.MEW_REWARDS_API_ENABLED): the last value the pool served.
+const TRADE_MIN_SPEND_USD_WHILE_OFF = 499.5
+
 const fetchRewards = async <T>(url: string): Promise<T> => {
   const response = await fetch(`${REWARDS_BASE_URL}${url}`, {
     mode: 'cors',
@@ -76,6 +80,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   const tradePool = computed(() => poolV2.value?.trade ?? null)
 
   const fetchPool = async () => {
+    if (!Configs.MEW_REWARDS_API_ENABLED) return
     if (isBitcoinChain.value) return
     isLoadingPool.value = true
     try {
@@ -148,6 +153,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   )
 
   const fetchEligibility = async () => {
+    if (!Configs.MEW_REWARDS_API_ENABLED) return
     if (!walletAddress.value || isBitcoinChain.value) return
     isLoadingEligibility.value = true
     try {
@@ -186,11 +192,13 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
 
   // The pool endpoint is address-independent, so a REWARDS_DISABLED reason on
   // it means the program itself is paused (ops switched it off), not that
-  // this wallet is ineligible.
+  // this wallet is ineligible. With the API switched off on our side there is
+  // no pool to ask, and the program reads as paused for the same reason.
   const tradePaused = computed(
     () =>
-      tradePool.value?.reasons.some(r => r.type === 'REWARDS_DISABLED') ??
-      false,
+      !Configs.MEW_REWARDS_API_ENABLED ||
+      (tradePool.value?.reasons.some(r => r.type === 'REWARDS_DISABLED') ??
+        false),
   )
   const isRewardsPaused = computed(
     () =>
@@ -273,6 +281,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   const hasRewards = computed(() => rewards.value.length > 0)
 
   const fetchUserRewards = async () => {
+    if (!Configs.MEW_REWARDS_API_ENABLED) return
     if (!walletAddress.value || isBitcoinChain.value) return
     isLoadingRewards.value = true
     try {
@@ -394,7 +403,9 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   })
 
   const minSpendTrade = computed(() => {
-    const min = tradePool.value?.minSpendUsd
+    const min = Configs.MEW_REWARDS_API_ENABLED
+      ? tradePool.value?.minSpendUsd
+      : TRADE_MIN_SPEND_USD_WHILE_OFF
     return min != null ? Math.ceil(min).toString() : '-'
   })
 

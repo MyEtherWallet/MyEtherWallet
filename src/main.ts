@@ -25,12 +25,14 @@ import {
   isBluetoothGattDisconnectedError,
   isCoinNotFoundApiError,
   isEip6963NullProviderError,
+  isEnkryptNotInitializedError,
   isExpectedTradeClientError,
   isExtensionContextInvalidatedError,
   isExtensionOrProviderError,
   isForeignStackOverflow,
   isIndexedDbMutationError,
   isInvalidWalletAddressError,
+  isLedgerAppNotOpenError,
   isLockedDeviceError,
   isMetaMaskSdkDecryptError,
   isMetaMaskSdkUndefinedProviderError,
@@ -130,6 +132,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
         isExtensionOrProviderError(originalException) ||
         isIndexedDbMutationError(originalException) ||
         isInvalidWalletAddressError(originalException) ||
+        // Ledger app not open (0x6511 / 0x6e00 / 0x6e01) — device state,
+        // already toasted by the flow (APP-MEW-WEB-AT / APP-MEW-WEB-4A).
+        isLedgerAppNotOpenError(originalException) ||
         // Ledger "locked device" (0x5515) — hardware/user-state error, already
         // shown to the user as a toast; unactionable noise (APP-MEW-WEB-BH).
         isLockedDeviceError(originalException) ||
@@ -169,6 +174,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
         // refuses to sign. Wallet-side state, already toasted by the flow
         // (APP-MEW-WEB-1RY / MEW-2660).
         isWatchOnlyWalletSignError(originalException) ||
+        // Enkrypt has no wallet set up yet, so it rejects connect. Wallet-side
+        // state, already shown by the connect flow (APP-MEW-WEB-2W / MEW-2677).
+        isEnkryptNotInitializedError(originalException) ||
         // iOS injected-script "Maximum call stack" RangeErrors with no app
         // frame — external, unactionable noise (APP-MEW-WEB-BB / MEW-2065).
         isForeignStackOverflow(event) ||

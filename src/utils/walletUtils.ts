@@ -28,17 +28,49 @@ export const isTrezorSupported = (): boolean =>
 
 /**
  * Checks if an error is a user rejection (e.g. user cancelled transaction in wallet).
- * Detects EIP-1193 code 4001 and common rejection message patterns.
+ * Detects EIP-1193 code 4001 and common rejection message patterns. Some
+ * wallets (Enkrypt's Bitcoin provider) reject with a bare string instead of an
+ * error object (APP-MEW-WEB-1Z).
  */
 export const isUserRejectionError = (error: unknown): boolean => {
   const err = error as { code?: number; message?: string }
-  const message = err?.message?.toLowerCase() ?? ''
+  const message =
+    (typeof error === 'string' ? error : err?.message)?.toLowerCase() ?? ''
   return (
     err?.code === 4001 ||
     message.includes('rejected') ||
     message.includes('denied') ||
     message.includes('cancelled') ||
     message.includes('canceled')
+  )
+}
+
+// EIP-1193 4200, JSON-RPC -32601 / -32004, and what WalletConnect wallets
+// answer for a call they do not handle (5101, 5002, 3001, 1001).
+const UNSUPPORTED_METHOD_CODES = [4200, -32601, -32004, 5101, 5002, 3001, 1001]
+
+/**
+ * Whether a wallet turned a call down because it does not have it, as opposed
+ * to the user saying no. Wallets word this loosely ("User rejected methods"
+ * is one), so any refusal that talks about the method counts.
+ */
+export const isUnsupportedMethodError = (error: unknown): boolean => {
+  let err = error as { code?: number; message?: string; cause?: unknown }
+  // viem nests the wallet's own error under `cause`.
+  for (let depth = 0; err && depth < 5; depth++) {
+    if (
+      typeof err.code === 'number' &&
+      UNSUPPORTED_METHOD_CODES.includes(err.code)
+    )
+      return true
+    err = err.cause as typeof err
+  }
+  const message =
+    (typeof error === 'string'
+      ? error
+      : (error as { message?: string })?.message) ?? ''
+  return /method|not supported|unsupported|not available|not implemented/i.test(
+    message,
   )
 }
 
@@ -95,6 +127,10 @@ export const getLocalizedWalletError = (
     /usbdevice.*access denied/.test(message)
   ) {
     return t('common.error.ledger_interface_busy')
+  }
+  // Device picker timed out without a Ledger being chosen (APP-MEW-WEB-19N)
+  if (message.includes('no ledger device found')) {
+    return t('common.error.ledger_not_found')
   }
   // Transient Trezor connect state (APP-MEW-WEB-P5)
   if (isTransientTrezorError(raw)) {

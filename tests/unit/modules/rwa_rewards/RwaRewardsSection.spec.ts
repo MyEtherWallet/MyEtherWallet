@@ -96,6 +96,14 @@ vi.mock('@/analytics', () => ({
 }))
 
 import RwaRewardsSection from '@/modules/rwa_rewards/RwaRewardsSection.vue'
+import configs from '@/configs'
+
+// Both rewards programs can be switched off in configs. On for everything
+// below; the last block of this file covers the switches.
+beforeEach(() => {
+  configs.MEW_REWARDS_API_ENABLED = true
+  configs.RWA_REWARDS_API_ENABLED = true
+})
 
 const reward = (over: Partial<RwaRewardItem> = {}) =>
   ({
@@ -307,5 +315,61 @@ describe('RwaRewardsSection — hold card', () => {
       'Clicked_Reward_Offer_CTA',
       expect.objectContaining({ campaign: 'hold', round: 2 }),
     )
+  })
+})
+
+describe('RwaRewardsSection — a rewards program switched off', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = '<div id="app"></div>'
+    setActivePinia(createPinia())
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    status.value = 'default'
+    activeReward.value = null
+  })
+
+  afterEach(() => {
+    mounted.forEach(w => w.unmount())
+    mounted = []
+  })
+
+  const cards = () =>
+    mountSection()
+      .findAll('[data-test^="rwa-offer-card-"]')
+      .map(card => card.attributes('data-test')!.replace('rwa-offer-card-', ''))
+      .sort()
+
+  it('shows the trade, hold and fees cards while both are on', () => {
+    expect(cards()).toEqual(['buy_no_fees', 'hold', 'trade'])
+  })
+
+  it('drops the trade card while the Rewards API is off', () => {
+    configs.MEW_REWARDS_API_ENABLED = false
+
+    expect(cards()).toEqual(['buy_no_fees', 'hold'])
+  })
+
+  it('drops the hold card while the hold campaign API is off', () => {
+    configs.RWA_REWARDS_API_ENABLED = false
+
+    expect(cards()).toEqual(['buy_no_fees', 'trade'])
+  })
+
+  // The fees offer alone is what the portfolio's top card already shows then.
+  it('renders nothing at all while both are off', () => {
+    configs.MEW_REWARDS_API_ENABLED = false
+    configs.RWA_REWARDS_API_ENABLED = false
+
+    const section = mountSection()
+
+    expect(section.find('[data-test^="rwa-offer-card-"]').exists()).toBe(false)
+    expect(section.text()).toBe('')
   })
 })
