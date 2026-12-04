@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { ref, reactive, unref } from 'vue'
+import { ref, reactive, unref, nextTick, effectScope } from 'vue'
 import type { Ref } from 'vue'
 import type { Contract, PerpsBalance, Position, TradingPair } from '@/modules/perps/sdk/types'
 
@@ -94,8 +94,16 @@ vi.mock('@/analytics', () => ({
   PerpsClosePositionEvent: {},
 }))
 
+// The fetchers the trade form fires on its own are stable spies so tests can
+// assert which market they hit; every other client method stays a fresh stub.
+const perpsClientMock = vi.hoisted(() => ({
+  getLeverage: vi.fn(),
+  getMaxOrderSize: vi.fn(),
+}))
 vi.mock('@/modules/perps/configs', () => ({
-  perpsClient: new Proxy({}, { get: () => vi.fn() }),
+  perpsClient: new Proxy(perpsClientMock as Record<string | symbol, unknown>, {
+    get: (target, key) => target[key] ?? vi.fn(),
+  }),
   BUILDER_CODE: 'BC',
 }))
 
@@ -111,16 +119,22 @@ const mockPerpsState = vi.hoisted(
 const loginMock = vi.hoisted(() => vi.fn())
 const mockAuthState = vi.hoisted(() => ({
   isWalletConnected: { value: true } as Ref<boolean>,
+  // Real ref (created in the factory, like the contracts one below) so the
+  // form's token watcher fires when a test signs in.
+  token: null as unknown as Ref<string | null>,
 }))
-vi.mock('@/modules/perps/composables/usePerpsAuth', () => ({
-  usePerpsAuth: () => ({
-    token: ref(null),
-    login: loginMock,
-    triggerRefresh: vi.fn(),
-    isWalletConnected: mockAuthState.isWalletConnected,
-  }),
-  usePerpsBalance: () => ({ balance: mockPerpsState.balance }),
-}))
+vi.mock('@/modules/perps/composables/usePerpsAuth', () => {
+  mockAuthState.token = ref<string | null>(null)
+  return {
+    usePerpsAuth: () => ({
+      token: mockAuthState.token,
+      login: loginMock,
+      triggerRefresh: vi.fn(),
+      isWalletConnected: mockAuthState.isWalletConnected,
+    }),
+    usePerpsBalance: () => ({ balance: mockPerpsState.balance }),
+  }
+})
 
 // A settable contracts ref so tests can drive the market list (MEW-2025).
 // The holder is hoisted (plain object, no vue); the real ref is created inside
@@ -718,5 +732,63 @@ describe('usePerpsTradeForm — close with an unknown direction (MEW-2684)', () 
     form.closeSliderValue.value = 100
 
     expect(form.closeDisabled.value).toBe(false)
+  })
+})
+
+// APP-MEW-WEB-1JS: the Trade panel can leave a tokenized-stock symbol (e.g.
+// `BITAon`) in `selectedTradeTokenSymbol`. While the contracts snapshot is
+// still loading, `activeMarket` keeps that symbol and `fullMarketName` falls
+// back to it, so signing in (or markets landing) before the contracts asked the
+// API for a market that doesn't exist and max_order_size 400'd.
+describe('usePerpsTradeForm — no fetch for an unlisted market (APP-MEW-WEB-1JS)', () => {
+  const scope = effectScope()
+
+  beforeEach(() => {
+    walletMenuState.selectedTradeOrderSide = 'buy'
+    walletMenuState.selectedTradeManageMode = null
+    walletMenuState.selectedTradeTokenSymbol = 'BITAon'
+    mockPerpsState.positions.value = []
+    mockPerpsState.markets.value = [
+      {
+        market: 'AAVE-USD.P',
+        pair: { base: 'AAVE', quote: 'USD' },
+        defaultLeverage: '10',
+      } as TradingPair,
+    ]
+    mockContracts.contracts.value = []
+    perpsClientMock.getLeverage.mockResolvedValue({ success: false })
+    perpsClientMock.getMaxOrderSize.mockResolvedValue({ success: false })
+  })
+
+  afterEach(() => {
+    scope.stop()
+    mockAuthState.token.value = null
+    mockContracts.contracts.value = []
+    mockPerpsState.markets.value = []
+  })
+
+  it('waits for a listed market before fetching leverage and max order size', async () => {
+    scope.run(() => usePerpsTradeForm())
+    mockAuthState.token.value = 'jwt'
+    await nextTick()
+
+    expect(perpsClientMock.getMaxOrderSize).not.toHaveBeenCalledWith('BITAon')
+    expect(perpsClientMock.getLeverage).not.toHaveBeenCalledWith('BITAon')
+
+    // Contracts land without a BITA market, so the form falls back to the
+    // first one and fetches for it.
+    mockContracts.contracts.value = [
+      {
+        market: 'AAVE-USD.P',
+        baseCurrency: 'AAVE',
+        quoteCurrency: 'USD',
+        disabled: false,
+      } as Contract,
+    ]
+    await nextTick()
+
+    expect(perpsClientMock.getMaxOrderSize).toHaveBeenCalledWith('AAVE-USD.P')
+    expect(perpsClientMock.getLeverage).toHaveBeenCalledWith('AAVE-USD.P')
+    expect(perpsClientMock.getMaxOrderSize).not.toHaveBeenCalledWith('BITAon')
   })
 })
