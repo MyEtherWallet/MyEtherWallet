@@ -36,6 +36,7 @@ interface FactoryProps {
   account?: Partial<SavedAccount>
   isActive?: boolean
   balance?: { usdValue: number; tokenCount: number }
+  canViewPhrase?: boolean
 }
 
 const factory = (props: FactoryProps = {}) =>
@@ -44,6 +45,7 @@ const factory = (props: FactoryProps = {}) =>
       account: acc(props.account),
       isActive: props.isActive ?? false,
       balance: props.balance,
+      canViewPhrase: props.canViewPhrase,
     },
     global: { stubs, mocks: { $t: (k: string) => k } },
   })
@@ -128,6 +130,13 @@ describe('ManageAccountsRow', () => {
     expect(w.find('[data-test="menu-disconnect"]').exists()).toBe(true)
     await w.get('[data-test="menu-disconnect"]').trigger('click')
     expect(w.emitted('disconnect')).toHaveLength(1)
+  })
+
+  it('offers "View Recovery Phrase" only when told the account can view its phrase, and emits phrase', async () => {
+    expect(factory().find('[data-test="menu-phrase"]').exists()).toBe(false)
+    const w = factory({ canViewPhrase: true })
+    await w.get('[data-test="menu-phrase"]').trigger('click')
+    expect(w.emitted('phrase')).toHaveLength(1)
   })
 
   it('emits copy / refresh / explorer from the menu', async () => {

@@ -56,6 +56,7 @@ const empty = vi.hoisted(() => () => ({ default: { render: () => null } }))
 vi.mock('@/components/core_layouts/MarketingTooltip.vue', empty)
 vi.mock('@/modules/rwa_rewards/RwaRewardModal.vue', empty)
 vi.mock('@/components/core_layouts/wallet/TheDepositDialog.vue', empty)
+vi.mock('@/modules/home/components/PasskeyAddedCard.vue', empty)
 
 import LayoutWallet from '@/components/core_layouts/LayoutWallet.vue'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'

@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/stores/walletStore', () => ({
   useWalletStore: () => ({ wallet: h.wallet }),
 }))
+// The real stores reach the hardware-wallet configs, which Vitest can't load.
 vi.mock('@/stores/watchOnlyStore', () => ({ useWatchOnlyStore: () => ({}) }))
 vi.mock('@/stores/toastStore', () => ({
   useToastStore: () => ({ addToastMessage: h.addToastMessage }),
@@ -309,4 +310,55 @@ describe('EvmTransactionConfirmation signing', () => {
       expect(wallet.broadcastTransaction).toHaveBeenCalledWith(DEVICE_SIGNED_TX)
     },
   )
+})
+
+describe('EvmTransactionConfirmation while the wallet signs', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  const APPROVE_MESSAGE = 'send.approve-tx-on-device'
+
+  /** Press Confirm with a wallet of `walletType` whose signature never arrives. */
+  const confirmWith = async (walletType: WalletType) => {
+    h.wallet.value = {
+      getWalletType: () => walletType,
+      SignTransaction: () => new Promise(() => {}),
+    }
+    const w = await mountReview()
+    await w.findComponent(AppBaseButton).trigger('click')
+    await flushPromises()
+    return w
+  }
+
+  it('asks the user to approve on a wallet that has its own approval step', async () => {
+    const w = await confirmWith(WalletType.LEDGER)
+
+    expect(w.text()).toContain(APPROVE_MESSAGE)
+  })
+
+  it('shows no such message for a Privy wallet, which has nothing outside the app to approve on', async () => {
+    const w = await confirmWith(WalletType.PRIVY)
+
+    expect(w.text()).not.toContain(APPROVE_MESSAGE)
+  })
+
+  it('has a Privy wallet sign on confirm and broadcasts the signed bytes through MEW', async () => {
+    const wallet = {
+      getWalletType: () => WalletType.PRIVY,
+      SignTransaction: vi.fn(async () => ({ signed: '0xsigned' })),
+      broadcastTransaction: vi.fn(async () => '0xhash'),
+      SendTransaction: vi.fn(),
+    }
+    h.wallet.value = wallet
+    const w = await mountReview()
+
+    await w.findComponent(AppBaseButton).trigger('click')
+    await flushPromises()
+
+    expect(wallet.SignTransaction).toHaveBeenCalledWith('0x02')
+    expect(wallet.broadcastTransaction).toHaveBeenCalledWith('0xsigned')
+    expect(wallet.SendTransaction).not.toHaveBeenCalled()
+    expect(w.emitted('tx-sent')).toEqual([['0xhash']])
+  })
 })

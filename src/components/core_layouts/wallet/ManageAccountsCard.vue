@@ -83,11 +83,13 @@
             <manage-accounts-menu
               :kind="account.kind"
               :is-active="true"
+              :can-view-phrase="canViewPhrase"
               :toggle="toggleMenu"
               @rename="$emit('rename')"
               @copy="$emit('copy')"
               @refresh="$emit('refresh')"
               @paper="$emit('paper')"
+              @phrase="$emit('phrase')"
               @explorer="$emit('explorer')"
               @disconnect="$emit('disconnect')"
               @remove="$emit('delete')"
@@ -157,12 +159,15 @@ const props = defineProps<{
   balance?: AccountBalance
   balanceLoading?: boolean
   connecting?: boolean
+  /** The menu offers "View Recovery Phrase": the connected Privy wallet. */
+  canViewPhrase?: boolean
 }>()
 
 const emit = defineEmits<{
   copy: []
   refresh: []
   paper: []
+  phrase: []
   explorer: []
   disconnect: []
   rename: []

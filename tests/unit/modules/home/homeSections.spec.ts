@@ -28,6 +28,11 @@ vi.mock('@/stores/walletStore', () => ({
   useWalletStore: () => reactive({ isWalletConnected: false }),
 }))
 
+// The real card reads the auth store, which Vitest cannot load.
+vi.mock('@/modules/home/components/PasskeyPromptCard.vue', () => ({
+  default: { name: 'PasskeyPromptCard', render: () => null },
+}))
+
 import ModuleHome from '@/modules/home/ModuleHome.vue'
 
 // No messages: a title renders as its key.
