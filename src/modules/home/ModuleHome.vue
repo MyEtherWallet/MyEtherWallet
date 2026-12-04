@@ -25,8 +25,9 @@ const walletStore = useWalletStore()
 const visible = computed(() =>
   homeSections.filter(
     s =>
-      s.visibleWhen === 'always' ||
-      (s.visibleWhen === 'connected') === walletStore.isWalletConnected,
+      (s.isOn?.() ?? true) &&
+      (s.visibleWhen === 'always' ||
+        (s.visibleWhen === 'connected') === walletStore.isWalletConnected),
   ),
 )
 </script>

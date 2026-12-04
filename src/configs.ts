@@ -28,9 +28,21 @@ const configs = {
     'ROOTSTOCK',
   ],
   MEW_REWARDS_API_URL: 'https://mew-rewards-prod.ethvm.dev',
+  /**
+   * Off for now: while false, rewardsStore sends nothing to
+   * MEW_REWARDS_API_URL and shows the swap/trade rewards as paused. Set to
+   * true to turn the requests back on, nothing else was removed.
+   */
+  MEW_REWARDS_API_ENABLED: false,
   STRAPI_CMS_URL: strapiUrl,
   STRAPI_CMS_API: `${strapiUrl}/api`,
   RWA_REWARDS_API: `${mewWalletUrl}/rwa-rewards/season2`,
+  /**
+   * Off for now: while false, holdingsStore sends nothing to RWA_REWARDS_API
+   * (no info, register or claim) and shows the hold campaign as temporarily
+   * paused. Set to true to turn the requests back on, nothing else was removed.
+   */
+  RWA_REWARDS_API_ENABLED: false,
   /** Rewards marketing page: the full rewards list. */
   REWARDS_PAGE_URL: 'https://myetherwallet.com/rewards',
   TERMS_OF_SERVICE_URL: 'https://www.myetherwallet.com/terms-of-service',

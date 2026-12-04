@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import configs from '@/configs'
 
 const i18n = createI18n({
   legacy: false,
@@ -145,6 +146,21 @@ describe('HomeHero (MEW-2094)', () => {
     watchListedPerps.value = []
     watchlistRows.value = []
     isLoadingWatchlist.value = false
+    configs.RWA_REWARDS_API_ENABLED = true
+  })
+
+  it('shows the hold campaign banner while its API is on', () => {
+    expect(mountHero().find('[data-test="rwa-home-banner"]').exists()).toBe(
+      true,
+    )
+  })
+
+  it('leaves the hold campaign banner out while its API is switched off', () => {
+    configs.RWA_REWARDS_API_ENABLED = false
+
+    expect(mountHero().find('[data-test="rwa-home-banner"]').exists()).toBe(
+      false,
+    )
   })
 
   it('renders the portfolio card and two trending cards', () => {

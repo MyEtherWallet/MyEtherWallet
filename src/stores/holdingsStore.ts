@@ -138,7 +138,12 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
 
   // Why the season is closed to us, per the last `/info` or `/register` answer.
   // Null means open (or only a transient failure, which is not the same thing).
-  const accessBlock = ref<RwaAccessBlock | null>(null)
+  // With the API switched off on our side (configs.RWA_REWARDS_API_ENABLED)
+  // nothing below ever asks, so the season starts out, and stays, paused: no
+  // surface may invite a trade that would never be registered.
+  const accessBlock = ref<RwaAccessBlock | null>(
+    configs.RWA_REWARDS_API_ENABLED ? null : 'temporarilyPaused',
+  )
 
   // True when the refusal above was a bare `Forbidden` — the region is blocked,
   // not this wallet. The status stays `notEligible` either way; only the copy
@@ -146,6 +151,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   const isRegionBlocked = ref(false)
 
   const fetchInfo = async (address: string) => {
+    if (!configs.RWA_REWARDS_API_ENABLED) return
     if (!address) return
     currentAddress = address
     isLoading.value = true
@@ -203,6 +209,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
    * it, however the two responses interleave.
    */
   const fetchCampaignInfo = async () => {
+    if (!configs.RWA_REWARDS_API_ENABLED) return
     if (currentAddress) return
     isLoading.value = true
     try {
@@ -242,6 +249,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     chainId: number | string,
     usdValue?: string,
   ): Promise<boolean> => {
+    if (!configs.RWA_REWARDS_API_ENABLED) return false
     const value = new BigNumber(usdValue ?? '')
     if (value.isNaN()) return false
 
@@ -310,6 +318,9 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   const performClaim = async (
     reward: RwaRewardItem,
   ): Promise<RwaClaimResult> => {
+    // Before the wallet is asked for a signature that would go nowhere.
+    if (!configs.RWA_REWARDS_API_ENABLED)
+      return { success: false, errorKey: 'locked' }
     const walletStore = useWalletStore()
     const wallet = walletStore.wallet
     if (!wallet) return { success: false, errorKey: 'walletMissing' }
@@ -430,6 +441,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
 
   const startPolling = (address: string) => {
     stopPolling()
+    if (!configs.RWA_REWARDS_API_ENABLED) return
     fetchInfo(address)
     pollTimer = setInterval(() => fetchInfo(currentAddress), POLL_INTERVAL)
   }

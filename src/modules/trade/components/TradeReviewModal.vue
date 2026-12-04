@@ -191,6 +191,9 @@
       </div>
 
       <rewards-trade-confirmation-banner
+        v-if="
+          configs.MEW_REWARDS_API_ENABLED || configs.RWA_REWARDS_API_ENABLED
+        "
         :trade-amount="toAmountUsd"
         :is-cashout="isCashout ?? false"
       />
@@ -233,6 +236,7 @@ import AppTokenLogo from '@/components/AppTokenLogo.vue'
 import AppTokenSymbol from '@/components/AppTokenSymbol.vue'
 import ExpandTransition from '@/components/transitions/ExpandTransition.vue'
 import RewardsTradeConfirmationBanner from '@/modules/rewards/RewardsTradeConfirmationBanner.vue'
+import configs from '@/configs'
 import oneInchLogo from '@/assets/images/trade/oneinch-logo.png'
 import { formatFloatingPointValue } from '@/utils/numberFormatHelper'
 import { useCurrency } from '@/composables/useCurrency'

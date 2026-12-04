@@ -388,9 +388,13 @@ const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
 
 // The Zero MEW Fees offer is the default eligible offer shown in the hero slot
 // when there's no live hold offer to feature: geo-restricted users (no reward
-// info) and users who have dismissed their terminal hold offer.
+// info), users who have dismissed their terminal hold offer, and everyone
+// while the hold campaign is switched off (configs.RWA_REWARDS_API_ENABLED).
 const showZeroFeesOffer = computed(
-  () => isTradingRestrictedInRegion.value || isHoldOfferDismissed.value,
+  () =>
+    !configs.RWA_REWARDS_API_ENABLED ||
+    isTradingRestrictedInRegion.value ||
+    isHoldOfferDismissed.value,
 )
 
 const round = computed<1 | 2>(() => (isRoundTwoActive.value ? 2 : 1))
