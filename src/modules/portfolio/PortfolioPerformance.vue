@@ -3,8 +3,11 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppDropdown from '@/components/dropdown/AppDropdown.vue'
 import AppCell from '@/components/cell/AppCell.vue'
-import AppSkeleton from '@/components/skeleton/AppSkeleton.vue'
-import { formatChange, trendOf } from '@/components/cell/cellSizes'
+import {
+  formatChange,
+  trendOf,
+  TREND_TEXT_CLASS,
+} from '@/components/cell/cellSizes'
 import {
   BENCHMARK_LABELS,
   BENCHMARKS,
@@ -19,8 +22,10 @@ const { t } = useI18n()
 const benchmark = ref<BenchmarkId>('sp500')
 const part = ref<PortfolioPart>('stocks')
 
-const { benchmarkReturn, partReturn, gapPts, isLoading } =
-  usePerformanceComparison(benchmark, part)
+const { benchmarkReturn, partReturn, gapPts } = usePerformanceComparison(
+  benchmark,
+  part,
+)
 
 const PART_OPTION_KEY: Record<PortfolioPart, string> = {
   whole: 'portfolio.performance.part.whole',
@@ -43,18 +48,12 @@ const SENTENCE_KEY = {
   down: 'portfolio.performance.behind',
   neutral: 'portfolio.performance.level',
 } as const
-const GAP_COLOR_CLASS = {
-  up: 'text-text-success',
-  down: 'text-text-error',
-  neutral: 'text-text-subtle',
-} as const
-
-const gapTrend = computed(() => trendOf(gapPts.value))
+const gapTrend = computed(() => trendOf(gapPts.value.toNumber()))
 
 const sentence = computed(() =>
   t(SENTENCE_KEY[gapTrend.value], {
     subject: t(PART_SUBJECT_KEY[part.value]),
-    gap: Math.abs(gapPts.value).toFixed(2),
+    gap: gapPts.value.abs().toFixed(2),
     benchmark: BENCHMARK_LABELS[benchmark.value],
   }),
 )
@@ -62,7 +61,7 @@ const sentence = computed(() =>
 // formatChange gives "+2.43%"; the gap is in points, not percent.
 const gapLabel = computed(() =>
   t('portfolio.performance.pts', {
-    value: formatChange(gapPts.value).replace('%', ''),
+    value: formatChange(gapPts.value.toNumber()).replace('%', ''),
   }),
 )
 </script>
@@ -76,9 +75,7 @@ const gapLabel = computed(() =>
       <h2 class="text-heading-base text-text-default">
         {{ t('portfolio.performance.title') }}
       </h2>
-      <AppSkeleton v-if="isLoading" class="h-4 w-3/4" />
       <p
-        v-else
         class="text-text-base text-text-subtle"
         data-testid="performance-sentence"
       >
@@ -107,9 +104,7 @@ const gapLabel = computed(() =>
             @click="benchmark = id"
           />
         </AppDropdown>
-        <AppSkeleton v-if="isLoading" class="h-8 w-24" />
         <p
-          v-else
           class="text-heading-xl text-text-default"
           data-testid="benchmark-return"
         >
@@ -137,11 +132,10 @@ const gapLabel = computed(() =>
             @click="part = id"
           />
         </AppDropdown>
-        <AppSkeleton v-if="isLoading" class="h-[56px] w-24" />
-        <div v-else class="flex flex-col gap-1">
+        <div class="flex flex-col gap-1">
           <p
             class="text-label-sm"
-            :class="GAP_COLOR_CLASS[gapTrend]"
+            :class="TREND_TEXT_CLASS[gapTrend]"
             data-testid="performance-gap"
           >
             {{ gapLabel }}

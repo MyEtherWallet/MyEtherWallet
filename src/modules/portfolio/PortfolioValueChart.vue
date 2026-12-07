@@ -67,7 +67,7 @@ import {
   usePortfolioValueHistory,
   type PortfolioPeriod,
 } from './composables/usePortfolioValueHistory'
-import { formatPercentageValue } from '@/utils/numberFormatHelper'
+import { formatChange } from '@components/cell/cellSizes'
 
 const { t } = useI18n()
 
@@ -89,11 +89,9 @@ const isUp = computed(() => !change.value.fiat.isNegative())
 const changeKey = computed(() =>
   isUp.value ? 'portfolio.value_chart.up' : 'portfolio.value_chart.down',
 )
-const percentLabel = computed(() => {
-  const percent = change.value.percent.abs()
-  const value = percent.isZero() ? '0%' : formatPercentageValue(percent).value
-  return `${isUp.value ? '+' : '-'}${value}`
-})
+const percentLabel = computed(() =>
+  formatChange(change.value.percent.toNumber()),
+)
 // Empty string drops the description row (no data, nothing to compare).
 const description = computed(() =>
   isLoading.value || points.value.length > 1

@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import type BigNumber from 'bignumber.js'
 import AppTableCell from '@/components/table/AppTableCell.vue'
-import { formatChange, trendOf } from '@/components/cell/cellSizes'
+import {
+  formatChange,
+  trendOf,
+  TREND_TEXT_CLASS,
+} from '@/components/cell/cellSizes'
 import { useCurrency } from '@/composables/useCurrency'
 
 /** A change as a percent over the fiat it moved, coloured by direction. */
@@ -12,12 +16,6 @@ const props = defineProps<{
 }>()
 
 const { formatFiatChange } = useCurrency()
-
-const TREND_CLASS = {
-  up: 'text-text-success',
-  down: 'text-text-error',
-  neutral: 'text-text-subtle',
-} as const
 </script>
 
 <template>
@@ -29,7 +27,7 @@ const TREND_CLASS = {
     <p
       v-if="fiat"
       class="max-w-full truncate text-label-xs"
-      :class="TREND_CLASS[trendOf(fiat.toNumber())]"
+      :class="TREND_TEXT_CLASS[trendOf(fiat.toNumber())]"
     >
       {{ formatFiatChange(fiat) }}
     </p>

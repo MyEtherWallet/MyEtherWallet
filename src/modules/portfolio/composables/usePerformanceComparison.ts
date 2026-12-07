@@ -1,4 +1,5 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, type Ref } from 'vue'
+import BigNumber from 'bignumber.js'
 import { MOCK_PERFORMANCE_1Y } from '../mocks/performance'
 
 export const BENCHMARK_LABELS = {
@@ -24,15 +25,14 @@ export const usePerformanceComparison = (
   part: Ref<PortfolioPart>,
 ) => {
   // TODO(BE): fetch from the performance comparison endpoint when it ships
-  const isLoading = ref(false)
   const benchmarkReturn = computed(
     () => MOCK_PERFORMANCE_1Y.benchmarks[benchmark.value],
   )
   const partReturn = computed(() => MOCK_PERFORMANCE_1Y.parts[part.value])
-  // Rounded so 8.46 - 6.03 reads 2.43, not 2.4299999999999997.
-  const gapPts = computed(
-    () => Math.round((partReturn.value - benchmarkReturn.value) * 100) / 100,
+  // BigNumber, so 8.46 - 6.03 reads 2.43, not 2.4299999999999997.
+  const gapPts = computed(() =>
+    BigNumber(partReturn.value).minus(benchmarkReturn.value),
   )
 
-  return { benchmarkReturn, partReturn, gapPts, isLoading }
+  return { benchmarkReturn, partReturn, gapPts }
 }

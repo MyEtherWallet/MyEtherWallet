@@ -6,8 +6,8 @@ import TableSparkline from '@/components/TableSparkline.vue'
 import {
   formatChange,
   trendOf,
+  TREND_TEXT_CLASS,
   type CellRightAccessory,
-  type Trend,
 } from '@/components/cell/cellSizes'
 
 /**
@@ -16,12 +16,6 @@ import {
  * Cell › `_right accesory / _base`, component set 1058:908.
  */
 const props = defineProps<{ accessory: CellRightAccessory }>()
-
-const TREND_CLASS: Record<Trend, string> = {
-  up: 'text-text-success',
-  down: 'text-text-error',
-  neutral: 'text-text-subtle',
-}
 
 const change = computed(() =>
   'change' in props.accessory ? props.accessory.change : 0,
@@ -52,13 +46,13 @@ const graphChange = computed(() => {
 
     <template v-else-if="accessory.kind === 'balance-performance'">
       <p class="text-label-base text-text-default">{{ accessory.primary }}</p>
-      <p :class="['text-text-sm', TREND_CLASS[trend]]">{{ changeText }}</p>
+      <p :class="['text-text-sm', TREND_TEXT_CLASS[trend]]">{{ changeText }}</p>
     </template>
 
     <div
       v-else-if="accessory.kind === 'performance'"
       data-test="cell-accessory-performance"
-      :class="['flex items-center gap-1 text-label-base', TREND_CLASS[trend]]"
+      :class="['flex items-center gap-1 text-label-base', TREND_TEXT_CLASS[trend]]"
     >
       <AppIcon
         v-if="trend !== 'neutral'"
