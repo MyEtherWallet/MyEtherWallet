@@ -2,6 +2,7 @@ import { computed, type ComputedRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import BigNumber from 'bignumber.js'
 import { useWalletStore } from '@/stores/walletStore'
+import { gainOrLossOver } from '@/utils/gainOrLoss'
 
 export interface PortfolioChange {
   /** Absolute fiat gain/loss over the last 24h (positive = gain). */
@@ -32,18 +33,13 @@ export function usePortfolio24hChange(): {
     )
   }
 
-  const getGainOrLoss = (percent: number, contract: string) => {
-    const newBalance = BigNumber(getTokenBalance(contract))
-    const oldBalance = newBalance.dividedBy(
-      BigNumber(1).plus(BigNumber(percent).dividedBy(100)),
-    )
-    return newBalance.minus(oldBalance)
-  }
-
   const lastTwentyFourHours = computed<PortfolioChange>(() => {
     const totalGainOrLoss = allTokens.value.reduce((acc, token) => {
       const percentChange = token.price_change_percentage_24h || 0
-      const gainOrLoss = getGainOrLoss(percentChange, token.contract)
+      const gainOrLoss = gainOrLossOver(
+        getTokenBalance(token.contract),
+        percentChange,
+      )
       return acc.plus(gainOrLoss)
     }, BigNumber(0))
 
