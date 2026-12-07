@@ -15,6 +15,8 @@ export interface TableColumn {
   primary?: boolean
   /** Shown at size L only; M drops it to keep the row within the card. */
   largeOnly?: boolean
+  /** Takes two data tracks' width (e.g. an allocation bar). */
+  wide?: boolean
 }
 
 export interface TableSort {

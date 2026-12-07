@@ -33,7 +33,7 @@ import {
  *
  * Size: the `size` prop, else the AppTableWrapper around it, else the table's
  * own width (768 / 1280). At S only the leading and primary columns show;
- * `largeOnly` columns show at L only.
+ * `largeOnly` columns show at L only; a `wide` column takes a double track.
  * Sort cycles off → desc → asc → off per column (`v-model:sort`); with
  * `defaultSort`, "off" is that sort instead of null (a column whose default
  * is asc just toggles). `loading` swaps the rows for `loadingRows`
@@ -98,17 +98,19 @@ const visibleData = computed(() => {
 const visibleKeys = computed(() => visibleData.value.map(c => c.key))
 const start = computed(() => props.watchlist || props.reorderable)
 
-const template = computed(() => {
-  const n = visibleData.value.length
-  return [
+const track = (col: TableColumn) =>
+  `calc(var(--spacing) * ${COLUMN_SPACING[size.value] * (col.wide ? 2 : 1)})`
+
+const template = computed(() =>
+  [
     start.value && 'auto',
     'minmax(0,1fr)',
-    n && `repeat(${n}, calc(var(--spacing) * ${COLUMN_SPACING[size.value]}))`,
+    ...visibleData.value.map(track),
     props.actions && 'auto',
   ]
     .filter(Boolean)
-    .join(' ')
-})
+    .join(' '),
+)
 
 provide(TABLE_CONTEXT, {
   size,

@@ -92,10 +92,17 @@ describe('tableSizeFor', () => {
 describe('AppTable', () => {
   it('builds one grid template from the column model', () => {
     expect(grid(factory()).attributes('style')).toContain(
-      'grid-template-columns: minmax(0,1fr) repeat(3, calc(var(--spacing) * 35))',
+      'grid-template-columns: minmax(0,1fr) calc(var(--spacing) * 35) calc(var(--spacing) * 35) calc(var(--spacing) * 35)',
     )
     expect(grid(factory({ size: 'm' })).attributes('style')).toContain(
-      'repeat(2, calc(var(--spacing) * 27.5))',
+      'minmax(0,1fr) calc(var(--spacing) * 27.5) calc(var(--spacing) * 27.5)',
+    )
+  })
+
+  it('gives a wide column a double track', () => {
+    const columns = [...COLUMNS.slice(0, 2), { ...COLUMNS[2], wide: true }]
+    expect(grid(factory({ columns })).attributes('style')).toContain(
+      'minmax(0,1fr) calc(var(--spacing) * 35) calc(var(--spacing) * 70)',
     )
   })
 
@@ -103,7 +110,7 @@ describe('AppTable', () => {
     expect(
       grid(factory({ watchlist: true, actions: true })).attributes('style'),
     ).toContain(
-      'grid-template-columns: auto minmax(0,1fr) repeat(3, calc(var(--spacing) * 35)) auto',
+      'grid-template-columns: auto minmax(0,1fr) calc(var(--spacing) * 35) calc(var(--spacing) * 35) calc(var(--spacing) * 35) auto',
     )
     expect(headers(factory({ watchlist: true, actions: true }))).toEqual([
       'Watchlist',
@@ -119,7 +126,7 @@ describe('AppTable', () => {
     const w = factory({ size: 's' }, { rows: 1 })
     expect(headers(w)).toEqual(['Name', 'Market cap'])
     expect(grid(w).attributes('style')).toContain(
-      'minmax(0,1fr) repeat(1, calc(var(--spacing) * 24))',
+      'minmax(0,1fr) calc(var(--spacing) * 24)',
     )
     expect(grid(w).classes()).toContain('gap-x-1')
     // The row drops the hidden cells with their headers.
