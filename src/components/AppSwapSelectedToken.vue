@@ -37,6 +37,7 @@
       isFromView ? $t('select_token.swap_from') : $t('select_token.swap_to')
     "
     :items="items"
+    :quick-picks="quickPicks"
     :recent-items="recentItems"
     :selected-id="selectedToken?.address"
     :sort-options="sortOptions"
@@ -68,6 +69,9 @@ import { useChainsStore } from '@/stores/chainsStore'
 import { useRecentlyViewedTokensStore } from '@/stores/recentlyViewedTokensStore'
 import { useStocksStore } from '@/stores/stocksStore'
 import { useI18n } from 'vue-i18n'
+import { useFetchMewApi } from '@/composables/useFetchMewApi'
+import type { GetWebTokensTableResponse } from '@/mew_api/types'
+import { isStablecoin } from '@/utils/tokenCategories'
 import { refDebounced } from '@vueuse/core'
 import AppTokenLogo from './AppTokenLogo.vue'
 import { formatUnits } from 'viem'
@@ -382,6 +386,34 @@ const recentItems = computed(() =>
     ({ raw }, id) =>
       (!!raw.cgId && raw.cgId === id) ||
       raw.address?.toLowerCase() === id?.toLowerCase(),
+  ).map(({ raw }) => toItem(raw)),
+)
+
+// "To" cards (MEW-2658): the chain's top tokens by volume, stablecoins out,
+// that the swap list carries. Fetched with the list so they're ready on open.
+const topVolumeUrl = computed(() =>
+  props.isFromView || !props.networkName
+    ? ''
+    : `/v1/web/tokens-table?filterChain=${props.networkName}&sort=TOTAL_VOLUME_DESC&perPage=20`,
+)
+const { data: topVolume } = useFetchMewApi()
+  .useMEWFetch(topVolumeUrl, {
+    refetch: true,
+    beforeFetch: ({ cancel }) => {
+      if (!topVolumeUrl.value) cancel()
+    },
+  })
+  .get()
+  .json<GetWebTokensTableResponse>()
+
+const quickPicks = computed(() =>
+  pickRecentItems(
+    enrichedTokens.value.map(bareItem),
+    (topVolume.value?.items ?? [])
+      .filter(item => !isStablecoin(item))
+      .map(({ coinId }) => coinId),
+    ({ raw }, id) => raw.cgId === id,
+    4,
   ).map(({ raw }) => toItem(raw)),
 )
 

@@ -76,9 +76,10 @@ export const pickStockQuickPicks = <T>(
   )
 
 /**
- * "Recently viewed" rows: for each stored id in order, the first enabled item
- * `matches` accepts, without repeats, up to `limit`. Each flow stores its own
- * kind of id, hence the callback.
+ * Items for an ordered id list ("Recently viewed" rows, Swap's top-volume
+ * cards): for each id in order, the first enabled item `matches` accepts,
+ * without repeats, up to `limit`. Each flow keys its ids its own way, hence the
+ * callback.
  */
 export const pickRecentItems = <T>(
   items: TokenSelectorItem<T>[],
