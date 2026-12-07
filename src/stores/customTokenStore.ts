@@ -7,6 +7,8 @@ interface storedTokenInfo {
   symbol: string
   address: string
   decimals: number
+  /** Kept in the list but left out of Your assets and Breakdown. */
+  hidden?: boolean
 }
 export const useCustomTokenStore = defineStore('customTokenStore', () => {
   const customTokens = useLocalStorage<Record<string, Array<storedTokenInfo>>>(
@@ -48,6 +50,17 @@ export const useCustomTokenStore = defineStore('customTokenStore', () => {
       selectedToken.value = null
     }
   }
+  const setCustomTokenHidden = (
+    chainName: string,
+    tokenAddress: string,
+    hidden: boolean,
+  ) => {
+    const token = customTokens.value[chainName]?.find(
+      t => t.address.toLowerCase() === tokenAddress.toLowerCase(),
+    )
+    if (token) token.hidden = hidden
+  }
+
   const isOpenCustomTokenDialog = ref(false)
   const openCustomTokenDialog = () => {
     isOpenCustomTokenDialog.value = true
@@ -84,6 +97,7 @@ export const useCustomTokenStore = defineStore('customTokenStore', () => {
     addCustomToken,
     editCustomToken,
     deleteCustomToken,
+    setCustomTokenHidden,
     customTokens,
     isStoredToken,
     selectedToken,
