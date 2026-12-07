@@ -14,10 +14,9 @@
         <PortfolioEmptyCard v-else />
       </div>
 
-      <template v-if="!isEmpty">
-        <PortfolioAssets />
-        <PortfolioBreakdown />
-      </template>
+      <!-- Kept on an empty wallet: its menu is where custom assets get added. -->
+      <PortfolioAssets />
+      <PortfolioBreakdown />
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <PortfolioPerformance v-if="!isEmpty" />
         <PortfolioActivity :class="{ 'lg:col-span-2': isEmpty }" />
@@ -44,10 +43,16 @@ import PortfolioBreakdown from '@/modules/portfolio/PortfolioBreakdown.vue'
 import PortfolioPerformance from '@/modules/portfolio/PortfolioPerformance.vue'
 import PortfolioActivity from '@/modules/portfolio/PortfolioActivity.vue'
 import RwaRewardsSection from '@/modules/rwa_rewards/RwaRewardsSection.vue'
+import { usePortfolioHoldings } from '@/modules/portfolio/composables/usePortfolioHoldings'
 
 const { hasBalances, isLoadingBalances, isWalletConnected } =
   storeToRefs(useWalletStore())
 const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
+const { holdings } = usePortfolioHoldings()
 
-const isEmpty = computed(() => !isLoadingBalances.value && !hasBalances.value)
+// Custom tokens count: a wallet holding only those is not empty.
+const isEmpty = computed(
+  () =>
+    !isLoadingBalances.value && !hasBalances.value && !holdings.value.length,
+)
 </script>
