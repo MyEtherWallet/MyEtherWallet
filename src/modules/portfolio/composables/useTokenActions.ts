@@ -1,4 +1,3 @@
-import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import type { TokenBalance } from '@/mew_api/types'
 import {
@@ -10,7 +9,7 @@ import {
   ClickTokenTradeEvent,
   ClickTokenTradeLocation,
 } from '@/analytics'
-import { useWalletMenuStore, type WalletPanel } from '@/stores/walletMenuStore'
+import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useTokenInfoStore } from '@/stores/tokenInfoStore'
 
 /**
@@ -20,7 +19,6 @@ import { useTokenInfoStore } from '@/stores/tokenInfoStore'
 export function useTokenActions() {
   const router = useRouter()
   const walletMenu = useWalletMenuStore()
-  const { isOpenSideMenu } = storeToRefs(walletMenu)
   const { setTokenInfo } = useTokenInfoStore()
 
   const getTokenRoute = (token: TokenBalance) =>
@@ -44,18 +42,13 @@ export function useTokenActions() {
     router.push(getTokenRoute(token))
   }
 
-  const openSidePanel = (panel: WalletPanel) => {
-    walletMenu.setWalletPanel(panel)
-    if (!isOpenSideMenu.value) walletMenu.setIsOpenSideMenu(true)
-  }
-
   const swap = (token: TokenBalance) => {
     analytics.trackClickTokenTradeEvent(ClickTokenTradeEvent.SWAP, {
       location: ClickTokenTradeLocation.BALANCE_TABLE,
       token: token.symbol,
       isMobile: false,
     })
-    openSidePanel('swap')
+    walletMenu.openPanel('swap')
     goToTokenPage(token)
   }
 
@@ -67,7 +60,7 @@ export function useTokenActions() {
       stock: token.ondo?.stockAlias || token.ondo?.underlyingMarket?.name,
     })
     walletMenu.setSelectedTradeTokenSymbol(token.symbol)
-    openSidePanel('trade')
+    walletMenu.openPanel('trade')
     goToTokenPage(token)
   }
 

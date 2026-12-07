@@ -47,6 +47,13 @@ export const useCurrency = () => {
     }
   }
 
+  /** A fiat gain or loss as Figma writes it: +$0.80, −$0.80 (U+2212), $0.00. */
+  const formatFiatChange = (usdValue: BigNumber): string => {
+    const { display } = formatFiat(usdValue.abs())
+    if (usdValue.isZero()) return display
+    return `${usdValue.isNegative() ? '−' : '+'}${display}`
+  }
+
   /**
    * Compact fiat display — abbreviates thousands/millions (e.g. "$20K",
    * "$20.6M") so large magnitudes (market cap, volume) stay short on cards.
@@ -74,6 +81,7 @@ export const useCurrency = () => {
     currencySymbol,
     rate,
     formatFiat,
+    formatFiatChange,
     formatFiatCompact,
   }
 }

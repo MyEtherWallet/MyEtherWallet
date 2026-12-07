@@ -42,6 +42,10 @@ export interface CategoryGroup extends AllocationSlice {
   change24hPercent?: number
 }
 
+/** Avatar art a token row draws: the stock tile for Ondo stocks. */
+export const avatarTypeOf = (token: TokenBalance) =>
+  token.ondo ? ('stocks' as const) : ('cryptoAsset' as const)
+
 export const toHolding = (token: TokenBalance, isCustom = false): Holding => {
   const fiat = BigNumber(token.price || 0).times(token.balance || 0)
   const percent = token.price_change_percentage_24h
