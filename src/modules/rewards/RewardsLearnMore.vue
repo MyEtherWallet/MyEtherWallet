@@ -138,6 +138,7 @@ const {
   minSpendTrade,
   rewardAmount,
   minRwaBalanceUsd,
+  holdDurationLabel,
   tradeClaimed,
   tradeNoRewards,
   isRewardsPaused,
@@ -180,7 +181,10 @@ const infoItems = computed(() => [
   },
   {
     icon: 'wallet-balance',
-    text: t('rewards.info_min_rwa_balance', { amount: minRwaBalanceUsd.value }),
+    text: t('rewards.info_min_rwa_balance', {
+      amount: minRwaBalanceUsd.value,
+      duration: holdDurationLabel.value,
+    }),
   },
   {
     icon: 'currency-dollar-gray',

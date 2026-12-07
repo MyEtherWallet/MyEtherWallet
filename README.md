@@ -60,7 +60,7 @@ Install pnpm if you don't have it: `npm install -g pnpm`
 1. Open terminal
 2. Clone the repo: `git clone git@github.com:MyEtherWallet/MyEtherWallet.git`
 3. Run `pnpm install` to install packages
-4. Run `pnpm build` to produce a production build. You can also use the offline version by opening `dist/index.html` in your browser
+4. Run `VITE_BUILD_MODE=production pnpm build` to produce a production build. Without `VITE_BUILD_MODE=production` the build targets the dev services (see `.env.example`). You can also use the offline version by opening `dist/index.html` in your browser
 
 ## Developers
 

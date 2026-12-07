@@ -69,7 +69,7 @@
     },
     "info_first_users": "Sé uno de los primeros {count} usuarios recompensados por hora.",
     "info_one_reward_period": "Hasta una recompensa por billetera por período de campaña de {days} días, enviada directamente a tu billetera.",
-    "info_min_rwa_balance": "La billetera debe mantener al menos ${amount} en activos RWA durante dos semanas consecutivas hasta el momento de la operación.",
+    "info_min_rwa_balance": "La billetera debe mantener al menos ${amount} en activos RWA de forma continua durante {duration} hasta el momento de la operación.",
     "min_rwa_balance_required": "Requiere ${amount} en RWA hace {duration}",
     "claim_pending_sync": "Reclamo de recompensa en espera"
   }

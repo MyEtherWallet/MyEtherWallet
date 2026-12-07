@@ -80,6 +80,20 @@ describe.each(suites)('$name localization parity', ({ en, es, zh }) => {
   })
 })
 
+describe('rewards terms served by the campaign rule', () => {
+  // The rules endpoint decides how long the balance must be held. A duration
+  // written into the copy goes stale the day the rule changes; the placeholder
+  // parity above carries this to Spanish and Chinese.
+  it('takes the hold duration as a placeholder, not as fixed wording', () => {
+    const en = flatten(enRewards as Dict)
+
+    expect(placeholders(en['rewards.info_min_rwa_balance'])).toEqual([
+      '{amount}',
+      '{duration}',
+    ])
+  })
+})
+
 describe('translations are actually translated (not English copies)', () => {
   it('rewards: newly extracted keys are localized', () => {
     const es = flatten(esRewards as Dict)

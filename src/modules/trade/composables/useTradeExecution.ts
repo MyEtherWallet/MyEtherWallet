@@ -494,6 +494,40 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     })
   }
 
+  // Reports a submitted order, with whether it can still earn the trade
+  // reward. The event goes out even if that check fails, without the flag.
+  const trackInitiated = async (
+    hash: string,
+    snapshot: TradeSnapshot,
+    analyticsPayload: TradePayloadShared,
+  ) => {
+    let canEarnReward: undefined | boolean = undefined
+    try {
+      const fromUsdValue = BigNumber(snapshot.amount || '0').times(
+        snapshot.from.price || 0,
+      )
+      // Threshold is the served rule only. With no rule loaded there is
+      // nothing trustworthy to gate on, so the eligibility check still runs.
+      const ruleMin = ruleMinSpendUsd.value
+      if (ruleMin === null || fromUsdValue.gte(ruleMin)) {
+        const canEarn = await rewardsStore.checkAvailabilityAfterTransaction()
+        canEarnReward = canEarn ? true : undefined
+      }
+    } catch (e) {
+      reportModuleError({
+        tag: SENTRY_MODULE_TAGS.TRADE,
+        title: 'TRADE: Error checking reward availability after an order',
+        error: e instanceof Error ? e : new Error(String(e)),
+      })
+    }
+    analytics.trackTradeEventStatus(TradeEventStatus.INITIATED, {
+      ...analyticsPayload,
+      canEarnReward,
+      orderHash: hash,
+      ...getRewardFields(),
+    })
+  }
+
   const confirmTrade = async () => {
     // Last line of defence before an order is signed and submitted. Requires the
     // geo check to have resolved as allowed — an unresolved check is not consent.
@@ -569,24 +603,8 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
         orderHash.value = result.hash
       }
 
-      let canEarnReward: undefined | boolean = undefined
-      const fromUsdValue = BigNumber(snapshot.amount || '0').times(
-        snapshot.from.price || 0,
-      )
-      // Threshold is the served rule only. With no rule loaded there is
-      // nothing trustworthy to gate on, so the eligibility check still runs.
-      const ruleMin = ruleMinSpendUsd.value
-      if (ruleMin === null || fromUsdValue.gte(ruleMin)) {
-        const canEarn = await rewardsStore.checkAvailabilityAfterTransaction()
-        canEarnReward = canEarn ? true : undefined
-      }
-      analytics.trackTradeEventStatus(TradeEventStatus.INITIATED, {
-        ...analyticsPayload,
-        canEarnReward,
-        orderHash: result.hash,
-        ...getRewardFields(),
-      })
-
+      // The relayer has the order: save it first, so its notification and
+      // fill tracking start whatever happens next.
       tradeOrdersStore.addOrder(
         buildSavedOrder(result.hash, snapshot, {
           status: 'pending',
@@ -600,6 +618,10 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       if (isAbandoned() || stepIs('idle')) {
         addProcessingToast(result.hash)
       }
+
+      // Not awaited: the rewards check only feeds the badge and this event,
+      // and a slow or unreachable rewards service must not hold the trade up.
+      void trackInitiated(result.hash, snapshot, analyticsPayload)
     } catch (e) {
       // A rejection while the deposit prompt was up is a distinct outcome from
       // declining the order signature.

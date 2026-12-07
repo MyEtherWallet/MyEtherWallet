@@ -1,6 +1,7 @@
 import { ref, computed, watch } from 'vue'
 import { defineStore, storeToRefs } from 'pinia'
 import { mainnet, bsc } from 'viem/chains'
+import BigNumber from 'bignumber.js'
 import type { components } from '@/mew_api/schemaRewards'
 import Configs from '@/configs'
 import i18n from '@/i18n'
@@ -60,7 +61,15 @@ const FALLBACK_RULES = Configs.MEW_REWARDS_FALLBACK_RULES
  * or reward lookups and no claims. Read on every call, not once at load.
  */
 const isRewardsApiOn = () => Configs.MEW_REWARDS_API_ENABLED
-const DAY_MS = 24 * 60 * 60 * 1000
+const MINUTE_MS = 60 * 1000
+const HOUR_MS = 60 * MINUTE_MS
+const DAY_MS = 24 * HOUR_MS
+/** Units the hold duration is shown in, largest first. */
+const HOLD_DURATION_UNITS = [
+  ['rwaRewards.unit_week', 7 * DAY_MS],
+  ['rwaRewards.unit_day', DAY_MS],
+  ['rwaRewards.unit_hour', HOUR_MS],
+] as const
 
 /** Chains the rewards API pays out on, keyed by chain id. */
 const REWARDS_NETWORK_BY_CHAIN_ID: Record<number, RewardsNetwork> = {
@@ -102,8 +111,19 @@ const TRANSIENT_INELIGIBILITY: readonly IneligibilityReason[] = [
   'SYNCING',
 ]
 
+/**
+ * Claim rejections that are the backend's own trouble (its order lookup
+ * answered 5xx), not a verdict on the order: the claim stays retryable.
+ */
+const TRANSIENT_CLAIM_REASONS: readonly ClaimFailReason[] = [
+  'ORDER_FUSION_5XX_ERROR',
+]
+
+/** `usdValue` on a saved order is rounded to the cent, so the exact spend can be this much above it. */
+const SAVED_USD_ROUNDING = 0.005
+
 const CLAIM_RETRY_INTERVAL_MS = 60_000
-/** ~15 minutes of waiting for the wallet to be indexed before giving up on an automatic retry. */
+/** ~15 minutes of automatic retries per order (wallet not indexed yet, API unreachable) before giving up. */
 const CLAIM_RETRY_MAX_ATTEMPTS = 15
 
 /** Only a recently filled order is worth a late claim — anything older is expired server-side anyway. */
@@ -256,29 +276,40 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       holdAndTradeRule.value?.minMaintainedBalanceUsd ??
       FALLBACK_RULES.MIN_RWA_BALANCE_USD,
   )
-  const holdDurationDays = computed(() => {
+  /** How long the balance must be held: the rule's, or the fallback when it has none that is a positive number. */
+  const holdDurationMs = computed(() => {
     const ms = holdAndTradeRule.value?.minMaintainedBalanceDurationMs
-    if (ms == null || !Number.isFinite(ms) || ms <= 0)
-      return FALLBACK_RULES.HOLD_DURATION_DAYS
-    return Math.max(1, Math.round(ms / DAY_MS))
+    return ms != null && Number.isFinite(ms) && ms > 0
+      ? ms
+      : FALLBACK_RULES.HOLD_DURATION_DAYS * DAY_MS
   })
-  /** "2 weeks" when the hold is a whole number of weeks, "10 days" otherwise. */
+  /**
+   * The hold in the largest unit it is a whole number of: "2 weeks",
+   * "10 days", "36 hours", "90 minutes". A day and a half is never shown as
+   * two days; only what is finer than a minute gets rounded.
+   */
   const holdDurationLabel = computed(() => {
-    const days = holdDurationDays.value
-    if (days % 7 === 0) {
-      const weeks = days / 7
-      return `${weeks} ${i18n.global.t('rwaRewards.unit_week', weeks)}`
+    const ms = holdDurationMs.value
+    for (const [unit, size] of HOLD_DURATION_UNITS) {
+      if (ms % size === 0) {
+        const count = ms / size
+        return `${count} ${i18n.global.t(unit, count)}`
+      }
     }
-    return `${days} ${i18n.global.t('rwaRewards.unit_day', days)}`
+    const minutes = Math.max(1, Math.round(ms / MINUTE_MS))
+    return `${minutes} ${i18n.global.t('rwaRewards.unit_minute', minutes)}`
   })
 
-  const fetchRules = async () => {
-    if (!isRewardsApiOn()) return
+  /** Resolves true when the rules were fetched just now, false when they could not be. */
+  const fetchRules = async (): Promise<boolean> => {
+    if (!isRewardsApiOn()) return false
     isLoadingRules.value = true
     try {
       rules.value = await fetchRewards<Rules>(Configs.MEW_REWARDS_RULES_URL)
+      return true
     } catch (error) {
       console.error('Failed to fetch reward rules:', error)
+      return false
     } finally {
       isLoadingRules.value = false
     }
@@ -377,23 +408,42 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   )
   const isBanned = computed(() => hasReason('BLOCKLISTED'))
 
-  const fetchEligibility = async () => {
-    if (!isRewardsApiOn()) return
-    if (!walletAddress.value || isBitcoinChain.value) return
+  /**
+   * Eligibility and the rewards list belong to the selected wallet. Each
+   * request takes a number; only the latest one may write its answer or lower
+   * the loading flag, so a response for a wallet that is no longer selected (or
+   * one overtaken by a later refresh) is dropped.
+   */
+  let eligibilityRequest = 0
+  let rewardsRequest = 0
+
+  /**
+   * Resolves with the verdict for the wallet selected when it was called, or
+   * null when there is none to trust: the request failed, or it no longer
+   * owns the state.
+   */
+  const fetchEligibility = async (): Promise<Eligibility | null> => {
+    if (!isRewardsApiOn()) return null
+    const address = walletAddress.value
+    if (!address || isBitcoinChain.value) return null
+    const request = ++eligibilityRequest
     isLoadingEligibility.value = true
     try {
       const result = await fetchRewards<Eligibility>(
-        `/v1/addresses/${walletAddress.value}/eligibility`,
+        `/v1/addresses/${address}/eligibility`,
       )
+      if (request !== eligibilityRequest) return null
       eligibility.value = result
       analytics.setUserProperties({
         canClaimRewards: result.eligible,
         canClaimTrade: result.eligible,
       })
+      return result
     } catch (error) {
       console.error('Failed to fetch reward eligibility:', error)
+      return null
     } finally {
-      isLoadingEligibility.value = false
+      if (request === eligibilityRequest) isLoadingEligibility.value = false
     }
   }
 
@@ -406,11 +456,12 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   /**
    * Called right after a trade order is submitted: refresh eligibility and, if
    * the wallet can still earn, flag the badge straight away rather than
-   * waiting for the claim to be processed.
+   * waiting for the claim to be processed. Goes by the answer to its own
+   * request, so a switch of wallet meanwhile cannot flag the wrong one.
    */
   const checkAvailabilityAfterTransaction = async () => {
-    await fetchEligibility()
-    if (canClaimTradeReward.value) {
+    const verdict = await fetchEligibility()
+    if (verdict?.eligible && !isBitcoinChain.value) {
       setEarnedPotentialReward(true)
       return true
     }
@@ -430,17 +481,25 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
 
   const fetchUserRewards = async () => {
     if (!isRewardsApiOn()) return
-    if (!walletAddress.value || isBitcoinChain.value) return
+    const address = walletAddress.value
+    if (!address || isBitcoinChain.value) return
+    const request = ++rewardsRequest
     isLoadingRewards.value = true
     try {
       const result = await fetchRewards<GetAddressRewardsResponse>(
-        `/v1/addresses/${walletAddress.value}/rewards?limit=10`,
+        `/v1/addresses/${address}/rewards?limit=10`,
       )
+      if (request !== rewardsRequest) return
       rewards.value = result.items
+      // The list is this wallet's and fresh: settle the claims it shows as
+      // paid or refused. A claim is saved as settled before its payout is
+      // announced or anything is refetched, so the refresh that follows finds
+      // nothing left to announce.
+      checkRewards()
     } catch (error) {
       console.error('Failed to fetch user rewards:', error)
     } finally {
-      isLoadingRewards.value = false
+      if (request === rewardsRequest) isLoadingRewards.value = false
     }
   }
 
@@ -464,13 +523,38 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
    * order, the spend and the maker, then pays out asynchronously; the claim
    * state is persisted on the saved order so it survives reloads.
    * ------------------------------------------------------------------ */
+  type ClaimedOrder = Pick<SavedTradeOrder, 'hash' | 'fromAddress'>
+
+  /**
+   * Toasts, the badge, eligibility and the polls all speak for the selected
+   * wallet. A claim can outlive that selection (its POST was in flight when
+   * the user switched), so every such step asks this first. What is saved on
+   * the order does not: it goes by the order's own maker.
+   */
+  const isMakerActive = (order: Pick<SavedTradeOrder, 'fromAddress'>) =>
+    walletAddress.value?.toLowerCase() === order.fromAddress.toLowerCase()
+
+  /** The order as saved now; a caller's copy may predate a claim made since. */
+  const savedOrder = (order: ClaimedOrder) =>
+    tradeOrdersStore
+      .getOrdersByAddress(order.fromAddress)
+      .find(o => o.hash === order.hash)
+
+  /**
+   * Saves the claim on the order. `rewarded` and `rejected` are final: an
+   * answer that lands later (a second POST's 409, a poll already in flight)
+   * never rewrites them. Returns false when nothing was written.
+   */
   const setClaimState = (
-    order: Pick<SavedTradeOrder, 'hash' | 'fromAddress'>,
+    order: ClaimedOrder,
     state: Omit<TradeRewardClaimState, 'updatedAt'>,
-  ) => {
+  ): boolean => {
+    const saved = savedOrder(order)?.tradeRewardClaim?.status
+    if (saved === 'rewarded' || saved === 'rejected') return false
     tradeOrdersStore.updateOrder(order.fromAddress, order.hash, {
       tradeRewardClaim: { ...state, updatedAt: Date.now() },
     })
+    return true
   }
 
   const claimReasonText = (reason: ClaimFailReason, fallback: string | null) =>
@@ -479,11 +563,18 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       : (fallback ?? undefined)
 
   /**
-   * Re-attempt a claim the backend refused only because the wallet wasn't
-   * indexed yet: poll eligibility until the sync reasons clear, then claim
-   * again with the order's current saved state.
+   * Re-attempt a claim that failed for a reason that passes: the wallet not
+   * indexed yet, or the rewards API (or the order lookup behind it) not
+   * answering. Each minute the maker's eligibility is asked for again; an
+   * answer shows the API is back and says whether the wallet is still
+   * syncing, and once it is not the claim is posted again from the order's
+   * saved state.
+   *
+   * Bounded per order, across re-schedules: when the attempts are used up the
+   * claim stays `failed` for `claimUnclaimedFilledOrders` to pick up later.
    */
   const claimRetryTimers = new Map<string, ReturnType<typeof setInterval>>()
+  const claimRetryAttempts = new Map<string, number>()
 
   const stopClaimRetry = (orderHash: string) => {
     const timer = claimRetryTimers.get(orderHash)
@@ -493,41 +584,44 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     }
   }
 
-  const scheduleClaimRetry = (
-    order: Pick<SavedTradeOrder, 'hash' | 'fromAddress'>,
-  ) => {
+  const scheduleClaimRetry = (order: ClaimedOrder) => {
     if (claimRetryTimers.has(order.hash)) return
+    const attemptsMade = () => claimRetryAttempts.get(order.hash) ?? 0
+    if (attemptsMade() >= CLAIM_RETRY_MAX_ATTEMPTS) return
     // Eligibility is only fetched for the active wallet, so the retry is only
     // meaningful while that wallet is the order's maker. Once the address
     // changes the claim is picked up again by `claimUnclaimedFilledOrders`
     // when the maker is selected (the failed claim stays on the order).
-    const isOrderWalletActive = () =>
-      walletAddress.value?.toLowerCase() === order.fromAddress.toLowerCase()
-    let attempts = 0
     const timer = setInterval(async () => {
-      if (!isOrderWalletActive()) {
+      if (!isMakerActive(order)) {
         stopClaimRetry(order.hash)
         return
       }
-      attempts += 1
-      await fetchEligibility()
+      const attempts = attemptsMade() + 1
+      claimRetryAttempts.set(order.hash, attempts)
+      const verdict = await fetchEligibility()
       // The wallet may have switched while the fetch was in flight: the timer
-      // is gone and `isSyncing` now describes another address.
-      if (claimRetryTimers.get(order.hash) !== timer || !isOrderWalletActive())
+      // is gone, and nothing fetched since describes this maker.
+      if (claimRetryTimers.get(order.hash) !== timer || !isMakerActive(order))
         return
-      if (isSyncing.value && attempts < CLAIM_RETRY_MAX_ATTEMPTS) return
+      // Goes by the answer to its own request only. Without one (the request
+      // failed) there is nothing to act on, the same as a wallet still syncing.
+      const mustWait =
+        !verdict ||
+        verdict.reasons.some(r => TRANSIENT_INELIGIBILITY.includes(r))
+      if (mustWait && attempts < CLAIM_RETRY_MAX_ATTEMPTS) return
       stopClaimRetry(order.hash)
-      if (isSyncing.value) return
-      const current = tradeOrdersStore
-        .getOrdersByAddress(order.fromAddress)
-        .find(o => o.hash === order.hash)
+      if (mustWait) return
+      const current = savedOrder(order)
       if (current) await claimTradeReward(current)
     }, CLAIM_RETRY_INTERVAL_MS)
     claimRetryTimers.set(order.hash, timer)
   }
 
-  const onRewarded = (order: Pick<SavedTradeOrder, 'hash' | 'fromAddress'>) => {
-    setClaimState(order, { status: 'rewarded' })
+  const onRewarded = (order: ClaimedOrder) => {
+    // Settled once: a list refresh and a status poll can both report the same
+    // payout, and only the first one announces it.
+    if (!setClaimState(order, { status: 'rewarded' })) return
     toastStore.addToastMessage({
       text: t('rewards.congratulations'),
       textSecondary: t('rewards.you_received_reward'),
@@ -543,15 +637,12 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     fetchUserRewards()
   }
 
-  const onClaimSettled = (
-    order: Pick<SavedTradeOrder, 'hash' | 'fromAddress'>,
-    status: RewardStatus,
-  ) => {
+  const onClaimSettled = (order: ClaimedOrder, status: RewardStatus) => {
     if (status === 'REWARDED') {
       onRewarded(order)
       return
     }
-    setClaimState(order, { status: 'rejected', reason: status })
+    if (!setClaimState(order, { status: 'rejected', reason: status })) return
     setEarnedPotentialReward(false)
     fetchEligibility()
   }
@@ -567,14 +658,23 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     }
   }
 
-  const startRewardStatusPoll = (
-    order: Pick<SavedTradeOrder, 'hash' | 'fromAddress'>,
-  ) => {
+  const startRewardStatusPoll = (order: ClaimedOrder) => {
     if (rewardStatusPolls.has(order.hash)) return
     let attempts = 0
     const timer = setInterval(async () => {
       attempts += 1
       const reward = await fetchRewardByOrder(order.hash)
+      // While that was in flight the poll may have been stopped (the wallet
+      // changed, or a list refresh settled the claim): its answer is then no
+      // longer this poll's to act on.
+      if (rewardStatusPolls.get(order.hash) !== timer) return
+      if (
+        !isMakerActive(order) ||
+        savedOrder(order)?.tradeRewardClaim?.status !== 'requested'
+      ) {
+        stopRewardStatusPoll(order.hash)
+        return
+      }
       if (reward && isTerminalStatus(reward.status)) {
         stopRewardStatusPoll(order.hash)
         onClaimSettled(order, reward.status)
@@ -595,9 +695,11 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     // once the switch is back on.
     if (!isRewardsApiOn())
       return { ok: false, reason: 'REWARDS_DEACTIVATED', retryable: true }
-    const existing = order.tradeRewardClaim
+    const existing =
+      savedOrder(order)?.tradeRewardClaim ?? order.tradeRewardClaim
     if (existing && existing.status !== 'failed') {
-      if (existing.status === 'requested') startRewardStatusPoll(order)
+      if (existing.status === 'requested' && isMakerActive(order))
+        startRewardStatusPoll(order)
       return existing.status === 'rejected'
         ? {
             ok: false,
@@ -608,19 +710,25 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     }
 
     // A trade under the campaign minimum can never earn, so don't ask the
-    // backend about it. The threshold is the served rule, never the config
-    // fallback: if the rules haven't loaded, fetch them now, and if that still
-    // yields nothing the order is sent and the backend decides (`SPEND_TOO_LOW`).
-    // An order saved without a USD value is sent for the same reason.
-    if (ruleMinSpendUsd.value === null) await fetchRules()
-    const usdValue = Number(order.usdValue)
-    if (
-      ruleMinSpendUsd.value !== null &&
-      Number.isFinite(usdValue) &&
-      usdValue < ruleMinSpendUsd.value
-    ) {
-      setClaimState(order, { status: 'rejected', reason: 'SPEND_TOO_LOW' })
-      return { ok: false, reason: 'SPEND_TOO_LOW', retryable: false }
+    // backend about it. That verdict is final, so it is only taken where it
+    // is certain:
+    // - against the served rule, never the config fallback, and against rules
+    //   fetched for this claim: the ones in memory may be hours old. If they
+    //   cannot be fetched the order is sent and the backend decides
+    //   (`SPEND_TOO_LOW`).
+    // - when the saved estimate is under the minimum even at the top of its
+    //   rounding. An order saved without a USD value is sent as well.
+    const isUnderRuleMin = () => {
+      const min = ruleMinSpendUsd.value
+      if (min === null || order.usdValue == null) return false
+      return BigNumber(order.usdValue).plus(SAVED_USD_ROUNDING).lte(min)
+    }
+    if (ruleMinSpendUsd.value === null || isUnderRuleMin()) {
+      const refreshed = await fetchRules()
+      if (refreshed && isUnderRuleMin()) {
+        setClaimState(order, { status: 'rejected', reason: 'SPEND_TOO_LOW' })
+        return { ok: false, reason: 'SPEND_TOO_LOW', retryable: false }
+      }
     }
 
     const network = rewardsNetworkForChain(order.chainId)
@@ -641,10 +749,14 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       )
     } catch (error) {
       if (error instanceof RewardsApiError) {
-        // Already claimed (another tab or device): treat as ours and follow it.
+        // Already claimed (another tab or device): treat as ours and follow
+        // it, unless it has settled in the meantime.
         if (error.status === 409) {
-          setClaimState(order, { status: 'requested' })
-          startRewardStatusPoll(order)
+          if (
+            setClaimState(order, { status: 'requested' }) &&
+            isMakerActive(order)
+          )
+            startRewardStatusPoll(order)
           return { ok: true, duplicate: true }
         }
         if (error.status === 422) {
@@ -653,24 +765,28 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
             reason === 'MAKER_INELIGIBLE'
               ? makerIneligibilityReason(error.body)
               : null
+          const isWalletSyncing =
+            !!ineligibility && TRANSIENT_INELIGIBILITY.includes(ineligibility)
 
           // Not a verdict yet: the wallet's balance history is still being
-          // indexed. Keep the claim retryable and come back once it is.
-          if (
-            ineligibility &&
-            TRANSIENT_INELIGIBILITY.includes(ineligibility)
-          ) {
+          // indexed, or the backend could not look the order up. Keep the
+          // claim retryable and come back to it.
+          if (isWalletSyncing || TRANSIENT_CLAIM_REASONS.includes(reason)) {
             setClaimState(order, {
               status: 'failed',
-              reason: `${reason}:${ineligibility}`,
+              reason: ineligibility ? `${reason}:${ineligibility}` : reason,
             })
-            toastStore.addToastMessage({
-              text: t('rewards.claim_pending_sync'),
-              textSecondary: t('rewards.claim_reason.MAKER_SYNCING'),
-              type: ToastType.Info,
-            })
-            scheduleClaimRetry(order)
-            fetchEligibility()
+            if (isMakerActive(order)) {
+              if (isWalletSyncing) {
+                toastStore.addToastMessage({
+                  text: t('rewards.claim_pending_sync'),
+                  textSecondary: t('rewards.claim_reason.MAKER_SYNCING'),
+                  type: ToastType.Info,
+                })
+                fetchEligibility()
+              }
+              scheduleClaimRetry(order)
+            }
             return { ok: false, reason, retryable: true }
           }
 
@@ -678,27 +794,45 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
             status: 'rejected',
             reason: ineligibility ? `${reason}:${ineligibility}` : reason,
           })
-          setEarnedPotentialReward(false)
-          toastStore.addToastMessage({
-            text: t('rewards.claim_rejected'),
-            textSecondary: claimReasonText(reason, apiErrorMessage(error.body)),
-            type: ToastType.Info,
-          })
-          fetchEligibility()
+          if (isMakerActive(order)) {
+            setEarnedPotentialReward(false)
+            toastStore.addToastMessage({
+              text: t('rewards.claim_rejected'),
+              textSecondary: claimReasonText(
+                reason,
+                apiErrorMessage(error.body),
+              ),
+              type: ToastType.Info,
+            })
+            fetchEligibility()
+          }
           return { ok: false, reason, retryable: false }
         }
       }
       console.error('Failed to claim trade reward:', error)
       setClaimState(order, { status: 'failed' })
+      // No answer at all, or the server's own failure: that passes, so come
+      // back to it while this wallet stays selected. Any other refusal waits
+      // for `claimUnclaimedFilledOrders`, as before.
+      const mayPass =
+        !(error instanceof RewardsApiError) ||
+        error.status >= 500 ||
+        error.status === 429
+      if (mayPass && isMakerActive(order)) scheduleClaimRetry(order)
       return { ok: false, reason: 'REQUEST_FAILED', retryable: true }
     }
 
-    setClaimState(order, { status: 'requested' })
-    toastStore.addToastMessage({
-      text: t('rewards.claim_requested'),
-      type: ToastType.Success,
-    })
-    startRewardStatusPoll(order)
+    // The claim is in. If it settled while this POST was in flight (another
+    // claim for the same order got there first) there is nothing to add.
+    if (!setClaimState(order, { status: 'requested' }))
+      return { ok: true, duplicate: true }
+    if (isMakerActive(order)) {
+      toastStore.addToastMessage({
+        text: t('rewards.claim_requested'),
+        type: ToastType.Success,
+      })
+      startRewardStatusPoll(order)
+    }
     fetchPool()
     return { ok: true }
   }
@@ -758,22 +892,26 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   watch(walletAddress, newAddress => {
     rewardStatusPolls.forEach((_, hash) => stopRewardStatusPoll(hash))
     claimRetryTimers.forEach((_, hash) => stopClaimRetry(hash))
+    // Eligibility and the rewards list were the previous wallet's: drop them,
+    // and disown whatever is still in flight for it, so the wallet selected
+    // now is never shown, or gated by, another wallet's answers.
+    eligibilityRequest++
+    rewardsRequest++
+    eligibility.value = null
+    rewards.value = []
+    isLoadingEligibility.value = false
+    isLoadingRewards.value = false
     if (newAddress && !isBitcoinChain.value) {
       fetchEligibility()
       fetchUserRewards()
-    } else {
-      eligibility.value = null
-      rewards.value = []
     }
   })
 
-  watch(
-    () => isEligible.value,
-    eligible => {
-      if (!eligible) setEarnedPotentialReward(false)
-    },
-    { immediate: true },
-  )
+  // A verdict against the wallet clears its badge. No verdict (nothing loaded
+  // yet, or just dropped for a newly selected wallet) says nothing about it.
+  watch(eligibility, verdict => {
+    if (verdict && !verdict.eligible) setEarnedPotentialReward(false)
+  })
 
   const fetchAll = async () => {
     await Promise.all([
@@ -807,7 +945,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     rewardAmount,
     rewardAsset,
     minRwaBalanceUsd,
-    holdDurationDays,
+    holdDurationMs,
     holdDurationLabel,
     isLoadingRules,
     fetchRules,

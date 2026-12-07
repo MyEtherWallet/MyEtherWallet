@@ -21,11 +21,13 @@ vi.mock('@/stores/tradeOrdersStore', () => ({
   }),
 }))
 
+const mockCheckAvailability = vi.fn(async () => false)
+const ruleMinSpendUsd = ref<number | null>(250)
 vi.mock('@/stores/rewardsStore', () => ({
   useRewardsStore: () => ({
-    checkAvailabilityAfterTransaction: vi.fn(async () => false),
+    checkAvailabilityAfterTransaction: mockCheckAvailability,
     minSpendTrade: ref('250'),
-    ruleMinSpendUsd: ref(250),
+    ruleMinSpendUsd,
   }),
 }))
 
@@ -206,6 +208,49 @@ describe('confirmTrade saves what the user confirmed (MEW trade notification)', 
     expect(mockAddOrder.mock.calls[0][0]).toMatchObject({
       fromAddress: '0xwallet',
     })
+  })
+
+  // The rewards check only feeds a badge and an analytics flag: the order and
+  // its tracking must not wait on that service.
+  it.each([
+    ['over the campaign minimum', 250],
+    ['with no minimum loaded', null],
+  ])(
+    'saves the order without waiting for a rewards service that never answers: %s',
+    async (_, ruleMin) => {
+      ruleMinSpendUsd.value = ruleMin
+      mockCheckAvailability.mockImplementationOnce(() => new Promise(() => {}))
+      const { confirmTrade, txProceeding, form } = await makeHarness()
+      form.fromAmount.value = '300'
+      mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+      await confirmTrade()
+
+      expect(mockCheckAvailability).toHaveBeenCalledTimes(1)
+      expect(mockAddOrder).toHaveBeenCalledTimes(1)
+      expect(mockAddOrder.mock.calls[0][0]).toMatchObject({
+        hash: '0xorder',
+        status: 'pending',
+      })
+      expect(txProceeding.value).toBe(false)
+      ruleMinSpendUsd.value = 250
+    },
+  )
+
+  it('reports the order once the rewards check has answered', async () => {
+    const { analytics } = await import('@/analytics')
+    mockCheckAvailability.mockResolvedValueOnce(true)
+    const { confirmTrade, form } = await makeHarness()
+    form.fromAmount.value = '300'
+    mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+    await confirmTrade()
+    await vi.waitFor(() =>
+      expect(analytics.trackTradeEventStatus).toHaveBeenCalledWith(
+        'Trade_Initiated',
+        expect.objectContaining({ orderHash: '0xorder', canEarnReward: true }),
+      ),
+    )
   })
 
   it('does not submit without a connected address', async () => {
