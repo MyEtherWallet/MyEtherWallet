@@ -165,7 +165,7 @@ describe('newly extracted strings are actually translated (not English copies)',
     ],
     ['stocks.about', enStocks, esStocks, zhStocks],
     ['stocks.statistics', enStocks, esStocks, zhStocks],
-    ['portfolio.no_balance.title', enPortfolio, esPortfolio, zhPortfolio],
+    ['portfolio.empty.title', enPortfolio, esPortfolio, zhPortfolio],
     ['portfolio.welcome.title', enPortfolio, esPortfolio, zhPortfolio],
     ['purchase.min', enPurchase, esPurchase, zhPurchase],
     // Weekend-trading promo copy (trade namespace)

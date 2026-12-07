@@ -95,7 +95,7 @@ describe('ModuleTokenInfo swap/bridge prefill (APP-MEW-WEB-XR / 12B)', () => {
     responseHook = undefined
     localStorage.clear()
     // Portfolio balance row for a token the token-info API doesn't list:
-    // TableTokenBalance routes by symbol and stashes the row here.
+    // Portfolio routes it by symbol and stashes the row here.
     useTokenInfoStore().setTokenInfo({
       symbol: 'Zepe.io',
       name: 'Zepe.io',

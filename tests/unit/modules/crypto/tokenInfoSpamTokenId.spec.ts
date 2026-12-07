@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, unref, type Ref } from 'vue'
 import { shallowMount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import BigNumber from 'bignumber.js'
 
 // APP-MEW-WEB-1M6: spam tokens have no CoinGecko id, and their display name /
 // symbol often embeds a URL ("Rare Address Generator at https://rareAddress.com").
@@ -99,8 +98,6 @@ const { default: ModuleTokenInfo } =
   await import('@/modules/crypto/ModuleTokenInfo.vue')
 const { default: TokenInfoChart } =
   await import('@/modules/crypto/components/token_info/TokenInfoChart.vue')
-const { default: AllocationDialog } =
-  await import('@/modules/portfolio/components/allocation/AllocationDialog.vue')
 
 const lastUrl = () => unref(requestedUrls[requestedUrls.length - 1])
 
@@ -135,51 +132,5 @@ describe('token-info API path for a non-CoinGecko token id (APP-MEW-WEB-1M6)', (
       global: { plugins: [i18n] },
     })
     expect(lastUrl()).toBe('/v1/web/pages/token-info/coins/usd-coin')
-  })
-})
-
-describe('AllocationDialog routing (APP-MEW-WEB-1M6)', () => {
-  const allocation = (overrides: Record<string, unknown>) => ({
-    name: 'Token',
-    symbol: 'TKN',
-    percentage: new BigNumber(1),
-    formattedPercentage: '1%',
-    percentageNumber: 1,
-    usdBalanceFormatted: '1',
-    ...overrides,
-  })
-
-  const mountDialog = (tokens: ReturnType<typeof allocation>[]) =>
-    shallowMount(AllocationDialog, {
-      props: { tokens },
-      global: {
-        plugins: [i18n],
-        stubs: {
-          AppModal: { template: '<div><slot /></div>' },
-        },
-      },
-    })
-
-  beforeEach(() => {
-    push.mockClear()
-  })
-
-  it('does not send a token without a coin id to the token page by its symbol', async () => {
-    const wrapper = mountDialog([
-      allocation({ name: SPAM_ID, symbol: SPAM_ID, id: undefined }),
-    ])
-    await wrapper.find('button').trigger('click')
-    expect(push).not.toHaveBeenCalled()
-  })
-
-  it('routes a token with a coin id to its token page', async () => {
-    const wrapper = mountDialog([
-      allocation({ id: 'usd-coin', symbol: 'USDC' }),
-    ])
-    await wrapper.find('button').trigger('click')
-    expect(push).toHaveBeenCalledWith({
-      name: 'token-info-home',
-      params: { tokenId: 'usd-coin' },
-    })
   })
 })
