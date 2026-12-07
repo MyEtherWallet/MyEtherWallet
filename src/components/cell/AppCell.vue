@@ -84,6 +84,9 @@
       <template v-if="$slots.title" #title>
         <slot name="title" />
       </template>
+      <template v-if="$slots.description" #description>
+        <slot name="description" />
+      </template>
     </AppContentGroup>
 
     <template v-if="hasAccessory">
