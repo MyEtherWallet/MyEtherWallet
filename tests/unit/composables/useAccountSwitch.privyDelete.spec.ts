@@ -89,6 +89,12 @@ vi.mock('@/stores/toastStore', () => ({
 vi.mock('@/mew_api/fetchWithRetry', () => ({
   fetchWithRetry: async () => ({ result: [] }),
 }))
+// A login asks MEW's email service about its address: no request leaves here.
+vi.mock('@/utils/emailUpdates', () => ({
+  subscribeToEmailUpdates: async () => {},
+  unsubscribeFromEmailUpdates: async () => {},
+  isSubscribedToEmailUpdates: async () => false,
+}))
 
 import { useAccountSwitch } from '@/composables/useAccountSwitch'
 import PrivyWallet from '@/providers/ethereum/privyWallet'

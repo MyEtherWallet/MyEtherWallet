@@ -12,7 +12,8 @@ import { useWalletStore } from '@/stores/walletStore'
  * outlives a switch to another saved account. So `email` and `loginMethod`
  * are null unless the connected, signing wallet is the Privy one: nothing that
  * reads them can put this login's email over another account's address. The
- * same goes for `emailNotifications`, the login's email-updates choice.
+ * same goes for `emailNotifications`, whether the login's address gets email
+ * updates.
  */
 export const usePrivyAccount = () => {
   const { wallet, isWatchOnly } = storeToRefs(useWalletStore())
@@ -29,7 +30,7 @@ export const usePrivyAccount = () => {
     loginMethod: computed(() =>
       isPrivyConnected.value ? loginMethod.value : null,
     ),
-    /** On when the account chose email updates; never asked counts as off. */
+    /** On when the account's address gets email updates; not known counts as off. */
     emailNotifications: computed(
       () => isPrivyConnected.value && emailOptIn.value === true,
     ),

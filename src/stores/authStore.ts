@@ -22,6 +22,7 @@ import { ROUTES_AUTH } from '@/router/routeNames'
 import { useChainsStore } from '@/stores/chainsStore'
 import { useWalletStore } from '@/stores/walletStore'
 import {
+  isSubscribedToEmailUpdates,
   subscribeToEmailUpdates,
   unsubscribeFromEmailUpdates,
 } from '@/utils/emailUpdates'
@@ -108,12 +109,6 @@ const isPrivyWallet = (wallet: unknown): boolean =>
  * Tell MEW's email service whether this account wants email updates: put its
  * address on the updates list, or take it off.
  *
- * The service cannot say whether an address is on the list. So the choice is
- * known for the login it was made in and no longer: after a reload, or on
- * another device, the switch starts at off whatever the list holds. Needed
- * from the backend to close that: a way to read an address's state, to fill
- * `emailOptIn` from at login.
- *
  * @param address the login's email address
  * @param subscribed the choice made
  */
@@ -154,9 +149,10 @@ export const useAuthStore = defineStore('authStore', () => {
   const isNew = ref(false)
   const loginMethod = ref<LoginMethod | null>(null)
   /**
-   * Whether the account gets email updates: the "Get updates" answer, then
-   * the Settings switch. null = not answered. Known for this login only (see
-   * saveEmailNotifications).
+   * Whether the account's address gets email updates: what the email service
+   * holds for it, asked at login (see readEmailUpdates), then the choices made
+   * in this login ("Get updates", the Settings switch). null = not known: the
+   * service has not answered, or could not.
    */
   const emailOptIn = ref<boolean | null>(null)
   /**
@@ -357,6 +353,28 @@ export const useAuthStore = defineStore('authStore', () => {
     status.value = 'authenticated'
   }
 
+  /**
+   * Ask the email service whether this login's address gets email updates, so
+   * that the Settings switch starts from what the list holds: a choice made
+   * in an earlier login or on another device, or the website's own form.
+   *
+   * The login does not wait for the answer. The switch is off until it is in,
+   * and stays off when the service cannot say, which is reported. An answer
+   * is dropped when the login has ended meanwhile, and when a choice was made
+   * in it meanwhile: the choice is newer than what the service knew.
+   */
+  const readEmailUpdates = (): void => {
+    const address = email.value
+    if (!address) return
+    const epoch = loginEpoch
+    const changes = emailChanges
+    void isSubscribedToEmailUpdates(address).then(subscribed => {
+      if (epoch !== loginEpoch || changes !== emailChanges) return
+      emailOptIn.value = subscribed
+      settledOptIn = subscribed
+    }, captureException)
+  }
+
   const applySession = (
     session: PrivySession,
     method: LoginMethod,
@@ -365,6 +383,7 @@ export const useAuthStore = defineStore('authStore', () => {
     applyUser(session.user, loaded)
     isNew.value = loaded.isNewUser(session)
     loginMethod.value = method
+    readEmailUpdates()
   }
 
   /**
@@ -631,6 +650,7 @@ export const useAuthStore = defineStore('authStore', () => {
       applyUser(login.user, login.loaded)
       isNew.value = false
       loginMethod.value = login.loaded.loginMethodOf(login.user)
+      readEmailUpdates()
     })
 
   /** Drop the login still valid in this tab so another account can log in. */
@@ -807,22 +827,18 @@ export const useAuthStore = defineStore('authStore', () => {
    * updates list. That is not waited for and its failure is not passed on:
    * creating the account does not depend on the mailing list. "Create account
    * only" sends nothing. It is not a request to leave the list, which the
-   * address may be on from the website's own form.
+   * address may be on from the website's own form: the switch then keeps
+   * showing that it is.
    */
   const setOptIn = (value: boolean): void => {
     void analytics.trackOnboardingEvent(OnboardingEvent.OPT_IN, { value })
-    if (value) {
-      changeEmailUpdates(true).catch(() => {})
-      return
-    }
-    emailOptIn.value = false
-    settledOptIn = false
+    if (value) changeEmailUpdates(true).catch(() => {})
   }
 
   /**
-   * The "Email notifications" switch in Settings. It starts from the "Get
-   * updates" answer and puts the account's address on the updates list or
-   * takes it off.
+   * The "Email notifications" switch in Settings. It starts from what the
+   * email service holds for the account's address and puts that address on
+   * the updates list or takes it off.
    *
    * @throws when the change could not be saved; the switch is back by then
    */
