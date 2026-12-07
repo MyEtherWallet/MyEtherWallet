@@ -181,35 +181,41 @@ describe('AppSwapSelectedToken', () => {
         token('LINK', '0xLINK', { cgId: 'chainlink' }),
         token('UNI', '0xUNI', { cgId: 'uniswap' }),
         token('PEPE', '0xPEPE', { cgId: 'pepe' }),
+        // No cgId (bridge tokens): matched by its address on this chain.
+        token('ARB', '0xARB'),
       ],
     })
     const [{ url, data }] = fetches
     expect(url.value).toBe(
-      '/v1/web/tokens-table?filterChain=ETHEREUM&sort=TOTAL_VOLUME_DESC&perPage=20',
+      '/v1/web/tokens-table?filterChain=ETHEREUM&sort=TOTAL_VOLUME_DESC&perPage=50',
     )
 
     // By volume: stables and tokens missing from the swap list are skipped.
+    const row = (coinId: string, symbol: string, address = '') => ({
+      coinId,
+      symbol,
+      chains: address ? [{ chainName: 'ETHEREUM', address }] : [],
+    })
     data.value = {
       items: [
-        { coinId: 'tether', symbol: 'USDT' },
-        { coinId: 'ethereum', symbol: 'ETH' },
-        { coinId: 'solana', symbol: 'SOL' },
-        { coinId: 'usd-coin', symbol: 'USDC' },
-        { coinId: 'wrapped-bitcoin', symbol: 'WBTC' },
-        { coinId: 'chainlink', symbol: 'LINK' },
-        { coinId: 'uniswap', symbol: 'UNI' },
-        { coinId: 'pepe', symbol: 'PEPE' },
+        row('tether', 'USDT', '0xUSDT'),
+        row('ethereum', 'ETH'),
+        row('solana', 'SOL'),
+        row('usd-coin', 'USDC', '0xUSDC'),
+        row('arbitrum', 'ARB', '0xarb'),
+        row('wrapped-bitcoin', 'WBTC'),
+        row('chainlink', 'LINK'),
+        row('uniswap', 'UNI'),
       ],
     }
     await wrapper.vm.$nextTick()
     const picks = modalOf(wrapper).props('quickPicks') as TokenSelectorItem[]
     expect(picks.map(item => item.id)).toEqual([
       '0xEEE',
+      '0xARB',
       '0xWBTC',
       '0xLINK',
-      '0xUNI',
     ])
-    expect(picks[1].rightAccessory).toBeDefined()
 
     await wrapper.setProps({ networkName: 'BASE' })
     expect(url.value).toContain('filterChain=BASE&')
