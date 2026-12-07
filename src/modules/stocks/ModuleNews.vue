@@ -5,7 +5,6 @@
 
       <div class="flex">
         <app-btn-icon
-          class=""
           :disabled="isLoading || currentPage === 0"
           :label="$t('common.previous_page')"
           @click="prevPage"
@@ -13,7 +12,6 @@
           <AppIcon name="chevron-left" size="xxs" variant="filled" />
         </app-btn-icon>
         <app-btn-icon
-          class=""
           :disabled="isLoading || currentPage >= totalPages - 1"
           :label="$t('common.next_page')"
           @click="nextPage"
@@ -30,7 +28,7 @@
           rel="noopener noreferrer"
           v-for="(article, index) in paginatedArray"
           :key="`news-article-${index}-${article.title}`"
-          class="flex gap-4 overflow-hidden hover:underline"
+          class="group flex gap-4 overflow-hidden"
         >
           <img
             :src="article.thumbnailUrl"
@@ -38,7 +36,7 @@
             class="flex-none w-16 h-16 object-cover rounded-12"
           />
           <div class="flex flex-col gap-1 w-full h-full justify-between">
-            <p class="text-s-14 line-clamp-2">
+            <p class="text-s-14 line-clamp-2 group-hover:underline">
               {{ article.title }}
             </p>
             <div class="flex items-center gap-2 flex-wrap">
@@ -49,13 +47,15 @@
                     : ''
                 }}
               </p>
-              <span
-                v-for="ticker in article.tickers || []"
+              <!-- Max 4 tags, so an article with many tickers doesn't make
+                   this card taller than Newly Added / Trending next to it. -->
+              <AppTag
+                v-for="ticker in article.tickers?.slice(0, 4) ?? []"
                 :key="ticker"
-                class="text-s-9 font-semibold tracking-sp-06 uppercase text-text-subtle bg-background-brand-subtle px-2 py-px rounded"
-              >
-                {{ ticker }}
-              </span>
+                variant="subtle"
+                class="text-[10px]/[12px]!"
+                :label="ticker"
+              />
             </div>
           </div>
         </a>
@@ -75,6 +75,7 @@
 import AppSheet from '@/components/AppSheet.vue'
 import AppBtnIcon from '@/components/AppBtnIcon.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
+import AppTag from '@/components/tag/AppTag.vue'
 import { ref } from 'vue'
 import { usePaginate } from '@/composables/usePaginate'
 import { useStocksStore } from '@/stores/stocksStore'

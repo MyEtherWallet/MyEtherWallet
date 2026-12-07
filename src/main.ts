@@ -19,16 +19,20 @@ import rippleDirective from '@/directives/ripple'
 import { autoAnimatePlugin } from '@formkit/auto-animate/vue'
 import configs from '@/configs'
 import {
+  isBenignBackProjectionServerError,
+  isBenignBalanceHistoryNotAcceptable,
   isBenignPurchaseInfoForbidden,
   isBluetoothGattDisconnectedError,
   isCoinNotFoundApiError,
   isEip6963NullProviderError,
+  isEnkryptNotInitializedError,
   isExpectedTradeClientError,
   isExtensionContextInvalidatedError,
   isExtensionOrProviderError,
   isForeignStackOverflow,
   isIndexedDbMutationError,
   isInvalidWalletAddressError,
+  isLedgerAppNotOpenError,
   isLockedDeviceError,
   isMetaMaskSdkDecryptError,
   isMetaMaskSdkUndefinedProviderError,
@@ -38,10 +42,16 @@ import {
   isStorageQuotaExceededError,
   isTransactionReceiptTimeoutError,
   isTrezorHandshakeError,
+  isWalletConnectPublishFailedError,
+  isWalletConnectStaleSessionTopicError,
   isWalletConnectSubscribeInterruptedError,
+  isWatchOnlyWalletSignError,
 } from '@/sentry/extensionNoise'
 import { isTransientRpcError } from '@/modules/trade/common/transientRpcError'
-import { CHUNK_LOAD_ERROR_MESSAGES } from '@/router/chunkError'
+import {
+  CHUNK_LOAD_ERROR_MESSAGES,
+  installStaleChunkReload,
+} from '@/router/chunkError'
 
 const app = createApp(App)
 
@@ -62,7 +72,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
       'TypeError: Load failed',
       // Stale-deploy lazy-chunk errors: a cached index.html requests hashed
       // assets that no longer exist after a redeploy. These are already
-      // auto-recovered by router.onError (reload once), so they are noise.
+      // auto-recovered (reload once) by router.onError for route chunks and
+      // by installStaleChunkReload for imports inside libraries, so they are
+      // noise.
       // Covers every browser wording of the same failure (Safari "Importing a
       // module script failed" APP-MEW-WEB-A5, "text/html ... MIME type"
       // APP-MEW-WEB-B8, "Unable to preload CSS" APP-MEW-WEB-1K6).
@@ -120,6 +132,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
         isExtensionOrProviderError(originalException) ||
         isIndexedDbMutationError(originalException) ||
         isInvalidWalletAddressError(originalException) ||
+        // Ledger app not open (0x6511 / 0x6e00 / 0x6e01) — device state,
+        // already toasted by the flow (APP-MEW-WEB-AT / APP-MEW-WEB-4A).
+        isLedgerAppNotOpenError(originalException) ||
         // Ledger "locked device" (0x5515) — hardware/user-state error, already
         // shown to the user as a toast; unactionable noise (APP-MEW-WEB-BH).
         isLockedDeviceError(originalException) ||
@@ -145,13 +160,37 @@ if (dsn && process.env.NODE_ENV === 'production') {
         // no app frame, already handled by the connect flow (APP-MEW-WEB-61 /
         // MEW-2240).
         isWalletConnectSubscribeInterruptedError(originalException) ||
+        // WalletConnect "No matching key. session topic doesn't exist" thrown
+        // inside @walletconnect/sign-client when the relay delivers a message
+        // for an already-removed session; no app frame, no user impact
+        // (APP-MEW-WEB-C9 / MEW-2656).
+        isWalletConnectStaleSessionTopicError(originalException) ||
+        // WalletConnect relay publish timeout ("Failed to publish payload")
+        // for tag 1112 only, i.e. deleting a stale session before connect,
+        // which the connect flow already toasts. Other tags (e.g. signing
+        // requests) keep reporting (APP-MEW-WEB-1RW / MEW-2657).
+        isWalletConnectPublishFailedError(originalException) ||
+        // The wallet's active account is watch-only (Trust Wallet), so it
+        // refuses to sign. Wallet-side state, already toasted by the flow
+        // (APP-MEW-WEB-1RY / MEW-2660).
+        isWatchOnlyWalletSignError(originalException) ||
+        // Enkrypt has no wallet set up yet, so it rejects connect. Wallet-side
+        // state, already shown by the connect flow (APP-MEW-WEB-2W / MEW-2677).
+        isEnkryptNotInitializedError(originalException) ||
         // iOS injected-script "Maximum call stack" RangeErrors with no app
         // frame — external, unactionable noise (APP-MEW-WEB-BB / MEW-2065).
         isForeignStackOverflow(event) ||
         // Purchase-info 403 from a region/wallet the fiat-purchase backend
         // denies — expected, already-handled business rule, not an app bug
         // (APP-MEW-WEB-1F5 / MEW-2173).
-        isBenignPurchaseInfoForbidden(event)
+        isBenignPurchaseInfoForbidden(event) ||
+        // Intermittent backend 406 from portfolio balance-history; the chart
+        // already shows its empty state (APP-MEW-WEB-1K0 / MEW-2547).
+        isBenignBalanceHistoryNotAcceptable(event) ||
+        // Backend 500 from the legacy 7d back-projection endpoint on chains
+        // it doesn't serve; the chart already shows its empty state
+        // (APP-MEW-WEB-1FJ / MEW-2665).
+        isBenignBackProjectionServerError(event)
       )
         return null
       return event
@@ -159,6 +198,13 @@ if (dsn && process.env.NODE_ENV === 'production') {
     integrations: [
       browserTracingIntegration({ router }),
       replayIntegration({
+        // Replays exist to explain errors and are kept for every user,
+        // whatever their tracking choice, so they hold no readable content.
+        // The first three are the SDK defaults, spelled out so an upgrade
+        // cannot loosen them; `block` leaves marked elements out altogether.
+        maskAllText: true,
+        maskAllInputs: true,
+        blockAllMedia: true,
         block: ['[data-private]'],
       }),
       vueIntegration({
@@ -177,9 +223,10 @@ if (dsn && process.env.NODE_ENV === 'production') {
       /^https?:\/\/www\.app\.beta\.myetherwallet\.com(?:\/|$)/,
       /^https?:\/\/app\.beta\.myetherwallet\.com(?:\/|$)/,
     ],
-    // Session Replay
-    replaysSessionSampleRate: 0.1, // This sets the sample rate at 10%. You may want to change it to 100% while in development and then sample at a lower rate in production.
-    replaysOnErrorSampleRate: 1.0, // If you're not already sampling the entire session, change the sample rate to 100% when sampling sessions where errors occur.
+    // Session Replay: only sessions in which an error is reported are kept.
+    // Ordinary sessions are never uploaded.
+    replaysSessionSampleRate: 0,
+    replaysOnErrorSampleRate: 1.0,
 
     enableLogs: true,
   })
@@ -219,6 +266,10 @@ pinia.use(
 
 app.use(pinia)
 app.use(router)
+// Reload once on stale-deploy chunk 404s that happen outside the router (see
+// router/chunkError.ts). Installed before mount so the first lazy import is
+// already covered.
+installStaleChunkReload()
 app.use(i18n as any)
 app.directive('ripple', rippleDirective)
 app.use(autoAnimatePlugin)

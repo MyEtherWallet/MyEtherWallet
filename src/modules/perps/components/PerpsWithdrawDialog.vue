@@ -1,135 +1,128 @@
 <template>
-  <app-dialog
-    v-model:is-open="isOpen"
+  <app-modal
+    v-model="isOpen"
     :title="$t('perps.withdraw.title')"
-    class="sm:max-w-[460px] sm:mx-auto"
-    has-content-gutter
-    @close-dialog="$emit('close')"
+    @close="$emit('close')"
   >
-    <template #content>
-      <div v-if="walletAddress" class="mb-6">
-        <div
-          class="bg-background-brand-subtle rounded-20 p-4 bg-background-brand-subtle mb-4"
-        >
-          <!-- Amount -->
-          <div class="mb-4">
-            <perps-amount
-              v-model:amount="amount"
-              v-model:error="amountError"
-              :title="$t('perps.withdraw.amount-label')"
-              :validate-input="validateAmount"
-            >
-              <template #footer>
-                <div class="relative">
-                  <!-- Error -->
-                  <transition name="fade">
-                    <p
-                      v-if="amountError"
-                      class="text-text-error text-s-12 absolute -top-2.5 left-0"
-                    >
-                      {{ amountError }}
-                    </p>
-                  </transition>
+    <div v-if="walletAddress" class="px-4 sm:px-6 mb-6">
+      <div
+        class="bg-background-brand-subtle rounded-20 p-4 bg-background-brand-subtle mb-4"
+      >
+        <!-- Amount -->
+        <div class="mb-4">
+          <perps-amount
+            v-model:amount="amount"
+            v-model:error="amountError"
+            :title="$t('perps.withdraw.amount-label')"
+            :validate-input="validateAmount"
+          >
+            <template #footer>
+              <div class="relative">
+                <!-- Error -->
+                <transition name="fade">
+                  <p
+                    v-if="amountError"
+                    class="text-text-error text-s-12 absolute -top-2.5 left-0"
+                  >
+                    {{ amountError }}
+                  </p>
+                </transition>
 
-                  <div class="flex justify-start justify-between mt-3">
-                    <button
-                      v-if="!hasOpenPositions"
-                      class="px-3 sm:px-4 py-1 text-s-9 sm:text-s-11 leading-p-120 font-semibold bg-white hoverBGWhite rounded-full transition-all duration-150 shadow-button shadow-button-elevated"
-                      @click="setMax"
-                    >
-                      {{ $t('perps.withdraw.max') }}
-                    </button>
-                    <!-- Available balance -->
-                    <div class="ml-auto text-left">
-                      <span class="text-text-subtle text-s-13">{{
-                        $t('perps.withdraw.available-label')
-                      }}</span>
-                      <span class="font-medium text-s-13 ml-1">
-                        {{ formatUsd(withdrawableMargin) }} USDC
-                      </span>
-                    </div>
+                <div class="flex justify-start justify-between mt-3">
+                  <button
+                    v-if="!hasOpenPositions"
+                    class="px-3 sm:px-4 py-1 text-s-9 sm:text-s-11 leading-p-120 font-semibold bg-white hoverBGWhite rounded-full transition-all duration-150 shadow-button shadow-button-elevated"
+                    @click="setMax"
+                  >
+                    {{ $t('perps.withdraw.max') }}
+                  </button>
+                  <!-- Available balance -->
+                  <div class="ml-auto text-left">
+                    <span class="text-text-subtle text-s-13">{{
+                      $t('perps.withdraw.available-label')
+                    }}</span>
+                    <span class="font-medium text-s-13 ml-1">
+                      {{ formatUsd(withdrawableMargin) }} USDC
+                    </span>
                   </div>
                 </div>
-              </template>
-            </perps-amount>
-          </div>
-          <!-- Withdraw to -->
-          <div class="mb-4">
-            <p
-              class="text-text-subtle text-s-11 uppercase tracking-sp-06 font-bold mb-2 pl-1"
-            >
-              {{ $t('perps.withdraw.withdraw-to-label') }}
+              </div>
+            </template>
+          </perps-amount>
+        </div>
+        <!-- Withdraw to -->
+        <div class="mb-4">
+          <p
+            class="text-text-subtle text-s-11 uppercase tracking-sp-06 font-bold mb-2 pl-1"
+          >
+            {{ $t('perps.withdraw.withdraw-to-label') }}
+          </p>
+          <div class="flex items-center mb-1">
+            <app-blockie :address="walletAddress" class="mr-2" :size="6" />
+            <p class="font-medium text-s-12 tracking-sp-06 text-wrap break-all">
+              {{ walletAddress }}
             </p>
-            <div class="flex items-center mb-1">
-              <app-blockie :address="walletAddress" class="mr-2" :size="6" />
-              <p
-                class="font-medium text-s-12 tracking-sp-06 text-wrap break-all"
-              >
-                {{ walletAddress }}
-              </p>
-            </div>
-          </div>
-          <!-- Withdrawal fee -->
-          <div class="flex justify-between text-s-13">
-            <span class="text-text-subtle">{{
-              $t('perps.withdraw.withdrawal-fee-label')
-            }}</span>
-            <span class="font-medium">${{ formatUsd(withdrawalFeeUSD) }}</span>
           </div>
         </div>
-
-        <app-warning
-          v-if="hasOpenPositions"
-          :title="$t('perps.withdraw.liquidation-risk-title')"
-          :text="$t('perps.withdraw.liquidation-risk-text')"
-          class="mb-4"
-        />
-        <transition name="fade">
-          <div
-            v-if="error"
-            class="w-full p-4 bg-background-error-subtle border border-border-error rounded-12 mb-2"
-          >
-            <p class="text-text-error text-s-14 text-center">
-              {{ error }}
-            </p>
-          </div>
-        </transition>
-        <app-base-button
-          v-if="addressBookLoading"
-          disabled
-          :is-loading="true"
-          class="w-full"
-          >Withdraw</app-base-button
-        >
-        <app-base-button
-          v-else-if="isAddressAuthorized"
-          :disabled="sending || !isValidAmount"
-          :is-loading="sending"
-          class="w-full"
-          @click="submitWithdraw"
-          >{{ $t('perps.withdraw.withdraw-button') }}</app-base-button
-        >
-        <app-base-button
-          v-else
-          :disabled="authorizing"
-          :is-loading="authorizing"
-          class="w-full"
-          @click="submitAuthorize"
-          >{{ $t('perps.withdraw.authorize-button') }}</app-base-button
-        >
+        <!-- Withdrawal fee -->
+        <div class="flex justify-between text-s-13">
+          <span class="text-text-subtle">{{
+            $t('perps.withdraw.withdrawal-fee-label')
+          }}</span>
+          <span class="font-medium">${{ formatUsd(withdrawalFeeUSD) }}</span>
+        </div>
       </div>
-    </template>
-  </app-dialog>
+
+      <AppBanner
+        v-if="hasOpenPositions"
+        type="warning"
+        :title="$t('perps.withdraw.liquidation-risk-title')"
+        :description="$t('perps.withdraw.liquidation-risk-text')"
+        class="mb-4"
+      />
+      <transition name="fade">
+        <AppBanner
+          v-if="error"
+          type="alert"
+          class="mb-2"
+          :description="error"
+        />
+      </transition>
+      <app-base-button
+        v-if="addressBookLoading"
+        disabled
+        :is-loading="true"
+        class="w-full"
+        >Withdraw</app-base-button
+      >
+      <app-base-button
+        v-else-if="isAddressAuthorized"
+        :disabled="sending || !isValidAmount"
+        :is-loading="sending"
+        class="w-full"
+        @click="submitWithdraw"
+        >{{ $t('perps.withdraw.withdraw-button') }}</app-base-button
+      >
+      <app-base-button
+        v-else
+        :disabled="authorizing"
+        :is-loading="authorizing"
+        class="w-full"
+        @click="submitAuthorize"
+        >{{ $t('perps.withdraw.authorize-button') }}</app-base-button
+      >
+    </div>
+  </app-modal>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import AppDialog from '@/components/AppDialog.vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import AppModal from '@/components/modal/AppModal.vue'
 import AppBaseButton from '@/components/AppBaseButton.vue'
 import PerpsAmount from './PerpsAmount.vue'
 import { perpsClient, USDC_DECIMALS, PERPS_CHAIN_ID } from '../configs'
 import { mainnet } from 'viem/chains'
-import AppWarning from '@/components/AppWarning.vue'
+import AppBanner from '@/components/banner/AppBanner.vue'
 import { usePerpsAuth, usePerpsBalance } from '../composables/usePerpsAuth'
 import { usePerpsPositions } from '../composables/usePerpsPositions'
 import { useWalletStore } from '@/stores/walletStore'
@@ -141,6 +134,7 @@ import { capturePerps } from '../sentry'
 import { PERPS_FEATURE } from '@/sentry/constants'
 import { useI18n } from 'vue-i18n'
 import { toChecksumAddress } from '@/utils/addressUtils'
+import { createSignSession } from '@/utils/signSession'
 import {
   analytics,
   PerpsWithdrawEvent,
@@ -247,10 +241,23 @@ async function refreshAddressBookStatus() {
   }
 }
 
+// Closing the dialog while the wallet is still waiting abandons that request
+// (MEW-2694): the dialog reopens clean, and a signature the wallet gives
+// afterwards is dropped — the address is not authorized with it.
+const requestSession = createSignSession()
+// Leaving the page unmounts the dialog without closing it: abandon there too.
+onBeforeUnmount(requestSession.abandon)
+
 watch(
   () => props.visible,
   async visible => {
-    if (!visible) return
+    if (!visible) {
+      requestSession.abandon()
+      authorizing.value = false
+      sending.value = false
+      error.value = null
+      return
+    }
     analytics.trackPerpsWithdrawEvent(PerpsWithdrawEvent.CLICKED)
     amount.value = null
     amountError.value = ''
@@ -279,6 +286,7 @@ watch(
 
 async function submitAuthorize() {
   if (!walletAddress.value || !wallet.value) return
+  const isAbandoned = requestSession.start()
   authorizing.value = true
   error.value = null
   analytics.trackPerpsWithdrawAuthorizeEvent(PerpsWithdrawAuthorizeEvent.SUBMIT)
@@ -289,9 +297,12 @@ async function submitAuthorize() {
       chainId: PERPS_CHAIN_ID,
       withdrawalAddress: checksumAddress,
     })
+    // Closed while the challenge loaded: don't prompt the wallet at all.
+    if (isAbandoned()) return
     const signature = await wallet.value.SignMessage({
       message: challenge.result.message,
     })
+    if (isAbandoned()) return
     await perpsClient.completeAddressBookChallenge({
       id: challenge.result.id,
       signature,
@@ -303,8 +314,10 @@ async function submitAuthorize() {
     )
     // Keep the withdraw dialog open and switch to the withdraw view now that
     // the address is authorized (the toast already surfaces the 24h cooldown).
-    isAddressAuthorized.value = true
+    // Closed in the meantime, the next open reads it from the address book.
+    if (!isAbandoned()) isAddressAuthorized.value = true
   } catch (e) {
+    if (isAbandoned()) return
     const msg =
       e instanceof Error ? e.message : t('perps.withdraw.authorize-failed')
     error.value = msg
@@ -316,13 +329,14 @@ async function submitAuthorize() {
       title: 'PERPS: Authorize withdrawal address failed',
     })
   } finally {
-    authorizing.value = false
+    if (!isAbandoned()) authorizing.value = false
   }
 }
 
 async function submitWithdraw() {
   if (!isValidAmount.value || !walletAddress.value || !accountId.value) return
   const withdrawAmount = String(amount.value)
+  const isAbandoned = requestSession.start()
   sending.value = true
   error.value = null
   analytics.trackPerpsWithdrawEvent(PerpsWithdrawEvent.SUBMIT, {
@@ -348,12 +362,14 @@ async function submitWithdraw() {
       token: 'USDC',
     })
     perpsToasts.toastWithdrawalComplete()
-    emit('close')
+    // No wallet step here: once the request is out the withdrawal is made, so
+    // it is reported either way. Only a reopened dialog is left alone.
+    if (!isAbandoned()) emit('close')
   } catch (e) {
     // TODO(perps-toasts): spec has no withdrawal-failure toast; revisit with design if needed
     const msg =
       e instanceof Error ? e.message : t('perps.withdraw.withdrawal-failed')
-    error.value = msg
+    if (!isAbandoned()) error.value = msg
     analytics.trackPerpsWithdrawErrorEvent(PerpsWithdrawEvent.ERROR, {
       withdrawAmount,
       token: 'USDC',
@@ -364,7 +380,7 @@ async function submitWithdraw() {
       extra: { withdrawAmount, token: 'USDC' },
     })
   } finally {
-    sending.value = false
+    if (!isAbandoned()) sending.value = false
   }
 }
 

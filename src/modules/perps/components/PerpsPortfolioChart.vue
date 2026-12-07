@@ -6,35 +6,31 @@
     <div
       class="flex flex-col sm:flex-row sm:items-center sm:justify-between flex-wrap gap-x-10 mb-2 gap-y-2"
     >
-      <app-btn-group
-        v-model:selected="selectedRange"
-        :disabled="graphLoading"
-        :btn-list="rangeOptions"
-        size="xs"
-        :has-full-width="isDesktopAndUp"
-      >
-        <template #btn-content="{ data }">
-          {{ data.label }}
-        </template>
-      </app-btn-group>
+      <AppSegmentedControl
+        v-model="selectedRangeValue"
+        :items="rangeOptions"
+        size="small"
+        :label="$t('common.chart_range')"
+      />
 
       <div class="flex flex-wrap items-center gap-2">
-        <button
+        <AppChip
           v-for="s in seriesOptions"
           :key="s.key"
-          class="flex p items-center gap-1.5 rounded-full px-4 py-1.5 text-s-11 xs:text-s-12 font-medium transition-colors hoverBGWhite rounded-full transition-all duration-150 shadow-button shadow-button-elevated"
-          :class="
-            activeSeries.has(s.key) ? 'bg-background-brand-subtle ' : 'bg-white'
-          "
+          surface="alternative"
+          :label="s.label"
+          :selected="activeSeries.has(s.key)"
           @click="toggleSeries(s.key)"
         >
-          <span
-            class="inline-block size-4 rounded-full"
-            :style="{ backgroundColor: s.color }"
-          >
-          </span>
-          {{ s.label }}
-        </button>
+          <template #avatar>
+            <span class="flex size-6 items-center justify-center">
+              <span
+                class="size-4 rounded-full"
+                :style="{ backgroundColor: s.color }"
+              />
+            </span>
+          </template>
+        </AppChip>
       </div>
     </div>
     <div
@@ -62,16 +58,15 @@
 import { computed, ref, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppSheet from '@/components/AppSheet.vue'
-import AppBtnGroup from '@/components/AppBtnGroup.vue'
+import AppSegmentedControl from '@components/segmented_control/AppSegmentedControl.vue'
+import AppChip from '@components/chip/AppChip.vue'
 import {
   usePerpsPortfolioGraph,
   type GraphRange,
 } from '../composables/usePerpsPortfolioGraph'
 import HistoryChart from '@/modules/portfolio/components/history/HistoryChart.vue'
-import { useAppBreakpoints } from '@/composables/useAppBreakpoints'
 
 const { t } = useI18n()
-const { isDesktopAndUp } = useAppBreakpoints()
 const { graphData, graphLoading, graphRange, setRange } =
   usePerpsPortfolioGraph()
 
@@ -128,20 +123,9 @@ const rangeOptions = computed<RangeOption[]>(() => [
   { label: t('perps.portfolio.range-all'), value: 'all' },
 ])
 
-// Track the range by value, not by object: labels are locale-dependent and
-// AppBtnGroup compares the selection by structural equality.
 const selectedRangeValue = ref<GraphRange>(
   rangeOptions.value.find(r => r.value === graphRange.value)?.value ?? '30d',
 )
-
-const selectedRange = computed<RangeOption>({
-  get: () =>
-    rangeOptions.value.find(r => r.value === selectedRangeValue.value) ??
-    rangeOptions.value[2],
-  set: option => {
-    selectedRangeValue.value = option.value
-  },
-})
 
 watch(selectedRangeValue, value => {
   setRange(value)

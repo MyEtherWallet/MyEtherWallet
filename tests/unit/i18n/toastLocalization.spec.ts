@@ -24,10 +24,6 @@ const TOAST_KEYS = [
   'access_wallet.toast.connect_request_pending',
   'access_wallet.toast.network_not_supported',
   'common.dont_have_wallet',
-  // Derivation paths (derivationStore.ts)
-  'derivation_path.label_exists',
-  'derivation_path.added_successfully',
-  'derivation_path.invalid_path',
   // Network change (walletStore.ts)
   'common.network_change_failed',
   'common.network_change_failed_description',
@@ -42,6 +38,7 @@ const TOAST_KEYS = [
   'common.error.ledger_locked',
   'common.error.ledger_app_not_open',
   'common.error.ledger_interface_busy',
+  'common.error.ledger_not_found',
   // Balances processing (App.vue)
   'common.processing_tokens_title',
   'common.processing_tokens_description',

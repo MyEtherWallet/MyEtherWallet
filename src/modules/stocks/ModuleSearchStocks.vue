@@ -16,13 +16,14 @@
       <div class="flex items-center justify-center flex-col">
         <div
           ref="focusTarget"
-          class="flex grow gap-4 justify-between items-center p-1.5 bg-background-default-hover !w-full md:w-auto max-w-[500px] rounded-full relative"
+          class="flex grow !w-full md:w-auto max-w-[500px] relative"
         >
-          <app-search-input
+          <app-searchbar
             v-model="searchInput"
+            variant="outline"
             class="grow"
             :placeholder="$t('stocks.search_stock_name_or_ticker')"
-            @keyup.enter="handleEnter"
+            @submit="handleEnter"
           />
           <transition name="fade" mode="out-in">
             <div
@@ -265,10 +266,10 @@ import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { useFocusWithin, watchDebounced } from '@vueuse/core'
 // Components
-import AppSearchInput from '@/components/AppSearchInput.vue'
+import AppSearchbar from '@/components/AppSearchbar.vue'
 import AppTokenLogo from '@/components/AppTokenLogo.vue'
 import AppTokenSymbol from '@/components/AppTokenSymbol.vue'
-import AppTooltip from '@/components/AppTooltip.vue'
+import AppTooltip from '@/components/tooltip/AppTooltip.vue'
 import AppSheet from '@/components/AppSheet.vue'
 
 // Stores and Composables

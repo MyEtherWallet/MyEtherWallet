@@ -14,7 +14,13 @@
   >
     <app-blockie :address="adr.address" :size="9" />
     <div class="flex flex-col">
-      <p v-if="adr.name" class="font-bold text-s-17 leading-none mb-1">
+      <!-- `data-private`: the user's own label for someone, kept out of
+           session replay. -->
+      <p
+        v-if="adr.name"
+        data-private
+        class="font-bold text-s-17 leading-none mb-1"
+      >
         {{ adr.name }}
       </p>
       <p
@@ -34,7 +40,7 @@
       <app-btn-icon
         v-if="!isSelectable"
         :label="$t('common.edit')"
-        class="text-text-brand hover:bg-background-brand/10"
+        class="text-text-brand"
         @click="editAddress(adr)"
       >
         <AppIcon name="pencil" size="s" />
@@ -42,7 +48,7 @@
       <app-btn-icon
         v-if="!isSelectable"
         :label="$t('common.delete')"
-        class="text-text-brand hover:bg-background-brand/10"
+        class="text-text-brand"
         @click="deleteAddress(adr)"
       >
         <AppIcon name="trash" size="s" />

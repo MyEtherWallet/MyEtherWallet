@@ -4,8 +4,13 @@
     <div class="w-[624px] flex flex-col items-center justify-center">
       <app-sheet :title="$t('sign-message')">
         <div class="flex items-center flex-col gap-1 pt-6">
-          <app-text-field
+          <!-- `data-private`: what the user signs is theirs. The message and
+               the signature stay out of session replay, here and in the
+               result below. -->
+          <app-text-area-legacy
             v-model="message"
+            data-private
+            surface="alternative"
             :placeholder="$t('sign_message.enter_message_to_sign')"
             class="w-full"
           />
@@ -23,50 +28,52 @@
             }}
           </app-base-button>
 
-          <app-dialog
-            v-model:is-open="signedModal"
+          <app-modal
+            v-model="signedModal"
             :title="$t('sign_message.signature_title')"
-            class="sm:max-w-xl sm:mx-auto"
-            has-content-gutter
+            class="w-full sm:max-w-xl"
+            :buttons="{
+              primary: {
+                label: $t('sign_message.copy_signature'),
+                onClick: copy,
+              },
+            }"
           >
-            <template #content>
-              <div class="flex flex-col gap-6 pb-6 pt-2">
-                <div>
-                  <h3 class="text-s-14 font-medium text-text-muted mb-1">
-                    {{ $t('sign_message.message_label') }}
-                  </h3>
-                  <div
-                    class="bg-background-default rounded-xl p-4 text-s-14 break-all border border-border-default text-text-subtle"
-                  >
-                    {{ hexMessage }}
-                  </div>
+            <div class="flex flex-col gap-6 px-4 sm:px-6 pt-2">
+              <div>
+                <h3 class="text-s-14 font-medium text-text-muted mb-1">
+                  {{ $t('sign_message.message_label') }}
+                </h3>
+                <div
+                  data-private
+                  class="bg-background-default rounded-xl p-4 text-s-14 break-all border border-border-default text-text-subtle"
+                >
+                  {{ hexMessage }}
                 </div>
-                <div>
-                  <h3 class="text-s-14 font-medium text-text-muted mb-1">
-                    {{ $t('sign_message.signing_address_label') }}
-                  </h3>
-                  <div
-                    class="bg-background-default rounded-xl p-4 text-s-14 break-all border border-border-default text-text-subtle"
-                  >
-                    {{ walletAddress }}
-                  </div>
-                </div>
-                <div>
-                  <h3 class="text-s-14 font-medium text-text-muted mb-1">
-                    {{ $t('sign_message.signature_label') }}
-                  </h3>
-                  <div
-                    class="bg-background-default rounded-xl p-4 text-s-12 break-all border border-border-default text-text-subtle font-mono"
-                  >
-                    {{ signature }}
-                  </div>
-                </div>
-                <app-base-button @click="copy" class="xs:mx-auto xs:w-auto">
-                  {{ $t('sign_message.copy_signature') }}
-                </app-base-button>
               </div>
-            </template>
-          </app-dialog>
+              <div>
+                <h3 class="text-s-14 font-medium text-text-muted mb-1">
+                  {{ $t('sign_message.signing_address_label') }}
+                </h3>
+                <div
+                  class="bg-background-default rounded-xl p-4 text-s-14 break-all border border-border-default text-text-subtle"
+                >
+                  {{ walletAddress }}
+                </div>
+              </div>
+              <div>
+                <h3 class="text-s-14 font-medium text-text-muted mb-1">
+                  {{ $t('sign_message.signature_label') }}
+                </h3>
+                <div
+                  data-private
+                  class="bg-background-default rounded-xl p-4 text-s-12 break-all border border-border-default text-text-subtle font-mono"
+                >
+                  {{ signature }}
+                </div>
+              </div>
+            </div>
+          </app-modal>
         </div>
       </app-sheet>
     </div>
@@ -75,8 +82,8 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import AppSheet from '@/components/AppSheet.vue'
-import AppDialog from '@/components/AppDialog.vue'
-import AppTextField from '@/components/AppTextField.vue'
+import AppModal from '@/components/modal/AppModal.vue'
+import AppTextAreaLegacy from '@/components/AppTextAreaLegacy.vue'
 import AppBaseButton from '@/components/AppBaseButton.vue'
 import { useWalletStore } from '@/stores/walletStore'
 import { useChainsStore } from '@/stores/chainsStore'
@@ -84,8 +91,8 @@ import { useToastStore } from '@/stores/toastStore'
 import { ToastType } from '@/types/notification'
 import { storeToRefs } from 'pinia'
 import verifier from '@/utils/verifySignature'
-import type { HexPrefixedString } from '@/providers/types'
 import { toHex } from 'viem'
+import { isUserRejectionError } from '@/utils/walletUtils'
 import { useAccessStore } from '@/stores/accessStore'
 import { analytics, ConnectWalletEvent } from '@/analytics'
 import { captureException } from '@sentry/vue'
@@ -107,7 +114,6 @@ const { wallet, isWatchOnly, walletAddress, isWalletConnected } =
 
 const message = ref('')
 const signedModal = ref(false)
-const signing = ref(false)
 const signature = ref('')
 const hexMessage = computed(() => {
   return selectedChain.value?.type === 'BITCOIN'
@@ -157,17 +163,22 @@ const handleSigner = async () => {
 }
 
 const signMessage = async () => {
-  signing.value = true
   try {
-    wallet.value
-      ?.SignMessage({
-        message: message.value,
-      })
-      .then((sig: HexPrefixedString) => {
-        signature.value = sig
-        signedModal.value = true
-      })
+    const sig = await wallet.value?.SignMessage({ message: message.value })
+    if (sig) {
+      signature.value = sig
+      signedModal.value = true
+    }
   } catch (e) {
+    // Trust Wallet over WalletConnect reports a cancel as -32602 "User
+    // canceled" instead of 4001 (APP-MEW-WEB-1SB)
+    if (isUserRejectionError(e)) {
+      toastStore.addToastMessage({
+        type: ToastType.Info,
+        text: t('common.error.user_canceled_request'),
+      })
+      return
+    }
     toastStore.addToastMessage({
       text: t('sign_message.signing_failed'),
       textSecondary: e instanceof Error ? e.message : String(e),
@@ -184,7 +195,6 @@ const signMessage = async () => {
       })
     }
   }
-  signing.value = false
 }
 
 const cansignMessage = computed(() => {

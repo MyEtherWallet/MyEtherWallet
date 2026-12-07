@@ -63,7 +63,7 @@
       <app-base-button
         v-if="isActive"
         size="small"
-        is-outline
+        type="secondary"
         class="grow max-w-[150px]"
         @click="$emit('trade')"
       >

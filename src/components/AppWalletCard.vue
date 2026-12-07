@@ -16,7 +16,7 @@
         />
         <!-- wallet address, wallet menu, link to explorer-->
         <div class="flex items-start justify-between relative">
-          <div class="">
+          <div>
             <app-pop-up-menu
               :placeholder="t('common.wallet_menu')"
               location="left"
@@ -68,9 +68,7 @@
                       {{ $t('switch_connected_address') }}
                     </li>
                   </ul>
-                  <hr
-                    class="h-px bg-background-default-hover border-0 w-full my-2"
-                  />
+                  <app-divider class="my-1" />
                   <ul class="px-2 text-s-14">
                     <li
                       @click="deleteWallet"
@@ -164,7 +162,6 @@
   </div>
 </template>
 <script setup lang="ts">
-import Configs from '@/configs'
 import { ref, computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import AppPopUpMenu from '@/components/AppPopUpMenu.vue'
@@ -192,6 +189,8 @@ import {
 import * as Sentry from '@sentry/vue'
 
 import AppIcon from '@/components/icon/AppIcon.vue'
+import AppDivider from '@/components/divider/AppDivider.vue'
+import configs from '@/configs'
 const { t } = useI18n()
 const emit = defineEmits<{
   (e: 'close'): void
@@ -228,7 +227,7 @@ const fetchBalances = () => {
       useBalanceHandler(balances, setTokens, setIsLoadingBalances)
     })
     .catch((error: unknown) => {
-      if (Configs.BUILD_MODE !== 'production')
+      if (configs.BUILD_MODE !== 'production')
         console.error('Balance fetch failed:', error)
       setIsLoadingBalances(false)
     })
@@ -242,8 +241,9 @@ const copyClick = async () => {
       throw new Error(t('common.error.no_wallet_address'))
     await navigator.clipboard.writeText(walletAddress.value)
     toastStore.addToastMessage({
-      text: `${t('common.copied_to_clipboard')}`,
-      hash: walletAddress.value,
+      type: ToastType.Success,
+      text: t('common.copied_to_clipboard'),
+      textSecondary: walletAddress.value,
     })
   } catch (err) {
     toastStore.addToastMessage({

@@ -1,5 +1,6 @@
 import { ref, computed, watch, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { BigNumber } from 'bignumber.js'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import {
@@ -10,6 +11,7 @@ import {
   PerpsClosePositionEvent,
 } from '@/analytics'
 import type {
+  PerpsEventSource,
   PerpsTradeOrderPayload,
   PerpsTradeOrderFailPayload,
   PerpsTpSlSavePayload,
@@ -22,6 +24,7 @@ import type { MaxOrderSizeResult } from '../sdk/types'
 import { perpsClient } from '../configs'
 import { capturePerps } from '../sentry'
 import { PERPS_FEATURE } from '@/sentry/constants'
+import { ROUTES_MAIN } from '@/router/routeNames'
 import { usePerpsAuth, usePerpsBalance } from './usePerpsAuth'
 import { usePerpsMarkets, usePerpsContracts } from './usePerpsMarkets'
 import { usePerpsPositions } from './usePerpsPositions'
@@ -89,7 +92,8 @@ export function usePerpsTradeForm() {
   const { t } = useI18n()
   const walletMenuStore = useWalletMenuStore()
   const router = useRouter()
-  const { token, login, triggerRefresh } = usePerpsAuth()
+  const route = useRoute()
+  const { token, login, triggerRefresh, isWalletConnected } = usePerpsAuth()
   const { balance } = usePerpsBalance()
   const { markets, isLoading: marketsLoading } = usePerpsMarkets()
   const { contracts } = usePerpsContracts()
@@ -294,14 +298,15 @@ export function usePerpsTradeForm() {
     return 0
   })
 
+  // null when the contract has no 24h change, so the panel can hide it
+  // instead of showing 0.00%
   const priceChange = computed(() => {
     const contract = contracts.value.find(
       c => c.market === fullMarketName.value,
     )
-    if (contract?.priceChangePercent) {
-      return parseFloat(contract.priceChangePercent)
-    }
-    return 0
+    return contract?.priceChangePercent
+      ? parseFloat(contract.priceChangePercent)
+      : null
   })
 
   const availableMargin = computed(() =>
@@ -552,8 +557,19 @@ export function usePerpsTradeForm() {
   }
 
   // ── Close-position helpers ─────────────────────────────────
+  // The order side that closes the active position. A missing or 'neutral'
+  // direction has no safe side, so closing is blocked instead of defaulting
+  // to a buy order.
+  const positionCloseSide = computed<'buy' | 'sell' | null>(() => {
+    const direction = activePosition.value?.direction
+    if (direction === 'long') return 'sell'
+    if (direction === 'short') return 'buy'
+    return null
+  })
+
   const closeDisabled = computed(() => {
     if (closeSliderValue.value <= 0 || isClosing.value) return true
+    if (!positionCloseSide.value) return true
     const amt = parseFloat(closeAmount.value) || 0
     if (amt > 0 && amt < minOrderAmount.value) return true
     if (maxCloseSizeUsd.value !== null && amt > maxCloseSizeUsd.value)
@@ -632,12 +648,17 @@ export function usePerpsTradeForm() {
 
   async function handleClosePosition() {
     if (!activePosition.value || isClosing.value) return
+    const closeSide = positionCloseSide.value
+    // The direction can vanish while the confirmation is open; report it so the
+    // modal stays open instead of closing as if the order went through.
+    if (!closeSide) {
+      closeError.value = t('perps.errors.close-position-failed')
+      return
+    }
     isClosing.value = true
     closeError.value = ''
     const closePct = closeSliderValue.value
     const isLimit = orderType.value === 'limit'
-    const closeSide: 'buy' | 'sell' =
-      activePosition.value.direction === 'long' ? 'sell' : 'buy'
     let placedSize: string = activePosition.value.netQuantity
     if (!(closePct >= 100)) {
       const closeUsd = parseFloat(closeAmount.value) || 0
@@ -849,6 +870,8 @@ export function usePerpsTradeForm() {
   const submitDisabled = computed(() => {
     const amt = parseFloat(inputAmount.value)
     if (!amt || amt <= 0 || isSubmitting.value) return true
+    // No price (e.g. a market with no quote) means no order size to send
+    if (!(parseFloat(orderSize.value) > 0)) return true
     if (limitPriceHasError.value) return true
     if (marginPrecisionError.value) return true
     if (takeProfitErrorMessage.value || stopLossErrorMessage.value) return true
@@ -904,12 +927,10 @@ export function usePerpsTradeForm() {
         direction,
       })
     }
-    const direction =
-      orderSide.value === 'buy' ? t('perps.trade.long') : t('perps.trade.short')
-    return t('perps.trade.open-position', {
-      direction,
-      symbol: displaySymbol.value,
-    })
+    if (!(amt > 0)) return t('common.enter_amount')
+    return orderSide.value === 'buy'
+      ? t('perps.trade.review-long')
+      : t('perps.trade.review-short')
   })
 
   // ── Slider / percentage helpers ────────────────────────────
@@ -941,6 +962,16 @@ export function usePerpsTradeForm() {
       inputAmount.value = margin.toFixed(2)
       const maxBase = getBaseSizeForPercent(100) || 1
       sliderValue.value = Math.min((baseSize / maxBase) * 100, 100)
+    } else if (baseSize === null && availableMargin.value > 0) {
+      // No max order size data yet: same fallback as the slider. A reported
+      // max of 0 is not missing data, so it fills nothing.
+      // Floored in decimal math so 100% never goes above the balance, and
+      // 0.29 doesn't drift to 0.28 the way float division does
+      inputAmount.value = new BigNumber(availableMargin.value)
+        .times(pct)
+        .div(100)
+        .toFixed(2, BigNumber.ROUND_DOWN)
+      sliderValue.value = pct
     }
   }
 
@@ -987,13 +1018,13 @@ export function usePerpsTradeForm() {
 
   // ── Market selector ────────────────────────────────────────
   const marketFilterTabs = [
-    { key: 'all', label: t('perps.select-market.filter-tab-all') },
-    { key: 'Equities', label: t('perps.select-market.filter-tab-equities') },
+    { value: 'all', label: t('perps.select-market.filter-tab-all') },
+    { value: 'Equities', label: t('perps.select-market.filter-tab-equities') },
     {
-      key: 'Commodities',
+      value: 'Commodities',
       label: t('perps.select-market.filter-tab-commodities'),
     },
-    { key: 'Indices', label: t('perps.select-market.filter-tab-indices') },
+    { value: 'Indices', label: t('perps.select-market.filter-tab-indices') },
   ]
 
   const marketSortOptions: MarketSortOption[] = [
@@ -1107,6 +1138,21 @@ export function usePerpsTradeForm() {
     walletMenuStore.setSelectedTradeTokenSymbol(contract.baseCurrency)
     showMarketModal.value = false
     router.push({ path: `/perps/perp/${contract.market}` })
+  }
+
+  // The side panel's sign-in CTA shows on every page, so take the user to the
+  // perps page, where the sign-in progress and then their portfolio show up
+  // (MEW-2470). Already inside perps (incl. the market drawer child route), we
+  // stay put. Without a connected wallet login() bails out, so the page stays
+  // as it is too.
+  function signIn(source?: PerpsEventSource) {
+    if (
+      isWalletConnected.value &&
+      !route.matched.some(r => r.name === ROUTES_MAIN.PERPS.NAME)
+    ) {
+      router.push({ name: ROUTES_MAIN.PERPS.NAME })
+    }
+    return login(source)
   }
 
   // ── Leverage modal ─────────────────────────────────────────
@@ -1459,11 +1505,10 @@ export function usePerpsTradeForm() {
     if (closeDisabled.value) return
     closeError.value = ''
     showCloseConfirmModal.value = true
-    if (activePosition.value) {
+    const closeSide = positionCloseSide.value
+    if (activePosition.value && closeSide) {
       const closePct = closeSliderValue.value
       const isLimit = orderType.value === 'limit'
-      const closeSide: 'buy' | 'sell' =
-        activePosition.value.direction === 'long' ? 'sell' : 'buy'
       let placedSize: string = activePosition.value.netQuantity
       if (!(closePct >= 100)) {
         const closeUsd = parseFloat(closeAmount.value) || 0
@@ -1800,7 +1845,7 @@ export function usePerpsTradeForm() {
   return {
     // Auth
     token,
-    login,
+    signIn,
     // Market info
     displaySymbol,
     currentPrice,

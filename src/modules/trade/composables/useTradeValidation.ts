@@ -1,14 +1,15 @@
 import { computed, type Ref, type ComputedRef } from 'vue'
 import { parseUnits } from 'viem'
 import BigNumber from 'bignumber.js'
-import type { NewTokenInfo } from '@/stores/swapStore'
-import { MAIN_TOKEN_CONTRACT, useWalletStore } from '@/stores/walletStore'
+import { useWalletStore } from '@/stores/walletStore'
 import { useI18n } from 'vue-i18n'
 import { SENTRY_MODULE_TAGS } from '@/sentry/constants'
 import { reportModuleError } from '@/utils/reportModuleError'
+import { isBelowOipMinimum } from '../common/oipRules'
 import type { TradeForm } from './useTradeForm'
 
-type FromAmountErrorCode = '' | 'invalid' | 'decimals' | 'minimum' | 'balance'
+type FromAmountErrorCode =
+  '' | 'invalid' | 'decimals' | 'minimum' | 'oip_minimum' | 'balance'
 
 const NO_ERROR = { code: '' as const, message: '' }
 
@@ -18,6 +19,10 @@ interface UseTradeValidationOptions {
   isMarketOpen: ComputedRef<boolean>
   isSelectedAssetTradeable: ComputedRef<boolean>
   supportedNetwork: ComputedRef<boolean>
+  /** OIP rules, all optional: left out, the trade is treated as non-OIP. */
+  isOipTrade?: ComputedRef<boolean>
+  isFromTokenStable?: ComputedRef<boolean>
+  isOipPairAllowed?: ComputedRef<boolean>
 }
 
 export function useTradeValidation(options: UseTradeValidationOptions) {
@@ -27,6 +32,9 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
     isMarketOpen,
     isSelectedAssetTradeable,
     supportedNetwork,
+    isOipTrade,
+    isFromTokenStable,
+    isOipPairAllowed,
   } = options
   const {
     fromTokenSelected,
@@ -39,26 +47,18 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
   } = form
 
   const { t } = useI18n()
-  const walletStore = useWalletStore()
+  const { getTokenBalance } = useWalletStore()
 
-  // Helper to get token balance parameters
-  const getTokenBalanceParams = (token: NewTokenInfo) => {
-    // Case-insensitive: a checksummed native sentinel from the swap list must
-    // still resolve to the base-network balance.
-    const isMainToken =
-      token.address?.toLowerCase() === MAIN_TOKEN_CONTRACT.toLowerCase()
-    const balance = token.balance || '0'
+  const isBelowOipFloor = computed(() => {
+    if (!isOipTrade?.value || !fromTokenSelected.value) return false
+    return isBelowOipMinimum({
+      amount: fromAmount.value,
+      price: fromTokenSelected.value.price,
+      isStableFrom: isFromTokenStable?.value ?? false,
+    })
+  })
 
-    const baseNetworkBalance = parseUnits(
-      walletStore.getTokenBalance(MAIN_TOKEN_CONTRACT)?.balance || '0',
-      18,
-    )
-
-    const decimals = token.decimals || 18
-    const baseBalance = isMainToken ? baseNetworkBalance : BigInt(balance)
-
-    return { baseBalance, decimals }
-  }
+  const isOipPairRefused = computed(() => isOipPairAllowed?.value === false)
 
   // Check if amount has pre-quote errors (excludes balance check)
   const hasPreQuoteError = computed(() => {
@@ -93,7 +93,7 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
       }
     }
 
-    return false
+    return isBelowOipFloor.value || isOipPairRefused.value
   })
 
   // Computed error for from amount with balance validation
@@ -109,7 +109,9 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
     ) {
       return NO_ERROR
     }
-    if (isBelowMinimum.value) {
+    // Under the OIP floor, the provider's generic rejection steps aside so the
+    // OIP copy below can name the actual minimum.
+    if (isBelowMinimum.value && !isBelowOipFloor.value) {
       return {
         code: 'minimum',
         message: t('trade.error.minimum_not_reached'),
@@ -141,6 +143,10 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
       }
     }
 
+    if (isBelowOipFloor.value) {
+      return { code: 'oip_minimum', message: t('trade.error.oip_minimum') }
+    }
+
     // Minimum $0.95 value check
     const tokenPrice = fromTokenSelected.value.price || 0
     if (tokenPrice > 0) {
@@ -153,13 +159,17 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
       }
     }
 
-    // Balance check (only when wallet is connected)
+    // Balance check (only when wallet is connected). Reads the wallet store,
+    // like the card's balance and the % buttons: the selected token is a
+    // frozen snapshot that can lag behind it (MEW-2690).
     if (isWalletConnected.value) {
       try {
-        const tokenParams = getTokenBalanceParams(fromTokenSelected.value)
+        const balanceWei = BigInt(
+          getTokenBalance(fromTokenSelected.value.address)?.balanceWei || '0',
+        )
         const baseAmount = parseUnits(amountBN.toFixed(decimals), decimals)
 
-        if (tokenParams.baseBalance < baseAmount) {
+        if (balanceWei < baseAmount) {
           return {
             code: 'balance',
             message: t('trade.error.not_enough_balance'),
@@ -187,6 +197,14 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
     () => fromAmountErrorDetail.value.code === 'balance',
   )
 
+  const isDecimalsError = computed(
+    () => fromAmountErrorDetail.value.code === 'decimals',
+  )
+
+  const isOipMinimumError = computed(
+    () => fromAmountErrorDetail.value.code === 'oip_minimum',
+  )
+
   // Check if trade button should be disabled
   const isTradeDisabled = computed(
     () =>
@@ -202,7 +220,8 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
       ) ||
       isLoadingQuote.value ||
       isSameTokenSelected.value ||
-      isPairUnavailable.value,
+      isPairUnavailable.value ||
+      isOipPairRefused.value,
   )
 
   const isSameTokenSelected = computed(() => {
@@ -217,6 +236,8 @@ export function useTradeValidation(options: UseTradeValidationOptions) {
     hasPreQuoteError,
     fromAmountError,
     isInsufficientBalanceError,
+    isDecimalsError,
+    isOipMinimumError,
     isTradeDisabled,
     isSameTokenSelected,
   }

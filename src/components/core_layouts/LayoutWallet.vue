@@ -1,188 +1,19 @@
 <template>
   <div class="relative">
-    <div
+    <app-action-bar
+      ref="actionBar"
+      :items="actionItems"
+      :active-id="isOpenSideMenu ? walletPanel : null"
       :class="[
-        hasShadow && !isOpenSideMenu
-          ? 'shadow-[0px_3px_12px_-6px_rgba(0,0,0,0.32)]'
-          : '!border-border-default',
-        'border-white',
-        '  w-[60px] xs:w-20 bg-white fixed h-[calc(100vh-69px)] sm:h-[calc(100vh-77px)] right-0 top-[69px] sm:top-[77px] z-[50] border-l-1 overflow-y-hidden no-scrollbar scrollbar-hide',
+        {
+          'shadow-[0px_3px_12px_-6px_rgba(0,0,0,0.32)]':
+            hasShadow && !isOpenSideMenu,
+        },
+        'fixed right-0 top-[77px] z-[50] h-[calc(100vh-77px)] overflow-y-auto no-scrollbar scrollbar-hide',
       ]"
-    >
-      <div>
-        <div class="w-full flex flex-col items-center mb-1">
-          <!-- Actions -->
-          <div class="mt-1 px-1 w-full">
-            <button
-              @click="walletMenu.setIsOpenSideMenu(!isOpenSideMenu)"
-              class="py-4 px-2 mb-1 xs:mb-2 rounded-12 hoverNoBG w-full flex items-center justify-center"
-            >
-              <AppIcon
-                name="chevron-double-left"
-                size="s"
-                v-if="!isOpenSideMenu"
-              />
-              <AppIcon name="chevron-double-right" size="s" v-else />
-            </button>
-            <!-- Trade button -->
-            <button
-              ref="tradeBtnRef"
-              @click="openPanel('trade')"
-              :class="[
-                walletPanel === 'trade' && isOpenSideMenu
-                  ? 'bg-background-brand-subtle'
-                  : 'hoverNoBG',
-                'pt-2 pb-2 px-2 mb-2 rounded-12 flex flex-col items-center justify-center w-full',
-              ]"
-            >
-              <icon-trade
-                :class="['mb-1 w-6 h-6 xs:w-7 xs:h-7 text-text-brand']"
-              />
-              <p
-                :class="[
-                  actionTextSizeClass,
-                  'text-center uppercase mt-0.5 font-bold tracking-sp-06',
-                ]"
-              >
-                {{ $t('common.trade') }}
-              </p>
-            </button>
-            <!-- Swap button -->
-            <button
-              @click="openPanel('swap')"
-              :class="[
-                walletPanel === 'swap' && isOpenSideMenu
-                  ? 'bg-background-brand-subtle'
-                  : 'hoverNoBG',
-                'pt-2 pb-2 px-2 mb-2 rounded-12  flex flex-col items-center justify-center w-full',
-              ]"
-            >
-              <icon-swap
-                :class="['mb-1 w-6 h-6 xs:w-7 xs:h-7 text-text-brand']"
-              />
-              <p
-                :class="[
-                  actionTextSizeClass,
-                  'text-center uppercase mt-0.5 font-bold tracking-sp-06',
-                ]"
-              >
-                {{ $t('common.swap') }}
-              </p>
-            </button>
-            <!-- Perps button -->
-            <button
-              @click="openPanel('perps')"
-              :class="[
-                walletPanel === 'perps' && isOpenSideMenu
-                  ? 'bg-background-brand-subtle'
-                  : 'hoverNoBG',
-                'pt-2 pb-2 px-2 mb-2 rounded-12 flex flex-col items-center justify-center w-full',
-              ]"
-            >
-              <icon-perps
-                :class="['mb-1 w-6 h-6 xs:w-7 xs:h-7 text-text-brand']"
-              />
-              <p
-                :class="[
-                  actionTextSizeClass,
-                  'text-center uppercase mt-0.5 font-bold tracking-sp-06',
-                ]"
-              >
-                {{ $t('common.perps') }}
-              </p>
-            </button>
-            <!-- Bridge button -->
-            <button
-              @click="openPanel('bridge')"
-              :class="[
-                walletPanel === 'bridge' && isOpenSideMenu
-                  ? 'bg-background-brand-subtle'
-                  : 'hoverNoBG',
-                'pt-2 pb-2 px-2 mb-2 rounded-12 flex flex-col items-center justify-center w-full',
-              ]"
-            >
-              <icon-bridge
-                :class="['mb-1 w-6 h-6 xs:w-7 xs:h-7 text-text-brand']"
-              />
-              <p
-                :class="[
-                  actionTextSizeClass,
-                  'text-center uppercase mt-0.5 font-bold tracking-sp-06',
-                ]"
-              >
-                {{ $t('common.bridge') }}
-              </p>
-            </button>
-            <!-- Deposit button -->
-            <button
-              v-if="isWalletConnected"
-              :class="[
-                'pt-2 pb-2 px-2 mb-2 rounded-12 flex flex-col items-center justify-center hoverNoBG w-full',
-              ]"
-              @click="openDepositDialog = true"
-            >
-              <AppIcon
-                name="qr-code"
-                :class="['mb-1 text-text-brand xs:size-7']"
-              />
-              <p
-                :class="[
-                  actionTextSizeClass,
-                  'text-center uppercase mt-0.5 font-bold tracking-sp-06',
-                ]"
-              >
-                {{ $t('deposit') }}
-              </p>
-            </button>
-            <!-- Send button -->
-            <button
-              @click="openPanel('send')"
-              :class="[
-                walletPanel === 'send' && isOpenSideMenu
-                  ? 'bg-background-brand-subtle'
-                  : 'hoverNoBG',
-                'pt-2 pb-2 px-2 mb-2 rounded-12 flex flex-col items-center justify-center w-full',
-              ]"
-            >
-              <icon-send
-                :class="['mb-1 mt-1 w-5 h-5 xs:w-6 xs:h-6 text-text-brand']"
-              />
-              <p
-                :class="[
-                  actionTextSizeClass,
-                  'text-center uppercase mt-0.5 font-bold tracking-sp-06',
-                ]"
-              >
-                {{ $t('common.send') }}
-              </p>
-            </button>
-            <!-- Buy/Sell button -->
-            <button
-              @click="openPanel('purchase')"
-              :class="[
-                walletPanel === 'purchase' && isOpenSideMenu
-                  ? 'bg-background-brand-subtle'
-                  : 'hoverNoBG',
-                'pt-2 pb-2 px-2 mb-2 rounded-12 flex flex-col items-center justify-center w-full',
-              ]"
-            >
-              <icon-buy
-                :class="['mb-1 w-6 h-6 xs:w-7 xs:h-7 text-text-brand']"
-              />
-              <p
-                :class="[
-                  actionTextSizeClass,
-                  'text-center uppercase mt-0.5 font-bold tracking-sp-06',
-                ]"
-              >
-                {{ $t('common.buy_sell') }}
-              </p>
-            </button>
-          </div>
-        </div>
-      </div>
-      <the-deposit-dialog v-model:open-dialog="openDepositDialog" />
-    </div>
+      @select="onSelect"
+    />
+    <the-deposit-dialog v-model:open-dialog="openDepositDialog" />
     <!-- Modules -->
     <transition
       enter-from-class="opacity-0 translate-x-full"
@@ -199,31 +30,32 @@
             ? 'shadow-[0px_3px_12px_-6px_rgba(0,0,0,0.32)]'
             : 'border-border-default border-l-1',
         ]"
-        class="fixed z-[51] sm:z-[49] bg-white right-0 sm:right-20 h-screen sm:h-[calc(100vh-77px)] top-0 sm:top-[77px] sm:max-w-[375px] px-4 pt-4 pb-6 sm:py-6 w-full overflow-y-auto no-scrollbar scrollbar-hide flex flex-col"
+        class="fixed z-[51] sm:z-[49] bg-white right-0 sm:right-20 h-screen sm:h-[calc(100vh-77px)] top-0 sm:top-[77px] sm:max-w-[375px] px-5 pt-4 pb-5 sm:pt-6 w-full overflow-y-auto no-scrollbar scrollbar-hide flex flex-col"
       >
-        <app-btn-icon
+        <!-- Top right at every width, like the dialog's close button. Mobile
+             (full-screen panel): its own row. From sm it floats on the module
+             title's line, so the title isn't pushed down by a whole button
+             row. z-10 keeps it above the module. -->
+        <app-btn-icon-close
           :label="$t('common.close_side_menu')"
-          class="md:hidden flex-none ml-3 rounded-12 hoverNoBG"
-          @click="walletMenu.setIsOpenSideMenu(false)"
-        >
-          <AppIcon name="chevron-double-right" size="s" />
-        </app-btn-icon>
+          class="relative z-10 flex-none self-end sm:absolute sm:top-6 sm:right-5"
+          @close="closePanel"
+        />
         <div class="flex-1 min-h-0">
           <transition name="fade" mode="out-in">
-            <ModuleTrade v-if="walletPanel === 'trade'" key="trade" />
-            <ModuleSend v-else-if="walletPanel === 'send'" key="send" />
-            <ModuleSwap v-else-if="walletPanel === 'swap'" key="swap" />
-            <ModuleSwap v-else-if="walletPanel === 'bridge'" key="bridge" />
-            <ModulePerpsTrade
-              v-else-if="walletPanel === 'perps'"
-              key="perps-trade"
-            />
-            <ModulePurchase
-              v-else-if="walletPanel === 'purchase'"
-              key="purchase"
-            />
-            <div v-else key="coming-soon" class="mt-6 text-center font-medium">
-              {{ comingSoon }}
+            <!-- out-in animates this keyed element, never a module root: a module
+                 whose root isn't a single element (e.g. a root-level comment,
+                 kept in dev) would wedge the transition and blank the panel. -->
+            <div :key="walletPanel" class="h-full">
+              <ModuleTrade v-if="walletPanel === 'trade'" />
+              <ModuleSend v-else-if="walletPanel === 'send'" />
+              <ModuleSwap v-else-if="walletPanel === 'swap'" />
+              <ModuleSwap v-else-if="walletPanel === 'bridge'" />
+              <ModulePerpsTrade v-else-if="walletPanel === 'perps'" />
+              <ModulePurchase v-else-if="walletPanel === 'purchase'" />
+              <div v-else class="mt-6 text-center font-medium">
+                {{ comingSoon }}
+              </div>
             </div>
           </transition>
         </div>
@@ -235,27 +67,28 @@
          `shouldShowTooltip` gate in weekendTradingAnnouncementStore are
          unchanged. The WeekendTradingDialog is unaffected. -->
     <marketing-tooltip :anchor="tradeBtnRef" />
-    <rwa-reward-modal />
+    <rwa-reward-modal v-if="configs.RWA_REWARDS_API_ENABLED" />
   </div>
 </template>
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, watch, computed, useTemplateRef } from 'vue'
+import type { ComponentPublicInstance } from 'vue'
 import { useWalletStore } from '@/stores/walletStore'
 import { useWalletMenuStore, type WalletPanel } from '@/stores/walletMenuStore'
 import { useAppBreakpoints } from '@/composables/useAppBreakpoints'
-import IconSend from '@/assets/icons/core_menu/icon-send.vue'
-import IconBuy from '@/assets/icons/core_menu/icon-buy.vue'
-import IconSwap from '@/assets/icons/core_menu/icon-swap.vue'
-import IconBridge from '@/assets/icons/core_menu/icon-bridge.vue'
-import IconTrade from '@/assets/icons/core_menu/icon-trade.vue'
-import IconPerps from '@/modules/perps/IconPerps.vue'
+import {
+  isTradeCampaignQuery,
+  useTradeCampaignEntry,
+} from '@/composables/useTradeCampaignEntry'
 import ModuleSend from '@/modules/send/ModuleSend.vue'
 import ModuleSwap from '@/modules/swap/ModuleSwap.vue'
 import ModuleTrade from '@/modules/trade/ModuleTrade.vue'
 import ModulePerpsTrade from '@/modules/perps/ModulePerpsTrade.vue'
 import ModulePurchase from '@/modules/purchase/ModulePurchase.vue'
-import AppBtnIcon from '@/components/AppBtnIcon.vue'
+import AppBtnIconClose from '@/components/AppBtnIconClose.vue'
+import AppActionBar from '@/components/action_bar/AppActionBar.vue'
+import type { ActionBarItem } from '@/components/action_bar/types'
 import {
   TOKEN_INFO_ROUTE_NAMES,
   STOCK_INFO_ROUTE_NAMES,
@@ -263,21 +96,14 @@ import {
 import TheDepositDialog from '@/components/core_layouts/wallet/TheDepositDialog.vue'
 import MarketingTooltip from '@/components/core_layouts/MarketingTooltip.vue'
 import RwaRewardModal from '@/modules/rwa_rewards/RwaRewardModal.vue'
+import configs from '@/configs'
 import { useRoute } from 'vue-router'
 import { pageRouteName } from '@/router/routeHierarchy'
 import { useI18n } from 'vue-i18n'
 import { analytics, ClickMainMenuEvent } from '@/analytics'
 
-import AppIcon from '@/components/icon/AppIcon.vue'
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const walletMenu = useWalletMenuStore()
-
-// Spanish labels are longer; shrink the side-menu action button text so they fit
-const actionTextSizeClass = computed(() =>
-  locale.value === 'es'
-    ? 'text-[7px] xs:text-s-8 text-wrap'
-    : 'text-s-9 xs:text-s-11',
-)
 const { isOpenSideMenu, walletPanel, hasShadow } = storeToRefs(walletMenu)
 
 const breakpoints = useAppBreakpoints()
@@ -290,6 +116,10 @@ const route = useRoute()
 const page = computed(() => pageRouteName(route))
 
 onMounted(() => {
+  // A marketing deep link into Trade owns the panel on every breakpoint, so
+  // the info-page default below must not close what useTradeCampaignEntry
+  // opens (their relative order depends on when the route resolves).
+  if (isTradeCampaignQuery(route.query)) return
   if (
     page.value === TOKEN_INFO_ROUTE_NAMES.crypto ||
     page.value === TOKEN_INFO_ROUTE_NAMES.home ||
@@ -304,6 +134,10 @@ onMounted(() => {
     }
   }
 })
+// Registered after the onMounted above so a marketing deep link wins over the
+// info-page default (which closes the panel below the XL breakpoint).
+useTradeCampaignEntry()
+
 watch(isMDAndUp, newVal => {
   if (
     page.value === TOKEN_INFO_ROUTE_NAMES.crypto ||
@@ -337,8 +171,43 @@ const openPanel = (panel: WalletPanel) => {
   })
 }
 
-const tradeBtnRef = ref<HTMLElement | null>(null)
 const openDepositDialog = ref(false) //deposit dialog
+
+// Deposit opens a dialog, not a side-menu panel, so it is never active.
+type ActionId = WalletPanel | 'deposit'
+const actionItems = computed(() => {
+  const items: ActionBarItem<ActionId>[] = [
+    { id: 'trade', icon: 'chart-bar', label: t('common.trade') },
+    { id: 'swap', icon: 'arrow-path-rounded-square', label: t('common.swap') },
+    { id: 'perps', icon: 'perpetuals', label: t('common.perps') },
+    { id: 'bridge', icon: 'arrow-uturn-right', label: t('common.bridge') },
+    { id: 'deposit', icon: 'arrow-down-tray', label: t('deposit') },
+    { id: 'send', icon: 'paper-airplane', label: t('common.send') },
+    { id: 'purchase', icon: 'currency-dollar', label: t('common.buy_sell') },
+  ]
+  return isWalletConnected.value
+    ? items
+    : items.filter(item => item.id !== 'deposit')
+})
+
+const onSelect = (id: ActionId) => {
+  if (id === 'deposit') openDepositDialog.value = true
+  else openPanel(id)
+}
+
+const actionBar = useTemplateRef<ComponentPublicInstance>('actionBar')
+const actionButton = (id: ActionId): HTMLElement | null =>
+  actionBar.value?.$el.querySelector(`[data-action-id="${id}"]`) ?? null
+
+// MarketingTooltip anchors on the Trade button inside the rail.
+const tradeBtnRef = computed(() => actionButton('trade'))
+
+// The drawer's X leaves the DOM with the panel, so focus goes back to the
+// rail button of the panel it closes rather than dropping to <body>.
+const closePanel = () => {
+  walletMenu.setIsOpenSideMenu(false)
+  actionButton(walletPanel.value)?.focus()
+}
 
 const comingSoon = computed(() => t('common.coming_soon'))
 </script>

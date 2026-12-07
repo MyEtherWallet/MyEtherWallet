@@ -1,5 +1,5 @@
 import { storeToRefs } from 'pinia'
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { parseUnits, formatUnits } from 'viem'
 import { isExpectedClientError } from '@/modules/trade/common/expectedTradeError'
@@ -25,6 +25,7 @@ import {
   isUserRejectionError,
 } from '@/utils/walletUtils'
 import { reportModuleError } from '@/utils/reportModuleError'
+import { createSignSession } from '@/utils/signSession'
 import BigNumber from 'bignumber.js'
 import type { WalletInterface } from '@/providers/common/walletInterface'
 import type { TradeForm } from './useTradeForm'
@@ -151,12 +152,18 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       qualifiedSince: reward?.qualification_timestamp,
     }
   }
+  // The approval the waiting modal is showing. Closing that modal while the
+  // wallet still holds the request abandons it (MEW-2694): the next Approve
+  // asks the wallet again, and whatever the wallet answers to the old one is
+  // dropped. Once the approval is broadcast there is nothing left to abandon —
+  // closing then only hides the wait for it to mine.
+  const approvalSession = createSignSession()
   let approvalInFlight = false
+  let approvalSent = false
 
   const addProcessingToast = (hash: string) => {
     toastStore.addToastMessage({
       id: `trade-processing-${hash}`,
-      variant: 'dark',
       text: t('trade.toast.processing_trade'),
       textSecondary: t('trade.toast.processing_note'),
       isInfinite: true,
@@ -164,18 +171,46 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     })
   }
 
+  // The confirm the progress modal is showing. Closing that modal before the
+  // order is in abandons it (MEW-2694): Review opens clean, and a signature the
+  // wallet gives afterwards is dropped, so the order is never submitted. Only
+  // an order already on its way when the modal closed (signed and at the
+  // relayer, or a native deposit the wallet broadcast itself) is still saved
+  // and toasted, without driving the modals.
+  const confirmSession = createSignSession()
+
   // Closing the progress modal while the order is still pending leaves the user
   // with no in-flight indicator — hand over to the processing toast, which
-  // ModuleNotifications removes by id when the order settles.
+  // ModuleNotifications removes by id when the order settles. Closed before
+  // the order is in (no hash yet), it abandons that confirm instead.
   watch(tradeFlowStep, (step, prevStep) => {
+    if (prevStep === 'approving' && step === 'idle') {
+      if (approvalInFlight && !approvalSent) {
+        approvalSession.abandon()
+        approvalInFlight = false
+      }
+      return
+    }
     if (prevStep !== 'processing' || step !== 'idle') return
     const hash = orderHash.value
-    if (!hash) return
+    if (!hash) {
+      if (txProceeding.value) {
+        confirmSession.abandon()
+        txProceeding.value = false
+        depositPending.value = false
+      }
+      return
+    }
     const order = tradeOrdersStore
       .getOrdersByAddress(walletAddress.value ?? '')
       .find(o => o.hash === hash)
     if (order?.status === 'pending') addProcessingToast(hash)
   })
+  // Leaving Trade altogether abandons both the same way.
+  onScopeDispose(() => {
+    approvalSession.abandon()
+    confirmSession.abandon()
+  }, true)
 
   const approveFromToken = async (): Promise<boolean> => {
     // Resolved-and-allowed, not merely "not known to be restricted": this sends
@@ -198,25 +233,36 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     const analyticsPayload = getAnalyticsPayload()
     analytics.trackTradeEvent(TradeEvent.CLICK_APPROVE, analyticsPayload)
 
+    const isAbandoned = approvalSession.start()
     approvalInFlight = true
+    approvalSent = false
     tradeFlowStep.value = 'approving'
 
     try {
       const { default: OneInchFusion } =
         await import('../providers/oneinch_fusion/oneInchFusion')
+      // Closed while the provider loaded: don't prompt the wallet at all.
+      if (isAbandoned()) return false
 
       const chainId = parseInt(selectedFromChain.value?.chainID || '1')
-      const fusion = new OneInchFusion(wallet.value, chainId)
+      const fusion = new OneInchFusion(wallet.value, chainId, { isAbandoned })
 
       await fusion.setApproval(
         walletAddress.value,
         fromTokenSelected.value.address,
+        () => {
+          if (!isAbandoned()) approvalSent = true
+        },
       )
+      if (isAbandoned()) return false
 
       needsApproval.value = false
       return true
     } catch (e) {
-      tradeFlowStep.value = 'idle'
+      // Closed while the wallet held the request: its answer is not ours to
+      // act on, and it must not close a modal opened since.
+      if (isAbandoned()) return false
+      if (stepIs('approving')) tradeFlowStep.value = 'idle'
       if (isInsufficientFundsError(e)) {
         toastStore.addToastMessage({
           text: t('common.not_enough_balance_to_cover_fee', {
@@ -265,7 +311,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       })
       return false
     } finally {
-      approvalInFlight = false
+      if (!isAbandoned()) approvalInFlight = false
     }
   }
 
@@ -311,25 +357,67 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     analytics.trackTradeEvent(TradeEvent.OFFER_SHOWN, getAnalyticsPayload())
   }
 
+  /**
+   * What the user actually confirmed, captured before the first await in
+   * `confirmTrade`. The form is live while the order submits: dismissing the
+   * progress modal walks the step processing → idle, and the module clears the
+   * form on that transition (empty amount, null quote, default tokens), and
+   * the balance-refresh / token-list watchers can reassign the tokens too. The
+   * saved notification, the reward registration and the status analytics all
+   * read from the saved order, so it must be built from this snapshot, never
+   * from the refs.
+   */
+  interface TradeSnapshot {
+    from: NonNullable<TradeForm['fromTokenSelected']['value']>
+    to: NonNullable<TradeForm['toTokenSelected']['value']>
+    amount: string
+    quote: QuoteData | null
+    chainId: number
+    chainName: string
+    /** Account that signs the order and owns the saved notification. */
+    walletAddress: string
+  }
+
+  const snapshotTrade = (): TradeSnapshot | null => {
+    if (!fromTokenSelected.value || !toTokenSelected.value) return null
+    if (!walletAddress.value) return null
+    return {
+      from: fromTokenSelected.value,
+      to: toTokenSelected.value,
+      amount: fromAmount.value,
+      quote: currentQuote.value,
+      chainId: parseInt(selectedFromChain.value?.chainID || '1'),
+      chainName: selectedFromChain.value?.name || 'ETHEREUM',
+      walletAddress: walletAddress.value,
+    }
+  }
+
   // Builds the persisted notification entry for an order. Amounts are stored as
   // raw decimal strings — display sites format them, and the fill-vs-expected
   // math in ModuleNotifications parses them back (a grouped/abbreviated display
   // string breaks that math).
   const buildSavedOrder = (
     hash: string,
-    chainId: number,
+    snapshot: TradeSnapshot,
     extra: Partial<SavedTradeOrder> & { status: string },
   ): SavedTradeOrder => {
-    const from = fromTokenSelected.value!
-    const to = toTokenSelected.value!
+    const {
+      from,
+      to,
+      amount: fromAmount,
+      quote,
+      chainId,
+      chainName,
+      walletAddress: fromAddress,
+    } = snapshot
     const toDecimals = to.decimals || 18
     const expectedToAmount = formatUnits(
-      currentQuote.value?.avgAmount || currentQuote.value?.startAmount || 0n,
+      quote?.avgAmount || quote?.startAmount || 0n,
       toDecimals,
     )
     return {
       hash,
-      fromAmount: fromAmount.value,
+      fromAmount,
       fromSymbol: from.symbol,
       fromDecimals: from.decimals || 18,
       fromTokenIcon: from.logoURI,
@@ -341,7 +429,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       duration: 180,
       fills: [],
       usdValue: from.price
-        ? BigNumber(fromAmount.value || '0')
+        ? BigNumber(fromAmount || '0')
             .times(from.price)
             .toFixed(2)
         : undefined,
@@ -349,9 +437,9 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
         ? BigNumber(expectedToAmount).times(to.price).toFixed(2)
         : undefined,
       chainId,
-      fromAddress: walletAddress.value!,
+      fromAddress,
       seen: false,
-      chainName: selectedFromChain.value?.name || 'ETHEREUM',
+      chainName,
       fromTokenAddress: from.address,
       toTokenAddress: to.address,
       ...extra,
@@ -364,13 +452,11 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
   // since there is no order on 1inch to poll.
   const persistUnsubmittedOrder = (
     e: NativeOrderUnsubmittedError,
+    snapshot: TradeSnapshot,
     analyticsPayload: TradePayloadShared,
   ) => {
-    if (!fromTokenSelected.value || !toTokenSelected.value) return
-    const chainId = parseInt(selectedFromChain.value?.chainID || '1')
-    orderHash.value = e.orderHash
     tradeOrdersStore.addOrder(
-      buildSavedOrder(e.orderHash, chainId, {
+      buildSavedOrder(e.orderHash, snapshot, {
         status: 'unsubmitted',
         depositTxHash: e.depositTxHash,
         proxyAddress: e.proxyAddress,
@@ -421,7 +507,16 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     if (!fromTokenSelected.value || !toTokenSelected.value || !wallet.value) {
       return
     }
+    const snapshot = snapshotTrade()
+    if (!snapshot) return
 
+    const isAbandoned = confirmSession.start()
+    // Tracked here, not read from `depositPending`: closing the progress modal
+    // clears that flag while the deposit prompt may still be up.
+    let awaitingDeposit = false
+    // The native deposit is on-chain (or on its way). From here the order is
+    // real whether or not the modal is still open, so it is seen through.
+    let depositSent = false
     txProceeding.value = true
     const analyticsPayload = getAnalyticsPayload()
     analytics.trackTradeEvent(TradeEvent.OFFER_PROCEED, analyticsPayload)
@@ -431,15 +526,14 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     try {
       const { default: OneInchFusion } =
         await import('../providers/oneinch_fusion/oneInchFusion')
+      // Closed while the provider loaded: don't prompt the wallet at all.
+      if (isAbandoned()) return
 
-      const chainId = parseInt(selectedFromChain.value?.chainID || '1')
-      const fusion = new OneInchFusion(wallet.value, chainId)
+      const { chainId } = snapshot
+      const fusion = new OneInchFusion(wallet.value, chainId, { isAbandoned })
 
-      const decimals = fromTokenSelected.value.decimals || 18
-      const amountInBaseUnits = parseUnits(
-        fromAmount.value,
-        decimals,
-      ).toString()
+      const decimals = snapshot.from.decimals || 18
+      const amountInBaseUnits = parseUnits(snapshot.amount, decimals).toString()
 
       // Rechecked here because the guard above ran before an await (the dynamic
       // import), and the geo check can land against the user in that gap. This is
@@ -450,30 +544,34 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       }
 
       const isNativeOrder =
-        fromTokenSelected.value.address.toLowerCase() === NATIVE_ADDRESS
+        snapshot.from.address.toLowerCase() === NATIVE_ADDRESS
       depositPending.value = isNativeOrder
+      awaitingDeposit = isNativeOrder
       const result = await fusion.submitOrder(
         {
-          fromTokenAddress: fromTokenSelected.value.address,
-          toTokenAddress: toTokenSelected.value.address,
+          fromTokenAddress: snapshot.from.address,
+          toTokenAddress: snapshot.to.address,
           amount: amountInBaseUnits,
-          fromAddress: walletAddress.value!,
-          fromTokenDecimals: fromTokenSelected.value.decimals || 18,
-          toTokenDecimals: toTokenSelected.value.decimals || 18,
+          fromAddress: snapshot.walletAddress,
+          fromTokenDecimals: snapshot.from.decimals || 18,
+          toTokenDecimals: snapshot.to.decimals || 18,
         },
         {
           onDepositSent: () => {
-            depositPending.value = false
+            awaitingDeposit = false
+            depositSent = true
+            if (!isAbandoned()) depositPending.value = false
           },
         },
       )
-      depositPending.value = false
-
-      orderHash.value = result.hash
+      if (!isAbandoned()) {
+        depositPending.value = false
+        orderHash.value = result.hash
+      }
 
       let canEarnReward: undefined | boolean = undefined
-      const fromUsdValue = BigNumber(fromAmount.value || '0').times(
-        fromTokenSelected.value?.price || 0,
+      const fromUsdValue = BigNumber(snapshot.amount || '0').times(
+        snapshot.from.price || 0,
       )
       // Threshold is the served rule only. With no rule loaded there is
       // nothing trustworthy to gate on, so the eligibility check still runs.
@@ -490,7 +588,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       })
 
       tradeOrdersStore.addOrder(
-        buildSavedOrder(result.hash, chainId, {
+        buildSavedOrder(result.hash, snapshot, {
           status: 'pending',
           depositTxHash: result.depositTxHash,
         }),
@@ -499,22 +597,29 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       // The user dismissed the progress modal while the order was submitting —
       // the toast is now the only in-flight indicator. The normal flow (modal
       // kept open, closed later) gets its toast from the step watcher below.
-      if (stepIs('idle')) {
+      if (isAbandoned() || stepIs('idle')) {
         addProcessingToast(result.hash)
       }
     } catch (e) {
-      // Read before `finally` clears it: a rejection while the deposit prompt
-      // was up is a distinct outcome from declining the order signature.
-      const rejectedDeposit = depositPending.value
+      // A rejection while the deposit prompt was up is a distinct outcome from
+      // declining the order signature.
+      const rejectedDeposit = awaitingDeposit
 
       if (e instanceof NativeOrderUnsubmittedError) {
         // Keep the progress modal up: it renders the unsubmitted state with the
         // recovery instructions, which a bounce back to Review would hide.
-        persistUnsubmittedOrder(e, analyticsPayload)
+        // An abandoned confirm still saves the order, but must not swap a
+        // newer confirm's modal over to it.
+        if (!isAbandoned()) orderHash.value = e.orderHash
+        persistUnsubmittedOrder(e, snapshot, analyticsPayload)
         return
       }
 
-      if (stepIs('processing')) {
+      // Closed before anything was sent: that request is over, and whatever
+      // the wallet answered (a late signature, a rejection) is dropped.
+      if (isAbandoned() && !depositSent) return
+
+      if (!isAbandoned() && stepIs('processing')) {
         tradeFlowStep.value = 'review'
       }
       if (isUserRejectionError(e)) {
@@ -554,8 +659,10 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
         type: ToastType.Error,
       })
     } finally {
-      txProceeding.value = false
-      depositPending.value = false
+      if (!isAbandoned()) {
+        txProceeding.value = false
+        depositPending.value = false
+      }
     }
   }
 

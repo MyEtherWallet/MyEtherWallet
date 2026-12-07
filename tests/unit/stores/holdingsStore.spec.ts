@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import type { RwaInfoResponse } from '@/mew_api/schemaRwaRewards'
+import type { RwaInfoResponse, RwaRewardItem } from '@/mew_api/schemaRwaRewards'
+import configs from '@/configs'
 
 // The store mirrors its status onto the analytics profile; the real module
 // loads Amplitude and the hw-wallet chain, neither of which resolves in jsdom.
@@ -23,6 +24,13 @@ vi.mock('@/stores/walletStore', async () => {
 })
 
 const { useHoldingsStore } = await import('@/stores/holdingsStore')
+
+// The campaign's requests can be switched off in configs. Everything below
+// describes the campaign itself, so it runs with the switch on; the last block
+// of this file covers the switch.
+beforeEach(() => {
+  configs.RWA_REWARDS_API_ENABLED = true
+})
 
 const ADDRESS = '0x1111111111111111111111111111111111111111'
 
@@ -1481,5 +1489,121 @@ describe('holdingsStore — claim failures that invalidate our snapshot', () => 
     const { result, infoCalls } = await claimWith(500)
     expect(result).toEqual({ success: false, errorKey: 'generic' })
     expect(infoCalls).toBe(1)
+  })
+})
+
+describe('holdingsStore — campaign API switched on', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+
+  it('is open to trades until the campaign says otherwise', () => {
+    const store = useHoldingsStore()
+
+    expect(store.status).toBe('default')
+    expect(store.canRegisterTrade).toBe(true)
+  })
+})
+
+describe('holdingsStore — campaign API switched off', () => {
+  beforeEach(() => {
+    configs.RWA_REWARDS_API_ENABLED = false
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  /** An API that would answer, so a request that slips through is seen. */
+  const api = () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok(walletBody()))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  const connectWallet = async (wallet: unknown = null) => {
+    const { useWalletStore } = await import('@/stores/walletStore')
+    const walletStore = useWalletStore()
+    walletStore.walletAddress = ADDRESS
+    // @ts-expect-error minimal signer stub for the claim path
+    walletStore.wallet = wallet
+  }
+
+  it('makes no request for the season', async () => {
+    const fetchMock = api()
+
+    const store = useHoldingsStore()
+    await store.fetchCampaignInfo()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(store.isLoading).toBe(false)
+  })
+
+  it('makes no request for a wallet', async () => {
+    const fetchMock = api()
+
+    const store = useHoldingsStore()
+    await store.fetchInfo(ADDRESS)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(store.isLoading).toBe(false)
+  })
+
+  it('polls nothing for a connected wallet', async () => {
+    vi.useFakeTimers()
+    const fetchMock = api()
+
+    useHoldingsStore().startPolling(ADDRESS)
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('registers no trade, and says nothing about it', async () => {
+    const fetchMock = api()
+    await connectWallet()
+    const { useToastStore } = await import('@/stores/toastStore')
+    const toastSpy = vi.spyOn(useToastStore(), 'addToastMessage')
+
+    const registered = await useHoldingsStore().register('0xhash', 1, '600')
+
+    expect(registered).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(toastSpy).not.toHaveBeenCalled()
+  })
+
+  it('refuses a claim before the wallet is asked to sign', async () => {
+    const fetchMock = api()
+    const SignMessage = vi.fn(async () => '0xsigned')
+    await connectWallet({ getAddress: async () => ADDRESS, SignMessage })
+
+    const result = await useHoldingsStore().claim(
+      entry({ is_qualified: true }) as unknown as RwaRewardItem,
+    )
+
+    expect(result).toEqual({ success: false, errorKey: 'locked' })
+    expect(SignMessage).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('presents the campaign as temporarily paused', () => {
+    api()
+
+    expect(useHoldingsStore().status).toBe('temporarilyPaused')
+  })
+
+  // The promo, "Trade again" and the trade confirmation banner all check
+  // these before promising a reward for a trade nobody would register.
+  it('invites no trade', () => {
+    api()
+
+    const store = useHoldingsStore()
+
+    expect(store.canRegisterTrade).toBe(false)
+    expect(store.canRetryTrade).toBe(false)
   })
 })

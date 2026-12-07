@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import i18n from '@/i18n'
 import TradeMarketStatusPill from '@/modules/trade/components/TradeMarketStatusPill.vue'
@@ -40,14 +40,75 @@ describe('TradeMarketStatusPill', () => {
     )
   })
 
-  it('toggles the info popover from the info button', async () => {
+  it('toggles the info popover from a single pill-wide button', async () => {
     const pill = mountPill()
+    // One control for the whole pill: the info icon is no longer its own button.
+    expect(pill.findAll('button')).toHaveLength(1)
+    const toggle = pill.find('button')
+    expect(toggle.classes()).toEqual(
+      expect.arrayContaining(['absolute', 'inset-0']),
+    )
+    expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(pill.findComponent(TradeMarketStatusPopover).exists()).toBe(false)
 
-    await pill.find('button').trigger('click')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
     expect(pill.findComponent(TradeMarketStatusPopover).exists()).toBe(true)
 
-    await pill.find('button').trigger('click')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(pill.findComponent(TradeMarketStatusPopover).exists()).toBe(false)
+  })
+
+  describe('hover', () => {
+    afterEach(() => vi.useRealTimers())
+
+    it('opens on hover and closes shortly after the pointer leaves', async () => {
+      vi.useFakeTimers()
+      const pill = mountPill()
+      const popover = () => pill.findComponent(TradeMarketStatusPopover)
+
+      await pill.trigger('mouseenter')
+      expect(popover().exists()).toBe(true)
+
+      await pill.trigger('mouseleave')
+      // Grace period to cross the gap into the popover.
+      expect(popover().exists()).toBe(true)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(popover().exists()).toBe(false)
+    })
+
+    it('stays open when the pointer comes back before the close delay', async () => {
+      vi.useFakeTimers()
+      const pill = mountPill()
+      await pill.trigger('mouseenter')
+      await pill.trigger('mouseleave')
+      await pill.trigger('mouseenter')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(pill.findComponent(TradeMarketStatusPopover).exists()).toBe(true)
+    })
+
+    it('a click pins it open past mouseleave; a second click closes it', async () => {
+      vi.useFakeTimers()
+      const pill = mountPill()
+      const popover = () => pill.findComponent(TradeMarketStatusPopover)
+
+      await pill.trigger('mouseenter')
+      await pill.find('button').trigger('click')
+      await pill.trigger('mouseleave')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(popover().exists()).toBe(true)
+
+      await pill.find('button').trigger('click')
+      expect(popover().exists()).toBe(false)
+    })
+  })
+
+  it('passes the pill as the popover boundary', async () => {
+    const pill = mountPill()
+    await pill.find('button').trigger('click')
+    expect(pill.findComponent(TradeMarketStatusPopover).props('boundary')).toBe(
+      pill.element,
+    )
   })
 })

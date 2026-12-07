@@ -8,6 +8,7 @@ import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useHoldingsStore } from '@/stores/holdingsStore'
 import { useRewardsStore } from '@/stores/rewardsStore'
 import { storeToRefs } from 'pinia'
+import configs from '@/configs'
 import peggyAstronaut from '@/assets/images/home/offers/peggy-astronaut.svg'
 
 const { t } = useI18n()
@@ -18,6 +19,12 @@ const holdingsStore = useHoldingsStore()
 // the reward amount; both come from the rewards store (the served rule, with
 // the config fallback) so they move with the terms dialog and banner.
 const { minSpendTrade, rewardAmount } = storeToRefs(useRewardsStore())
+
+// The trade and hold offers promote the two rewards programs; each one shows
+// only while its program is switched on in configs.
+const isOfferOn = ({ id }: HomeOffer) =>
+  (id !== 'trade' || configs.MEW_REWARDS_API_ENABLED) &&
+  (id !== 'hold' || configs.RWA_REWARDS_API_ENABLED)
 
 // Reuse the Portfolio "Rewards & offers" popups: the trade offer opens the
 // "Trade and get 5 USDC" learn-more modal (Portfolio's trade card), the hold
@@ -40,23 +47,26 @@ const onOfferClick = (offer: HomeOffer) => {
       <!-- peggy peeks out from behind the cards: it's the first (earliest-DOM)
            positioned child, so with no positive z-index the cards paint over its
            lower half, giving the "emerging from behind" look. Only shown in the
-           multi-column layout. -->
+           multi-column layout, and only while the row is full: with an offer
+           switched off there is no card on the right for it to peek from. -->
       <img
+        v-if="offers.every(isOfferOn)"
         :src="peggyAstronaut"
         alt=""
         aria-hidden="true"
         class="pointer-events-none absolute -top-[116px] right-6 hidden h-[120px] w-auto -scale-x-100 @min-[624px]:block"
       />
-      <AppRewardsCard
-        v-for="o in offers"
-        :key="o.id"
-        :category="t(o.categoryKey)"
-        :icon="o.icon"
-        :title="t(o.titleKey, { min: minSpendTrade })"
-        :highlight="t(o.highlightKey, { amount: rewardAmount })"
-        :gradient="o.gradient"
-        @click="onOfferClick(o)"
-      />
+      <template v-for="o in offers" :key="o.id">
+        <AppRewardsCard
+          v-if="isOfferOn(o)"
+          :category="t(o.categoryKey)"
+          :icon="o.icon"
+          :title="t(o.titleKey, { min: minSpendTrade })"
+          :highlight="t(o.highlightKey, { amount: rewardAmount })"
+          :gradient="o.gradient"
+          @click="onOfferClick(o)"
+        />
+      </template>
     </div>
   </div>
   <RwaTradeInfoModal v-if="isTradeInfoOpen" v-model:is-open="isTradeInfoOpen" />

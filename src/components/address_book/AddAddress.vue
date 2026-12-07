@@ -13,11 +13,15 @@
       <p>{{ addressEdit?.address }}</p>
     </div>
 
+    <!-- `data-private`: the name is the user's own label for someone and must
+         not reach session replay. -->
     <app-input
       ref="nameInput"
       v-model="name"
-      :placeholder="$t('common.enter_name')"
-      :errorMessage="nameErrorMessages"
+      data-private
+      surface="alternative"
+      :label="$t('common.enter_name')"
+      :error-message="nameErrorMessages"
       is-required
       @focus="setNameInFocusInput()"
       @blur="startNameOutOfFocusTimeout"
@@ -38,7 +42,7 @@
     <div class="flex justify-center gap-3">
       <app-base-button
         v-if="addressEdit"
-        is-outline
+        type="secondary"
         size="medium"
         @click="cancelEdit"
         >{{ $t('common.cancel') }}</app-base-button

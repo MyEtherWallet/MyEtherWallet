@@ -1,255 +1,245 @@
 <template>
-  <app-dialog
-    v-model:is-open="isOpen"
-    :title="showDepositAddress ? '' : $t('perps.deposit.title')"
-    has-content-gutter
-    class="sm:max-w-[460px] sm:mx-auto"
+  <app-modal
+    v-model="isOpen"
+    :title="
+      showDepositAddress
+        ? $t('perps.deposit.eth-deposit-address-title')
+        : $t('perps.deposit.title')
+    "
+    :show-back-button="showDepositAddress && showIsLive"
+    @back="showDepositAddress = false"
   >
-    <template v-if="showDepositAddress && showIsLive" #title>
-      <div class="flex items-center w-full px-4 pt-4 sm:pt-5">
-        <button
-          class="w-9 h-9 rounded-full flex items-center justify-center hover:bg-background-default transition-colors mr-2"
-          @click="showDepositAddress = false"
-        >
-          <AppIcon name="chevron-left" size="s" variant="filled" />
-        </button>
-        <h1 class="font-bold text-s-20 text-center flex-1" id="dialogTitle">
-          {{ $t('perps.deposit.eth-deposit-address-title') }}
-        </h1>
-        <div class="w-9" />
-      </div>
-    </template>
-    <template #content>
-      <div class="pb-6">
-        <!-- ===== PAGE 1: Deposit Form ===== -->
-        <template v-if="!showDepositAddress">
-          <!-- Content Card -->
-          <div class="relative">
-            <!-- <AppToggle
+    <div class="px-4 sm:px-6 pb-6">
+      <!-- ===== PAGE 1: Deposit Form ===== -->
+      <template v-if="!showDepositAddress">
+        <!-- Content Card -->
+        <div class="relative">
+          <!-- <AppToggle
               v-model="showIsLive"
               :label="$t('perps.deposit.live-mode-label')"
               class="mb-4"
             /> -->
-            <div class="bg-background-brand-subtle rounded-20 px-4 p-4">
-              <!-- Amount Input -->
-              <p class="font-bold ml-3 mb-1">
-                {{ $t('perps.deposit.amount-label') }}
+          <div class="bg-background-brand-subtle rounded-20 px-4 p-4">
+            <!-- Amount Input -->
+            <p class="font-bold ml-3 mb-1">
+              {{ $t('perps.deposit.amount-label') }}
+            </p>
+            <app-enter-amount
+              v-model:amount="amount"
+              v-model:selected-token="USDC_CONTRACT"
+              :validate-input="checkAmountForError"
+              :is-pristine="isPristine"
+              :error="amountError"
+              :token-obj="tokenOptions"
+            >
+              <template #token-select>
+                <div class="flex items-center py-1.5 ml-3 flex-shrink-0">
+                  <app-token-logo
+                    :url="usdcBalance?.logo_url"
+                    symbol="USDC"
+                    width="w-7"
+                    height="h-7"
+                    class="mr-2"
+                  />
+                  <span class="uppercase font-medium e text-s-15">USDC</span>
+                </div>
+              </template>
+              <template #footer>
+                <!-- Percentage presets: design-library Chips on the grey
+                       amount surface (white `default` fill). -->
+                <div class="flex w-full gap-2">
+                  <app-chip
+                    v-for="pct in [25, 50, 75, 100]"
+                    :key="pct"
+                    class="flex-1"
+                    :label="pct === 100 ? $t('perps.deposit.max') : pct + '%'"
+                    @click="setAmountPercent(pct)"
+                  />
+                </div>
+              </template>
+            </app-enter-amount>
+
+            <!-- Network -->
+            <div class="mt-5 px-2 flex items-center justify-between">
+              <p
+                class="text-text-subtle uppercase tracking-sp-06 text-s-12 font-bold"
+              >
+                {{ $t('perps.deposit.from-network-label') }}
               </p>
-              <app-enter-amount
-                v-model:amount="amount"
-                v-model:selected-token="USDC_CONTRACT"
-                :validate-input="checkAmountForError"
-                :is-pristine="isPristine"
-                :error="amountError"
-                :token-obj="tokenOptions"
-              >
-                <template #token-select>
-                  <div class="flex items-center py-1.5 ml-3 flex-shrink-0">
-                    <app-token-logo
-                      :url="usdcBalance?.logo_url"
-                      symbol="USDC"
-                      width="w-7"
-                      height="h-7"
-                      class="mr-2"
-                    />
-                    <span class="uppercase font-medium e text-s-15">USDC</span>
-                  </div>
-                </template>
-                <template #footer>
-                  <!-- Percentage Pills -->
-                  <div class="flex gap-2 mt-5">
-                    <button
-                      v-for="pct in [25, 50, 75, 100]"
-                      :key="pct"
-                      class="px-[10px] py-1 text-s-11 leading-p-120 font-semibold bg-white hoverBGWhite rounded-full transition-all duration-150 shadow-button shadow-button-elevated"
-                      @click="setAmountPercent(pct)"
-                    >
-                      {{ pct === 100 ? $t('perps.deposit.max') : pct + '%' }}
-                    </button>
-                  </div>
-                </template>
-              </app-enter-amount>
 
-              <!-- Network -->
-              <div class="mt-5 px-2 flex items-center justify-between">
-                <p
-                  class="text-text-subtle uppercase tracking-sp-06 text-s-12 font-bold"
-                >
-                  {{ $t('perps.deposit.from-network-label') }}
-                </p>
-
-                <div class="flex items-center gap-2">
-                  <app-token-logo
-                    v-if="showIsLive"
-                    :url="selectedChain?.icon"
-                    symbol="ETH"
-                    width="w-5"
-                    height="h-5"
-                  />
-                  <p class="font-medium text-s-14">
-                    {{
-                      showIsLive
-                        ? $t('perps.deposit.network-ethereum')
-                        : $t('perps.deposit.network-sandbox')
-                    }}
-                  </p>
-                </div>
-              </div>
-              <!--Deposit Address-->
-              <div class="py-4 px-2 flex items-center justify-between">
-                <p
-                  class="text-text-subtle uppercase tracking-sp-06 text-s-12 font-bold"
-                >
-                  {{ $t('perps.deposit.to-address-label') }}
-                </p>
-
-                <div class="flex items-center gap-2">
-                  <div
-                    v-if="showIsLive"
-                    class="font-medium text-s-14 flex items-center gap-2"
-                    :class="{
-                      'animate-pulse w-[120px] h-[21px] bg-background-default-hover rounded-8':
-                        !depositAddress,
-                    }"
-                  >
-                    <app-blockie
-                      v-if="depositAddress"
-                      :address="depositAddress"
-                      :size="5"
-                    />
-                    <p>
-                      {{
-                        depositAddress ? truncateAddress(depositAddress, 6) : ''
-                      }}
-                    </p>
-                  </div>
-                  <p v-else class="font-medium text-s-14">
-                    {{ $t('perps.deposit.smart-contract-address') }}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <!-- Error -->
-            <div
-              v-if="error"
-              class="bg-background-error-subtle border border-border-error-subtle rounded-[16px] p-4 mb-4 mt-2"
-            >
-              <p class="text-text-error text-s-14 font-medium">{{ error }}</p>
-            </div>
-
-            <!-- Deposit Button -->
-            <AppBaseButton
-              :disabled="depositDisabled"
-              :is-loading="sending"
-              class="w-full mt-5"
-              @click="sendDeposit"
-            >
-              {{ depositButtonLabel }}
-            </AppBaseButton>
-
-            <!-- Deposit Address Link -->
-            <div v-if="showIsLive && depositAddress" class="text-center mt-5">
-              <button
-                class="text-text-brand text-s-14 font-medium hover:underline inline-flex items-center gap-1"
-                @click="showDepositAddress = true"
-              >
-                {{ $t('perps.deposit.use-deposit-address-link') }}
-                <AppIcon name="chevron-right" size="xxs" variant="filled" />
-              </button>
-            </div>
-          </div>
-        </template>
-
-        <!-- ===== PAGE 2: Deposit Address (live only) ===== -->
-        <template v-else-if="showIsLive">
-          <!-- Warning text -->
-          <p class="mb-6">
-            {{ $t('perps.deposit.deposit-address-warning') }}
-          </p>
-
-          <!-- QR Code -->
-          <div class="flex justify-center mb-8">
-            <div
-              class="rounded-[20px] border border-border-default p-4 relative inline-block"
-            >
-              <qrcode-vue
-                :value="depositAddress || ''"
-                :size="220"
-                level="M"
-                render-as="svg"
-              />
-              <!-- ETH icon overlay in center -->
-              <div
-                class="absolute inset-0 flex items-center justify-center pointer-events-none"
-              >
-                <div
-                  class="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center"
-                >
-                  <app-token-logo
-                    :url="selectedChain?.icon"
-                    symbol="ETH"
-                    width="w-8"
-                    height="h-8"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Address display -->
-          <div class="flex items-center gap-3">
-            <div class="relative">
-              <app-token-logo
-                :url="usdcBalance?.logo_url"
-                symbol="USDC"
-                width="w-10"
-                height="h-10"
-              />
-              <div
-                class="absolute bottom-0 right-0 translate-y-1/4 translate-x-1/4"
-              >
+              <div class="flex items-center gap-2">
                 <app-token-logo
+                  v-if="showIsLive"
                   :url="selectedChain?.icon"
                   symbol="ETH"
                   width="w-5"
                   height="h-5"
                 />
+                <p class="font-medium text-s-14">
+                  {{
+                    showIsLive
+                      ? $t('perps.deposit.network-ethereum')
+                      : $t('perps.deposit.network-sandbox')
+                  }}
+                </p>
               </div>
             </div>
-            <p
-              class="font-bold text-s-15 text-text-default break-all flex-1 leading-snug"
+            <!--Deposit Address-->
+            <div class="py-4 px-2 flex items-center justify-between">
+              <p
+                class="text-text-subtle uppercase tracking-sp-06 text-s-12 font-bold"
+              >
+                {{ $t('perps.deposit.to-address-label') }}
+              </p>
+
+              <div class="flex items-center gap-2">
+                <div
+                  v-if="showIsLive"
+                  class="font-medium text-s-14 flex items-center gap-2"
+                  :class="{
+                    'animate-pulse w-[120px] h-[21px] bg-background-default-hover rounded-8':
+                      !depositAddress,
+                  }"
+                >
+                  <app-blockie
+                    v-if="depositAddress"
+                    :address="depositAddress"
+                    :size="5"
+                  />
+                  <p>
+                    {{
+                      depositAddress ? truncateAddress(depositAddress, 6) : ''
+                    }}
+                  </p>
+                </div>
+                <p v-else class="font-medium text-s-14">
+                  {{ $t('perps.deposit.smart-contract-address') }}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Error -->
+          <AppBanner
+            v-if="error"
+            type="alert"
+            class="mb-4 mt-2"
+            :description="error"
+          />
+
+          <!-- Deposit Button -->
+          <AppBaseButton
+            :disabled="depositDisabled"
+            :is-loading="sending"
+            class="w-full mt-5"
+            @click="sendDeposit"
+          >
+            {{ depositButtonLabel }}
+          </AppBaseButton>
+
+          <!-- Deposit Address Link -->
+          <div v-if="showIsLive && depositAddress" class="text-center mt-5">
+            <button
+              class="text-text-brand text-s-14 font-medium hover:underline inline-flex items-center gap-1"
+              @click="showDepositAddress = true"
             >
-              {{ depositAddress }}
-            </p>
-            <app-btn-copy :copy-value="depositAddress || ''" />
-            <!-- Refresh -->
-            <!-- <app-tooltip text="Refresh deposit address" position="top-left">
+              {{ $t('perps.deposit.use-deposit-address-link') }}
+              <AppIcon name="chevron-right" size="xxs" variant="filled" />
+            </button>
+          </div>
+        </div>
+      </template>
+
+      <!-- ===== PAGE 2: Deposit Address (live only) ===== -->
+      <template v-else-if="showIsLive">
+        <!-- Warning text -->
+        <p class="mb-6">
+          {{ $t('perps.deposit.deposit-address-warning') }}
+        </p>
+
+        <!-- QR Code -->
+        <div class="flex justify-center mb-8">
+          <div
+            class="rounded-[20px] border border-border-default p-4 relative inline-block"
+          >
+            <qrcode-vue
+              :value="depositAddress || ''"
+              :size="220"
+              level="M"
+              render-as="svg"
+            />
+            <!-- ETH icon overlay in center -->
+            <div
+              class="absolute inset-0 flex items-center justify-center pointer-events-none"
+            >
+              <div
+                class="w-12 h-12 rounded-full bg-white shadow-md flex items-center justify-center"
+              >
+                <app-token-logo
+                  :url="selectedChain?.icon"
+                  symbol="ETH"
+                  width="w-8"
+                  height="h-8"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Address display -->
+        <div class="flex items-center gap-3">
+          <div class="relative">
+            <app-token-logo
+              :url="usdcBalance?.logo_url"
+              symbol="USDC"
+              width="w-10"
+              height="h-10"
+            />
+            <div
+              class="absolute bottom-0 right-0 translate-y-1/4 translate-x-1/4"
+            >
+              <app-token-logo
+                :url="selectedChain?.icon"
+                symbol="ETH"
+                width="w-5"
+                height="h-5"
+              />
+            </div>
+          </div>
+          <p
+            class="font-bold text-s-15 text-text-default break-all flex-1 leading-snug"
+          >
+            {{ depositAddress }}
+          </p>
+          <app-btn-copy :copy-value="depositAddress || ''" />
+          <!-- Refresh -->
+          <!-- <app-tooltip text="Refresh deposit address">
               <app-btn-icon
                 label="Refresh deposit address"
                 :disabled="loading"
                 @click="fetchDepositAddress"
-              >
+                >
                 <arrow-path-icon class="w-[18px] h-[18px]" />
-              </app-btn-icon>
+                </app-btn-icon>
             </app-tooltip> -->
-          </div>
-        </template>
-      </div>
-    </template>
-  </app-dialog>
+        </div>
+      </template>
+    </div>
+  </app-modal>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import QrcodeVue from 'qrcode.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
 import AppBaseButton from '@/components/AppBaseButton.vue'
+import AppBanner from '@/components/banner/AppBanner.vue'
 import AppBtnCopy from '@/components/AppBtnCopy.vue'
-import AppDialog from '@/components/AppDialog.vue'
+import AppModal from '@/components/modal/AppModal.vue'
 import AppTokenLogo from '@/components/AppTokenLogo.vue'
 import AppEnterAmount from '@/components/AppEnterAmount.vue'
 import AppBlockie from '@/components/AppBlockie.vue'
+import AppChip from '@/components/chip/AppChip.vue'
 import {
   perpsClient,
   USDC_ADDRESS,
@@ -264,14 +254,15 @@ import { storeToRefs } from 'pinia'
 import { Contract } from 'web3-eth-contract'
 import { abi } from '@/modules/send/tokenAbi'
 import { mainnet } from 'viem/chains'
-import { type HexPrefixedString, WalletType } from '@/providers/types'
+import { type HexPrefixedString } from '@/providers/types'
 import { useChainsStore } from '@/stores/chainsStore'
 import { useGlobalStore } from '@/stores/globalStore'
 import { useToastStore } from '@/stores/toastStore'
 import { ToastType } from '@/types/notification'
 import { usePerpsToasts } from '@/modules/perps/composables/usePerpsToasts'
 import type { EstimatesRequestBody, QuotesResponse } from '@/mew_api/types'
-import { isSignableWallet } from '@/utils/walletUtils'
+import { createSignSession } from '@/utils/signSession'
+import { sendFromWallet } from '@/utils/walletSend'
 import { useI18n } from 'vue-i18n'
 import { parseUnits, formatUnits } from 'viem'
 import { type TokenBalance } from '@/mew_api/types'
@@ -296,13 +287,7 @@ const toastStore = useToastStore()
 const perpsToasts = usePerpsToasts()
 
 watch(isOpen, open => {
-  if (!open) {
-    // TODO(perps): once the SDK exposes a way to cancel an in-flight deposit
-    // (sandbox API call / live broadcast), hook it up here and surface a
-    // single "Deposit Canceled" toast. For now the request runs to completion
-    // regardless of whether the dialog is closed.
-    return
-  }
+  if (!open) return
   analytics.trackPerpsDepositEvent(PerpsDepositEvent.CLICKED)
   if (selectedChain.value?.name !== 'ETHEREUM') {
     const ethChain = chains.value.find(c => c.name === 'ETHEREUM')
@@ -476,11 +461,24 @@ const depositButtonLabel = computed(() => {
   return t('perps.deposit.title')
 })
 
-// Fetch deposit address on open
+// Closing the dialog while the wallet is still waiting abandons that deposit
+// (MEW-2694): the dialog reopens clean, and whatever the wallet answers later
+// is dropped — a transaction signed late is never broadcast.
+const depositSession = createSignSession()
+// Leaving the page unmounts the dialog without closing it: abandon there too.
+onBeforeUnmount(depositSession.abandon)
+
+// Fetch deposit address on open, reset on close
 watch(
   () => isOpen.value,
   async isOpen => {
-    if (!isOpen) return
+    if (!isOpen) {
+      depositSession.abandon()
+      sending.value = false
+      error.value = null
+      clearAmount()
+      return
+    }
     showDepositAddress.value = false
     amount.value = ''
     error.value = null
@@ -536,6 +534,7 @@ const fetchDepositAddress = async () => {
 const sendSandboxDeposit = async () => {
   if (!amount.value || !accountId.value) return
   const depositAmount = amount.value
+  const isAbandoned = depositSession.start()
   sending.value = true
   error.value = null
   try {
@@ -555,9 +554,13 @@ const sendSandboxDeposit = async () => {
       token: 'USDC',
     })
     perpsToasts.toastDepositComplete(depositAmount, 'USDC')
+    // The sandbox has no wallet step: once the request is out the deposit is
+    // made, so it is reported either way. Only the dialog is left alone.
+    if (isAbandoned()) return
     clearAmount()
     isOpen.value = false
   } catch (e: unknown) {
+    if (isAbandoned()) return
     const msg = e instanceof Error ? e.message : String(e ?? '')
     if (isUserCancelError(e)) {
       error.value = t('perps.deposit.transaction-cancelled')
@@ -576,7 +579,7 @@ const sendSandboxDeposit = async () => {
       })
     }
   } finally {
-    sending.value = false
+    if (!isAbandoned()) sending.value = false
   }
 }
 
@@ -589,6 +592,7 @@ const sendLiveDeposit = async () => {
   )
     return
   const depositAmount = amount.value
+  const isAbandoned = depositSession.start()
   sending.value = true
   error.value = null
   try {
@@ -622,24 +626,17 @@ const sendLiveDeposit = async () => {
       priority: selectedFee.value,
       quoteId: gasFees.quoteId,
     })
+    // Closed while the transaction was being built: don't prompt the wallet.
+    if (isAbandoned()) return
 
-    // Sign
-    let signedTx: string
-    if (isSignableWallet(wallet.value)) {
-      const signResponse = await wallet.value.SignTransaction!(
-        signableTx.serialized as HexPrefixedString,
-      )
-      signedTx = signResponse.signed
-    } else {
-      signedTx = signableTx.serialized
-    }
-
-    // Broadcast
-    const hash =
-      wallet.value.getWalletType() === WalletType.WAGMI ||
-      wallet.value.getWalletType() === WalletType.INJECTED
-        ? await wallet.value.SendTransaction?.(signedTx as HexPrefixedString)
-        : await wallet.value.broadcastTransaction(signedTx as HexPrefixedString)
+    // Sign and broadcast. Wherever the wallet can sign without sending, a
+    // signature for a closed dialog is dropped instead of being sent.
+    const hash = await sendFromWallet(
+      wallet.value,
+      signableTx.serialized as HexPrefixedString,
+      { isAbandoned },
+    )
+    if (isAbandoned()) return
 
     if (!hash) {
       throw new Error(t('perps.deposit.broadcast-failed'))
@@ -657,6 +654,7 @@ const sendLiveDeposit = async () => {
     clearAmount()
     isOpen.value = false
   } catch (e: unknown | Error) {
+    if (isAbandoned()) return
     const msg =
       e instanceof Error ? e.message : String((e as Error).message ?? e ?? '')
     if (isUserCancelError(e)) {
@@ -676,7 +674,7 @@ const sendLiveDeposit = async () => {
       })
     }
   } finally {
-    sending.value = false
+    if (!isAbandoned()) sending.value = false
   }
 }
 

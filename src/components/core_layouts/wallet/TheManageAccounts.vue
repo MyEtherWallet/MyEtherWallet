@@ -23,7 +23,7 @@
          trigger. Clicking it closes the popup. -->
     <address-trigger-pill
       v-if="openDialog && triggerCloneStyle"
-      :hover="false"
+      open
       :style="triggerCloneStyle"
       @click="openDialog = false"
     />
@@ -91,6 +91,7 @@
                     <AppIcon
                       name="chevron-right"
                       variant="filled"
+                      size="xs"
                       class="text-black flex-shrink-0"
                     />
                   </button>
@@ -379,8 +380,8 @@ import {
   type SavedAccount,
 } from '@/stores/saved_accounts/savedAccountsLogic'
 import type { Chain, ChainType } from '@/mew_api/types'
-
 import AppIcon from '@/components/icon/AppIcon.vue'
+
 const GAP = 24
 
 const { t } = useI18n()
@@ -438,17 +439,20 @@ const triggerCloneStyle = computed<CSSProperties | null>(() => {
   void posTick.value
   if (!props.anchor) return null
   const rect = props.anchor.getBoundingClientRect()
+  // The Address selector is content-width (balance, name, loading), so the
+  // clone sizes itself from the same content and pins the right edge, like
+  // the real trigger in the right-aligned navbar group.
   return {
     position: 'fixed',
     top: `${rect.top}px`,
-    left: `${rect.left}px`,
-    width: `${rect.width}px`,
-    height: `${rect.height}px`,
+    right: `${window.innerWidth - rect.right}px`,
     zIndex: 2101,
   }
 })
 
 watch(openDialog, val => {
+  // Re-measure on open: the trigger may have resized since the last one.
+  if (val) posTick.value += 1
   if (val) void refreshDetectedAddress()
   if (!val) view.value = 'accounts'
 })

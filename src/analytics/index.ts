@@ -1,14 +1,14 @@
-import isEU from '@/utils/isEU';
-import { Types, createInstance, } from '@amplitude/analytics-browser'
+import isEU from '@/utils/isEU'
+import { Types, createInstance } from '@amplitude/analytics-browser'
 import { Analytics } from './amplitude'
 import { StoreConfigs } from '@/stores/configs'
 import type { AnalyticsState } from '@/stores/analyticsStore'
 import { captureException } from '@sentry/vue'
 import * as sessionReplay from '@amplitude/session-replay-browser'
-import { pageUrlEnrichmentPlugin } from "@amplitude/plugin-page-url-enrichment-browser";
-import { pageViewedEnrichmentPlugin } from './pageViewedEnrichment';
-import configs from '@/configs';
-import { safeLocalStorage } from '@/utils/safeStorage';
+import { pageUrlEnrichmentPlugin } from '@amplitude/plugin-page-url-enrichment-browser'
+import { pageViewedEnrichmentPlugin } from './pageViewedEnrichment'
+import configs from '@/configs'
+import { safeLocalStorage } from '@/utils/safeStorage'
 
 const __TMP_VERSION__ = configs.APP_VERSION
 const __TMP_HASHED_VERSION__ = `tmp_local_mew_web_${__TMP_VERSION__}`
@@ -71,8 +71,7 @@ export const initAnalytics = async (): Promise<void> => {
   amplitude.add(pageUrlEnrichmentPlugin())
   amplitude.add(pageViewedEnrichmentPlugin())
   amplitude.init(__TMP_HASHED_VERSION__, {
-    instanceName:
-      isProd ? 'mew-web-prod' : 'mew-web-dev',
+    instanceName: isProd ? 'mew-web-prod' : 'mew-web-dev',
     optOut: !consentToTrack,
     serverUrl: analyticsUrl,
     appVersion: __TMP_VERSION__,
@@ -81,11 +80,16 @@ export const initAnalytics = async (): Promise<void> => {
     defaultTracking: {
       formInteractions: false,
     },
+    remoteConfig: {
+      fetchRemoteConfig: false,
+    },
   })
 
-  const inEU = await isEU();
+  const inEU = await isEU()
   const configUrl = inEU ? `${serverUrl}/config-eu` : `${serverUrl}/config`
-  const sessionReplayUrl = inEU ? `${serverUrl}/session-replay-eu` : `${serverUrl}/session-replay`
+  const sessionReplayUrl = inEU
+    ? `${serverUrl}/session-replay-eu`
+    : `${serverUrl}/session-replay`
 
   const sessionId = amplitude.getSessionId()
   const deviceId = amplitude.getDeviceId()
@@ -93,14 +97,24 @@ export const initAnalytics = async (): Promise<void> => {
   sessionReplay.init(__TMP_HASHED_VERSION__, {
     configServerUrl: configUrl,
     trackServerUrl: sessionReplayUrl,
-    optOut: !consentToTrack,
+    // Read again: the recorder looks at the choice only here, and the user may
+    // have turned tracking off while the region check above was running.
+    optOut: !consentToTrack || !getConsentToTrack(),
     sessionId: sessionId,
     deviceId: deviceId,
     serverZone: inEU ? 'EU' : 'US',
     debugMode: configs.BUILD_MODE !== 'production',
-    sampleRate: .8,
+    sampleRate: 0.8,
     privacyConfig: {
-      maskSelector: ['[data-private]'],
+      // Anything marked `data-private` is left out of recordings altogether:
+      // a placeholder box, no text and no attributes. Masking is not enough
+      // for a recovery phrase, it keeps the length of every word.
+      blockSelector: ['[data-private]'],
+      // Fallback should the settings the recorder fetches ever replace the
+      // rule above: mask the text instead. Written differently on purpose.
+      // The recorder keeps one rule per selector string, and "mask" would
+      // replace "block" if both used the same one.
+      maskSelector: ['*[data-private]'],
       defaultMaskLevel: 'light',
     },
   })

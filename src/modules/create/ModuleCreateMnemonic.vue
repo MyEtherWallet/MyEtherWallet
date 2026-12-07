@@ -3,7 +3,12 @@
     <div
       class="max-w-[624px] w-full flex flex-col items-center justify-center sm:pt-1"
     >
-      <app-not-recommended class="mb-4 w-full" />
+      <app-banner
+        class="mb-4 w-full"
+        type="alert"
+        :title="$t('common.not_recommended')"
+        :description="$t('common.not_recommended_description')"
+      />
       <app-sheet sheet-class="px-4 sm:px-6 lg:px-10">
         <app-stepper
           :steps="steps"
@@ -44,13 +49,15 @@
                   :placeholder="$t('create_wallet.mnemonic.select_length')"
                 />
               </div>
-              <app-btn-text
+              <app-base-button
+                type="link"
+                size="small"
                 class="text-text-brand hoverOpacity"
                 @click="updateMnemonic"
               >
                 <AppIcon name="arrow-path" size="s" class="inline mr-1" />
                 {{ $t('create_wallet.mnemonic.update') }}
-              </app-btn-text>
+              </app-base-button>
             </div>
             <div
               data-private
@@ -88,7 +95,9 @@
             />
 
             <div class="pt-8">
-              <div class="flex flex-col gap-8">
+              <!-- The answers are words of the phrase and each question names
+                   a position, so the whole step stays out of session replay. -->
+              <div data-private class="flex flex-col gap-8">
                 <!-- First Sample -->
                 <div v-if="generatedVerifySamples.length">
                   <p
@@ -100,16 +109,17 @@
                       })
                     }}
                   </p>
-                  <app-btn-group
-                    v-model:selected="sampleOneSelected"
-                    :btn-list="generatedVerifySamples[0].items"
-                    :size="isMobile ? 'medium' : 'large'"
-                    has-full-width
-                  >
-                    <template #btn-content="{ data }">
-                      {{ data.label }}
-                    </template>
-                  </app-btn-group>
+                  <AppSegmentedControl
+                    v-model="sampleOneSelected"
+                    :items="generatedVerifySamples[0].items"
+                    :size="isMobile ? 'small' : 'default'"
+                    :label="
+                      $t('create_wallet.mnemonic.select_word', {
+                        number: generatedVerifySamples[0].indexToVerify + 1,
+                      })
+                    "
+                    full-width
+                  />
                 </div>
                 <!-- Second Sample -->
                 <div
@@ -126,16 +136,17 @@
                       })
                     }}
                   </p>
-                  <app-btn-group
-                    v-model:selected="sampleTwoSelected"
-                    :btn-list="generatedVerifySamples[1].items"
-                    :size="isMobile ? 'medium' : 'large'"
-                    has-full-width
-                  >
-                    <template #btn-content="{ data }">
-                      {{ data.label }}
-                    </template>
-                  </app-btn-group>
+                  <AppSegmentedControl
+                    v-model="sampleTwoSelected"
+                    :items="generatedVerifySamples[1].items"
+                    :size="isMobile ? 'small' : 'default'"
+                    :label="
+                      $t('create_wallet.mnemonic.select_word', {
+                        number: generatedVerifySamples[1].indexToVerify + 1,
+                      })
+                    "
+                    full-width
+                  />
                 </div>
                 <!-- Third Sample -->
                 <div
@@ -152,16 +163,17 @@
                       })
                     }}
                   </p>
-                  <app-btn-group
-                    v-model:selected="sampleThreeSelected"
-                    :btn-list="generatedVerifySamples[2].items"
-                    :size="isMobile ? 'medium' : 'large'"
-                    has-full-width
-                  >
-                    <template #btn-content="{ data }">
-                      {{ data.label }}
-                    </template>
-                  </app-btn-group>
+                  <AppSegmentedControl
+                    v-model="sampleThreeSelected"
+                    :items="generatedVerifySamples[2].items"
+                    :size="isMobile ? 'small' : 'default'"
+                    :label="
+                      $t('create_wallet.mnemonic.select_word', {
+                        number: generatedVerifySamples[2].indexToVerify + 1,
+                      })
+                    "
+                    full-width
+                  />
                 </div>
               </div>
               <div
@@ -175,7 +187,7 @@
                   {{ $t('common.next') }}
                 </app-base-button>
                 <app-base-button
-                  :is-outline="true"
+                  type="secondary"
                   class="w-full xs:w-auto xs:min-w-[180px]"
                   @click="activeStep = 0"
                 >
@@ -212,7 +224,10 @@
                 >
                   {{ $t('connect_wallet') }}
                 </app-base-button>
-                <app-btn-text
+                <app-base-button
+                  type="tertiary"
+                  surface="alternative"
+                  size="small"
                   class="w-full xs:w-auto xs:min-w-60 flex items-center justify-center group"
                   @click="activeStep = 0"
                 >
@@ -222,7 +237,7 @@
                     size="s"
                     class="ml-2 transition-transform group-hover:translate-x-1"
                   />
-                </app-btn-text>
+                </app-base-button>
               </div>
             </div>
           </div>
@@ -237,10 +252,9 @@ import { computed, onMounted, ref, watch } from 'vue'
 import AppStepper from '@/components/AppStepper.vue'
 import AppStepDescription from '@/components/AppStepDescription.vue'
 import AppBaseButton from '@/components/AppBaseButton.vue'
-import AppBtnText from '@/components/AppBtnText.vue'
-import AppBtnGroup from '@/components/AppBtnGroup.vue'
+import AppSegmentedControl from '@components/segmented_control/AppSegmentedControl.vue'
 import AppSheet from '@/components/AppSheet.vue'
-import AppNotRecommended from '@/components/AppNotRecommended.vue'
+import AppBanner from '@/components/banner/AppBanner.vue'
 import AppSelect from '@/components/AppSelect.vue'
 import { type StepDescription } from '@/types/components/appStepper'
 import { english, generateMnemonic } from 'viem/accounts'
@@ -249,8 +263,8 @@ import { useAccessStore } from '@/stores/accessStore'
 import { useAppBreakpoints } from '@/composables/useAppBreakpoints'
 import { analytics, ConnectWalletEvent, CreateWalletEvent } from '@/analytics'
 import { useI18n } from 'vue-i18n'
-
 import AppIcon from '@/components/icon/AppIcon.vue'
+
 const { t } = useI18n()
 const { closeCreateDialog } = useCreateStore()
 const { openAccessDialog, setCurrentView } = useAccessStore()
@@ -301,6 +315,26 @@ const closeCreateOpenAccess = () => {
   setCurrentView('mnemonic')
 }
 /**------------------------
+ * Mnemonic phrase
+ -------------------------*/
+
+// Declared before the verify computed: its watcher reads `mnemonic` during setup
+const mnemonic = ref('')
+const length = ref({
+  label: t('create_wallet.mnemonic.word_option', { count: 12 }),
+  value: '12',
+})
+
+watch(length, () => {
+  updateMnemonic()
+})
+
+const updateMnemonic = () => {
+  const bits =
+    length.value.value === '12' ? 128 : length.value.value === '18' ? 192 : 256
+  mnemonic.value = generateMnemonic(english, bits)
+}
+/**------------------------
  * Verify Indexes
  -------------------------*/
 
@@ -318,7 +352,8 @@ const sampleArray = (array: number[]) => {
 }
 
 interface VerifyItem {
-  originalIndex: number
+  /** Original word index as a string: words can repeat in a mnemonic. */
+  value: string
   label: string
 }
 interface VerifySample {
@@ -344,7 +379,7 @@ const generatedVerifySamples = computed<VerifySample[]>(() => {
     itemsIndexes.forEach(idx => usedIndexes.add(idx))
     const indexToVerify = itemsIndexes[0]
     const items = shuffleArray(itemsIndexes).map(idx => ({
-      originalIndex: idx,
+      value: String(idx),
       label: totalWords[idx],
     }))
 
@@ -360,9 +395,16 @@ const generatedVerifySamples = computed<VerifySample[]>(() => {
 /**------------------------
  * Selected Options
  -------------------------*/
-const sampleOneSelected = ref<VerifyItem | null>(null)
-const sampleTwoSelected = ref<VerifyItem | null>(null)
-const sampleThreeSelected = ref<VerifyItem | null>(null)
+const sampleOneSelected = ref('')
+const sampleTwoSelected = ref('')
+const sampleThreeSelected = ref('')
+
+// New samples mean new words: drop picks made against the previous ones
+watch(generatedVerifySamples, () => {
+  sampleOneSelected.value = ''
+  sampleTwoSelected.value = ''
+  sampleThreeSelected.value = ''
+})
 
 const verifyMnemonic = computed(() => {
   let isValid = false
@@ -372,35 +414,16 @@ const verifyMnemonic = computed(() => {
     sampleThreeSelected.value
   ) {
     isValid =
-      sampleOneSelected.value.originalIndex ===
-        generatedVerifySamples.value[0].indexToVerify &&
-      sampleTwoSelected.value.originalIndex ===
-        generatedVerifySamples.value[1].indexToVerify &&
-      sampleThreeSelected.value.originalIndex ===
-        generatedVerifySamples.value[2].indexToVerify
+      sampleOneSelected.value ===
+        String(generatedVerifySamples.value[0].indexToVerify) &&
+      sampleTwoSelected.value ===
+        String(generatedVerifySamples.value[1].indexToVerify) &&
+      sampleThreeSelected.value ===
+        String(generatedVerifySamples.value[2].indexToVerify)
   }
 
   return isValid
 })
-/**------------------------
- * Mnemonic phrase
- -------------------------*/
-
-const mnemonic = ref('')
-const length = ref({
-  label: t('create_wallet.mnemonic.word_option', { count: 12 }),
-  value: '12',
-})
-
-watch(length, () => {
-  updateMnemonic()
-})
-
-const updateMnemonic = () => {
-  const bits =
-    length.value.value === '12' ? 128 : length.value.value === '18' ? 192 : 256
-  mnemonic.value = generateMnemonic(english, bits)
-}
 
 onMounted(() => {
   updateMnemonic()

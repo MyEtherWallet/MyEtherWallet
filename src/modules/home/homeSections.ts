@@ -1,4 +1,5 @@
 import { defineAsyncComponent, type Component } from 'vue'
+import configs from '@/configs'
 
 export type HomeSectionVisibility = 'always' | 'connected' | 'unconnected'
 
@@ -10,6 +11,9 @@ export interface HomeSection {
   // title/subtitle header.
   titleKey?: string
   subtitleKey?: string
+  // Optional switch: the section, header included, is left out while this
+  // returns false.
+  isOn?: () => boolean
 }
 
 export const homeSections: HomeSection[] = [
@@ -25,6 +29,10 @@ export const homeSections: HomeSection[] = [
     visibleWhen: 'always',
     titleKey: 'homePage.offers.title',
     subtitleKey: 'homePage.offers.subtitle',
+    // Two of its three offers promote the rewards programs. With both programs
+    // switched off in configs the section goes, rather than show one card.
+    isOn: () =>
+      configs.MEW_REWARDS_API_ENABLED || configs.RWA_REWARDS_API_ENABLED,
   },
   {
     id: 'listings',

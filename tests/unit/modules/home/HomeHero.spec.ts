@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import configs from '@/configs'
 
 const i18n = createI18n({
   legacy: false,
@@ -84,9 +85,9 @@ vi.mock('@/modules/rwa_rewards/RwaHomeBanner.vue', () => ({
 }))
 vi.mock('@/modules/home/components/HeroWatchlistBanner.vue', () => ({
   default: {
-    emits: ['begin'],
+    emits: ['add'],
     template:
-      '<button data-test="hero-watchlist-banner" @click="$emit(\'begin\')" />',
+      '<button data-test="hero-watchlist-banner" @click="$emit(\'add\')" />',
   },
 }))
 vi.mock('@/modules/home/components/HomeWatchlistTable.vue', () => ({
@@ -108,10 +109,10 @@ vi.mock('@/modules/home/composables/useWatchlistRows', () => ({
     refresh: refreshWatchlist,
   }),
 }))
-vi.mock('@/modules/home/components/HomeWatchlistOnboardingDialog.vue', () => ({
+vi.mock('@/modules/home/components/AddToWatchlistDialog.vue', () => ({
   default: {
     props: ['isOpen'],
-    template: '<div data-test="onboarding-dialog" :data-open="isOpen" />',
+    template: '<div data-test="add-dialog" :data-open="isOpen" />',
   },
 }))
 
@@ -145,6 +146,21 @@ describe('HomeHero (MEW-2094)', () => {
     watchListedPerps.value = []
     watchlistRows.value = []
     isLoadingWatchlist.value = false
+    configs.RWA_REWARDS_API_ENABLED = true
+  })
+
+  it('shows the hold campaign banner while its API is on', () => {
+    expect(mountHero().find('[data-test="rwa-home-banner"]').exists()).toBe(
+      true,
+    )
+  })
+
+  it('leaves the hold campaign banner out while its API is switched off', () => {
+    configs.RWA_REWARDS_API_ENABLED = false
+
+    expect(mountHero().find('[data-test="rwa-home-banner"]').exists()).toBe(
+      false,
+    )
   })
 
   it('renders the portfolio card and two trending cards', () => {
@@ -176,7 +192,6 @@ describe('HomeHero (MEW-2094)', () => {
     const w = mountHero()
     expect(w.find('[data-test="hero-watchlist-banner"]').exists()).toBe(true)
     expect(w.find('[data-test="home-watchlist-table"]').exists()).toBe(false)
-    expect(w.find('[data-test="onboarding-dialog"]').exists()).toBe(true)
   })
 
   it('replaces the banner with the table once rows resolve', () => {
@@ -187,14 +202,12 @@ describe('HomeHero (MEW-2094)', () => {
     expect(w.find('[data-test="hero-watchlist-banner"]').exists()).toBe(false)
   })
 
-  it('opens the onboarding wizard when the banner emits begin', async () => {
+  it('opens the add-to-watchlist modal when the banner emits add', async () => {
     const w = mountHero()
-    expect(
-      w.find('[data-test="onboarding-dialog"]').attributes('data-open'),
-    ).toBe('false')
+    expect(w.find('[data-test="add-dialog"]').exists()).toBe(false)
     await w.find('[data-test="hero-watchlist-banner"]').trigger('click')
-    expect(
-      w.find('[data-test="onboarding-dialog"]').attributes('data-open'),
-    ).toBe('true')
+    expect(w.find('[data-test="add-dialog"]').attributes('data-open')).toBe(
+      'true',
+    )
   })
 })

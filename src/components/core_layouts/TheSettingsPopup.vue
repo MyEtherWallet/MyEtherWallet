@@ -2,23 +2,17 @@
   <div ref="containerRef" class="relative">
     <!-- Settings Button -->
     <app-btn-icon
+      size="m"
       :label="$t('menu.open-settings')"
-      width="w-10"
-      height="h-10"
       @click="togglePopup"
     >
-      <AppIcon name="cog-6-tooth" variant="filled" />
+      <AppIcon name="cog-6-tooth" />
     </app-btn-icon>
 
-    <!-- Headless network selector (mobile): owns the chain dialog. It renders
-         in front of the settings popup (z above the popup's z-[2101]) so the
-         popup stays open behind it. -->
-    <select-chain-for-app
-      v-if="isXS"
-      v-model:dialog-open="networkOpen"
-      dialog-z-index-overlay="z-[2110]"
-      dialog-z-index-container="z-[2120]"
-    >
+    <!-- Headless network selector (mobile): owns the chain dialog. AppModal
+         stacks above the settings popup's z-[2101] by default, so the popup
+         stays open behind it. -->
+    <select-chain-for-app v-if="isXS" v-model:dialog-open="networkOpen">
       <template #network-button><span class="hidden" /></template>
     </select-chain-for-app>
 
@@ -251,7 +245,6 @@
                       }}</span>
                       <app-tooltip
                         :text="$t('settings.usage_analytics_tooltip')"
-                        position="middle"
                       >
                         <AppIcon
                           name="question-mark-circle"
@@ -300,9 +293,8 @@
               <!-- Header: back + title -->
               <div class="flex items-center gap-2">
                 <app-btn-icon
+                  size="s"
                   :label="$t('common.back')"
-                  width="w-6"
-                  height="h-6"
                   @click="view = 'main'"
                 >
                   <AppIcon name="chevron-left" variant="filled" size="s" />
@@ -376,9 +368,8 @@
               <!-- Header: back + title -->
               <div class="flex items-center gap-2">
                 <app-btn-icon
+                  size="s"
                   :label="$t('common.back')"
-                  width="w-6"
-                  height="h-6"
                   @click="view = 'main'"
                 >
                   <AppIcon name="chevron-left" variant="filled" size="s" />
@@ -463,9 +454,8 @@
               <!-- Header: back + title -->
               <div class="flex items-center gap-2">
                 <app-btn-icon
+                  size="s"
                   :label="$t('common.back')"
-                  width="w-6"
-                  height="h-6"
                   @click="view = 'main'"
                 >
                   <AppIcon name="chevron-left" variant="filled" size="s" />
@@ -476,10 +466,9 @@
               </div>
 
               <!-- Search -->
-              <app-search-input
+              <app-searchbar
                 v-model="languageQuery"
-                size="compact"
-                bg-class="bg-background-default"
+                variant="default"
                 :placeholder="$t('common.search')"
               />
 
@@ -550,8 +539,8 @@ import { useCurrencyStore, SUPPORTED_CURRENCIES } from '@/stores/currencyStore'
 import { getFiatIcon } from '@/utils/fiatIcons'
 import AppBtnIcon from '@/components/AppBtnIcon.vue'
 import AppTokenLogo from '@/components/AppTokenLogo.vue'
-import AppTooltip from '@/components/AppTooltip.vue'
-import AppSearchInput from '@/components/AppSearchInput.vue'
+import AppTooltip from '@/components/tooltip/AppTooltip.vue'
+import AppSearchbar from '@/components/AppSearchbar.vue'
 import SelectChainForApp from '@/components/select_chain/SelectChainForApp.vue'
 
 import AppIcon from '@/components/icon/AppIcon.vue'

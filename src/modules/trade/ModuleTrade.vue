@@ -1,15 +1,13 @@
 <template>
   <div
-    class="flex flex-col -mx-4 -mb-6 sm:-mt-6 min-h-[calc(100%+24px)] sm:min-h-[calc(100%+48px)]"
+    class="flex flex-col -mx-4 -mb-6 min-h-[calc(100%+24px)]"
   >
-    <div class="flex flex-col gap-1 pt-8 px-5 w-full max-w-[540px] mx-auto">
-      <p class="text-s-20 font-bold leading-[22px] tracking-[-0.4px]">
-        {{ $t('trade.title') }}
-      </p>
-      <p class="text-s-12 text-text-subtle leading-[18px]">
-        {{ $t('trade.subtitle') }}
-      </p>
-    </div>
+    <app-content-group
+      :title="$t('trade.title')"
+      :description="$t('trade.subtitle')"
+      size="l"
+      class="sm:pt-2 px-5 w-full max-w-[540px] mx-auto"
+    />
     <div
       :class="[
         'static w-full flex flex-col items-center justify-items-stretch gap-3 p-5',
@@ -116,10 +114,14 @@
             v-model:amount="fromAmount"
             v-model:selected-token="fromTokenModel"
             v-model:error="fromAmountError"
+            v-model:busy="isFromAmountBusy"
+            v-model:error-visible="isFromAmountErrorVisible"
             side="sell"
             :external-loading="isLoading || !swapLoaded"
             :fiat-loading="isLoadingQuote"
             :balance-error="isInsufficientBalanceError"
+            :inline-error="isDecimalsError"
+            :feedback-error="isOipMinimumError"
             :tokens="fromTokens"
             :show-balance="isWalletConnected"
             :network-name="selectedFromChain?.name"
@@ -130,12 +132,12 @@
             @select:token="onFromTokenSelected"
           />
 
-          <div class="relative h-0 z-10 flex justify-center">
+          <div class="relative z-10 h-2 flex items-center justify-center">
             <div
               aria-hidden="true"
-              class="absolute top-1.5 -translate-y-1/2 bg-background-default border-4 border-white rounded-12 p-2.5"
+              class="absolute size-8 flex items-center justify-center rounded-full bg-background-alternative text-icon-brand"
             >
-              <AppIcon name="arrow-down" variant="filled" size="s" />
+              <AppIcon name="arrow-down" size="xxs" />
             </div>
           </div>
 
@@ -150,55 +152,51 @@
             :network-name="selectedFromChain?.name"
             :is-pristine="isPristine"
             :disabled-tokens="disabledTokenAddresses"
-            class="mt-3"
             @select:token="onToTokenSelected"
           />
         </div>
       </div>
 
       <!-- Error Display -->
-      <div
+      <AppBanner
         v-if="!isLoading && displayGeneralError && !isPairUnavailable"
+        type="alert"
+        :description="displayGeneralError"
         :class="blockedClass"
-        class="w-full max-w-[340px] p-4 bg-background-error-subtle border border-border-error rounded-12 mb-2 max-h-[120px] overflow-y-auto"
-      >
-        <p class="text-text-error text-s-14 text-center break-words">
-          {{ displayGeneralError }}
-        </p>
-      </div>
+        class="w-full max-w-[340px] mb-2 max-h-[120px] overflow-y-auto"
+      />
 
       <!-- Asset Not Tradeable Warning (only show when a session is open) -->
-      <div
+      <AppBanner
         v-if="
           !isLoading &&
           isTradingSessionOpen &&
           !isSelectedAssetTradeable &&
           nonTradeableAssetMessage
         "
+        type="warning"
         :class="blockedClass"
-        class="w-full max-w-[340px] p-4 bg-background-warning-subtle border border-border-warning rounded-12 mb-2"
+        class="w-full max-w-[340px] mb-2"
       >
-        <p class="text-text-warning text-s-14 text-center">
-          <app-token-symbol
-            :symbol="toTokenSelected?.symbol || 'UNKNOWN'"
-            :address="
-              toTokenSelected && selectedFromChain
-                ? {
-                    address: toTokenSelected.address,
-                    network: selectedFromChain.name,
-                  }
-                : undefined
-            "
-            :has-gradient="false"
-            class="inline-flex !text-s-14"
-          />
-          {{
-            $t('trade.asset_not_tradable', { reason: nonTradeableAssetMessage })
-          }}
-        </p>
-      </div>
+        <app-token-symbol
+          :symbol="toTokenSelected?.symbol || 'UNKNOWN'"
+          :address="
+            toTokenSelected && selectedFromChain
+              ? {
+                  address: toTokenSelected.address,
+                  network: selectedFromChain.name,
+                }
+              : undefined
+          "
+          :has-gradient="false"
+          class="inline-flex !text-s-14"
+        />
+        {{
+          $t('trade.asset_not_tradable', { reason: nonTradeableAssetMessage })
+        }}
+      </AppBanner>
 
-      <div class="w-full max-w-[340px] transition-all duration-300">
+      <div class="w-full max-w-[340px] mt-2 transition-all duration-300">
         <app-base-button
           v-if="!isWalletConnected || isWatchOnly"
           class="w-full"
@@ -214,50 +212,27 @@
               source="trade"
               class="mb-5 -mt-1"
             />
-            <button
-              v-else-if="isTradeDisabled"
-              type="button"
-              disabled
-              class="w-full h-12 flex items-center justify-center rounded-24 bg-background-default text-text-muted text-s-16 font-semibold leading-[22px] tracking-[-0.32px]"
-            >
-              {{ ctaDisabledLabel }}
-            </button>
             <app-base-button
               v-else
-              class="w-full !font-semibold !py-[13px] text-s-16 leading-[22px] tracking-[-0.32px]"
+              class="w-full"
+              :disabled="isTradeDisabled && !isCtaLoading"
+              :is-loading="isCtaLoading"
               @click="startTradeFlow"
             >
-              {{ $t('trade.review_trade') }}
+              {{
+                isTradeDisabled ? ctaDisabledLabel : $t('trade.review_trade')
+              }}
             </app-base-button>
           </transition>
 
-          <div
+          <AppBanner
             v-if="isPairUnavailable && isTradingSessionOpen"
-            class="flex items-start gap-3 w-full mt-3 px-4 py-3 rounded-12 bg-warning-subtle"
-          >
-            <AppIcon
-              name="exclamation-triangle"
-              variant="filled"
-              size="s"
-              class="flex-none text-text-warning"
-            />
-            <p class="text-s-14 leading-[20px] text-black">
-              {{ $t('trade.pair_unavailable.notice') }}
-            </p>
-          </div>
+            type="warning"
+            :description="$t('trade.pair_unavailable.notice')"
+            class="w-full mt-3"
+          />
         </div>
       </div>
-    </div>
-
-    <div v-if="showHelpLink" class="mt-auto flex justify-center px-5 pb-5">
-      <a
-        href="https://help.myetherwallet.com/en/article/what-is-gas"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="flex h-10 items-center px-3 rounded-24 text-text-brand text-s-14 font-semibold tracking-[-0.28px] hoverNoBG"
-      >
-        {{ $t('trade.need_help') }}
-      </a>
     </div>
 
     <!-- Trade Quote Modal -->
@@ -300,6 +275,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import AppBaseButton from '@/components/AppBaseButton.vue'
+import AppContentGroup from '@components/content_group/AppContentGroup.vue'
 import TradeAmountCard from './components/TradeAmountCard.vue'
 import TradeMarketStatusPill from './components/TradeMarketStatusPill.vue'
 import TradeReviewModal from './components/TradeReviewModal.vue'
@@ -311,6 +287,7 @@ import AppTokenSymbol from '@/components/AppTokenSymbol.vue'
 import AppNoChainBalance from '@/components/AppNoChainBalance.vue'
 import AppUnavailableCard from '@/components/AppUnavailableCard.vue'
 import AppLearnMoreLink from '@/components/AppLearnMoreLink.vue'
+import AppBanner from '@/components/banner/AppBanner.vue'
 import { MAIN_TOKEN_CONTRACT } from '@/stores/walletStore'
 import { useTradeModule } from './composables/useTradeModule'
 
@@ -355,8 +332,12 @@ const {
   quoteRefreshFailed,
   refreshExpiredQuote,
   ctaDisabledLabel,
-  showHelpLink,
+  isFromAmountBusy,
+  isFromAmountErrorVisible,
+  isCtaLoading,
   isInsufficientBalanceError,
+  isDecimalsError,
+  isOipMinimumError,
   isPairUnavailable,
   pillStatus,
   untilText,

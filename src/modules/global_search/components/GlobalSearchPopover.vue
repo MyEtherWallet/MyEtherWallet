@@ -5,7 +5,7 @@
       :class="[
         'bg-white rounded-20 shadow-container z-20 overflow-hidden flex flex-col max-h-[80vh]',
         isCompact
-          ? 'fixed left-2 right-2 top-[72px] max-w-[420px] mx-auto'
+          ? 'fixed left-2 right-2 top-20 max-w-[420px] mx-auto'
           : 'absolute top-full left-0 mt-2 w-[480px]',
       ]"
     >
@@ -83,8 +83,8 @@ import { analytics, GlobalSearchEvent } from '@/analytics'
 import { useGlobalSearch } from '../composables/useGlobalSearch'
 import GlobalSearchSection from './GlobalSearchSection.vue'
 import RecentlyViewedChips from './RecentlyViewedChips.vue'
-
 import AppIcon from '@/components/icon/AppIcon.vue'
+
 const props = withDefaults(defineProps<{ isCompact?: boolean }>(), {
   isCompact: false,
 })

@@ -8,14 +8,15 @@ import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import i18n from '@/i18n'
 import TradeReviewModal from '@/modules/trade/components/TradeReviewModal.vue'
+import configs from '@/configs'
 import { analytics, TradeEvent } from '@/analytics'
 import type { QuoteOutputType } from '@/modules/trade/providers/oneinch_fusion/oneInchTypes'
 import type { NewTokenInfo } from '@/composables/useSwap'
 
-const AppDialogStub = {
-  props: { isOpen: { type: Boolean, default: false } },
+const AppModalStub = {
+  props: { modelValue: { type: Boolean, default: false }, title: String },
   template:
-    '<div v-if="isOpen"><slot name="title" /><slot name="content" /></div>',
+    '<div v-if="modelValue">{{ title }}<slot name="header" /><slot /></div>',
 }
 
 const usdt = {
@@ -63,7 +64,7 @@ const mountModal = (props: Record<string, unknown> = {}) =>
     },
     global: {
       plugins: [i18n, pinia],
-      stubs: { AppDialog: AppDialogStub, RewardsTradeConfirmationBanner: true },
+      stubs: { AppModal: AppModalStub, RewardsTradeConfirmationBanner: true },
     },
   })
 
@@ -129,5 +130,34 @@ describe('TradeReviewModal', () => {
     const modal = mountModal()
     await modal.setProps({ isOpen: false })
     expect(trackSpy).toHaveBeenCalledWith(TradeEvent.OFFER_DECLINED)
+  })
+})
+
+describe('TradeReviewModal — rewards banner', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    pinia = createPinia()
+    setActivePinia(pinia)
+    configs.MEW_REWARDS_API_ENABLED = false
+    configs.RWA_REWARDS_API_ENABLED = false
+  })
+
+  const banner = () =>
+    mountModal().find('rewards-trade-confirmation-banner-stub').exists()
+
+  it('is left out while both rewards programs are switched off', () => {
+    expect(banner()).toBe(false)
+  })
+
+  it('is shown while the trade rewards program is on', () => {
+    configs.MEW_REWARDS_API_ENABLED = true
+
+    expect(banner()).toBe(true)
+  })
+
+  it('is shown while the hold campaign is on', () => {
+    configs.RWA_REWARDS_API_ENABLED = true
+
+    expect(banner()).toBe(true)
   })
 })

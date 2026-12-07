@@ -2,16 +2,15 @@
   <div>
     <div class="space-y-3 overflow-scroll max-h-[500px]">
       <!-- Category Filter -->
-      <app-btn-group
-        v-model:selected="selectedCategory"
-        :btn-list="categories"
-        size="xs"
-        has-full-width
+      <AppSegmentedControl
+        v-model="selectedCategory"
+        :items="categories"
+        size="small"
+        :label="$t('notifications_module.filter_label')"
+        full-width
       >
-        <template #btn-content="{ data }">
-          {{ $t(data.label) }}
-        </template>
-      </app-btn-group>
+        <template #label="{ item }">{{ $t(item.label) }}</template>
+      </AppSegmentedControl>
 
       <div
         v-for="(item, index) in filteredNotifications"
@@ -54,36 +53,39 @@
           @remove="removeNotification"
           @recover="recoverFunds"
         />
-        <hr
+        <app-divider
           v-if="index < filteredNotifications.length - 1"
-          class="border-t border-border-default mt-4"
+          class="mt-3 -mb-1"
         />
       </div>
       <empty-container v-if="!filteredNotifications.length" :text="emptyText" />
     </div>
     <div class="flex justify-center">
-      <app-btn-text
+      <app-base-button
+        type="link"
+        size="small"
         v-if="notificationsCount > 1"
         @click="deleteAllNotifications"
         class="text-text-brand text-s-14"
       >
         {{ $t('common.delete_all') }}
-      </app-btn-text>
+      </app-base-button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import AppBaseButton from '@/components/AppBaseButton.vue'
 import { ref, onUnmounted, watch, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 //Components
-import AppBtnGroup from '@/components/AppBtnGroup.vue'
+import AppSegmentedControl from '@components/segmented_control/AppSegmentedControl.vue'
 import TransactionContainer from './components/TransactionContainer.vue'
 import TradeOrderContainer from './components/TradeOrderContainer.vue'
 import SwapContainer from './components/SwapContainer.vue'
 import BridgeContainer from './components/BridgeContainer.vue'
 import EmptyContainer from './components/EmptyContainer.vue'
-import AppBtnText from '@/components/AppBtnText.vue'
+import AppDivider from '@/components/divider/AppDivider.vue'
 
 //Helpers
 import type { OrderStatusOutputType } from '@/modules/trade/providers/oneinch_fusion/oneInchTypes'
@@ -154,10 +156,10 @@ const categories: CategoryOption[] = [
   { value: 'bridge', label: 'notifications_module.filter_bridge' },
 ]
 
-const selectedCategory = ref<CategoryOption>(categories[0])
+const selectedCategory = ref<CategoryOption['value']>('all')
 
 const emptyText = computed<string | undefined>(() => {
-  const category = selectedCategory.value.value
+  const category = selectedCategory.value
   switch (category) {
     case 'trade':
       return t('notifications_module.empty_trade')
@@ -176,6 +178,19 @@ const emptyText = computed<string | undefined>(() => {
 const tradeOrdersStore = useTradeOrdersStore()
 const walletStore = useWalletStore()
 const toastStore = useToastStore()
+
+// Toast detail for a trade, swap or bridge: "0.1 ETH → 300 USDT", with each
+// side's network for a bridge ("0.1 ETH (Ethereum) → 0.1 ETH (Arbitrum)").
+type TradeSide = {
+  amount: Parameters<typeof formatFloatingPointValue>[0]
+  symbol: string
+  chain?: string
+}
+const tradeSummary = (from: TradeSide, to: TradeSide) => {
+  const side = ({ amount, symbol, chain }: TradeSide) =>
+    `${formatFloatingPointValue(amount).value} ${symbol}${chain ? ` (${chain})` : ''}`
+  return `${side(from)} → ${side(to)}`
+}
 const { walletAddress, wallet } = storeToRefs(walletStore)
 const { setTokens, setIsLoadingBalances } = walletStore
 const { selectedChain } = storeToRefs(useChainsStore())
@@ -215,7 +230,7 @@ const notificationsCount = computed(() => {
 // Clear all notifications via child component
 const deleteAllNotifications = () => {
   if (!walletAddress.value) return
-  switch (selectedCategory.value.value) {
+  switch (selectedCategory.value) {
     case 'trade':
       // Stop polling for trade orders
       Object.keys(pollIntervals).forEach(stopPolling)
@@ -357,13 +372,13 @@ const notifications = computed<NotificationItem[]>(() => {
 
 // Filter notifications based on selected category
 const filteredNotifications = computed<NotificationItem[]>(() => {
-  if (selectedCategory.value.value === 'all') {
+  if (selectedCategory.value === 'all') {
     return notifications.value
   }
-  if (selectedCategory.value.value === 'txs') {
+  if (selectedCategory.value === 'txs') {
     return notifications.value.filter(item => isTransactionNotification(item))
   }
-  if (selectedCategory.value.value === 'trade') {
+  if (selectedCategory.value === 'trade') {
     return notifications.value.filter(
       item =>
         !isTransactionNotification(item) &&
@@ -371,10 +386,10 @@ const filteredNotifications = computed<NotificationItem[]>(() => {
         !isBridgeNotification(item),
     )
   }
-  if (selectedCategory.value.value === 'swap') {
+  if (selectedCategory.value === 'swap') {
     return notifications.value.filter(item => isSwapNotification(item))
   }
-  if (selectedCategory.value.value === 'bridge') {
+  if (selectedCategory.value === 'bridge') {
     return notifications.value.filter(item => isBridgeNotification(item))
   }
   return notifications.value
@@ -504,7 +519,6 @@ const updateOrderStatus = (hash: string, status: OrderStatusOutputType) => {
     ) {
       toastStore.addToastMessage({
         id: `trade-completed-${hash}`,
-        variant: 'dark',
         text: t('trade.toast.trade_completed'),
         textSecondary: t('trade.toast.received_total', {
           amount: `${formatFloatingPointValue(finalAmount).value} ${order.toSymbol}`,
@@ -523,7 +537,6 @@ const updateOrderStatus = (hash: string, status: OrderStatusOutputType) => {
           ? {
               title: t('view_in_block_explorer'),
               url: getTradeExplorerLink(order.chainId, status.fills[0].txHash),
-              isButton: true,
             }
           : undefined,
       })
@@ -556,23 +569,11 @@ const updateOrderStatus = (hash: string, status: OrderStatusOutputType) => {
           status.status === 'cancelled'
             ? t('notifications_module.toast_trade_cancelled')
             : t('notifications_module.toast_trade_expired'),
+        textSecondary: tradeSummary(
+          { amount: order.fromAmount, symbol: order.fromSymbol },
+          { amount: order.expectedToAmount, symbol: order.toSymbol },
+        ),
         duration: 10000,
-        tradeInfo: {
-          fromToken: order.fromSymbol,
-          fromtTokenIcon: order.fromTokenIcon || '',
-          fromTokenIsStock: stocksStore.isStock(
-            order.fromTokenAddress || '',
-            order.chainName,
-          ),
-          fromAmount: formatFloatingPointValue(order.fromAmount).value,
-          toToken: order.toSymbol,
-          toTokenIcon: order.toTokenIcon || '',
-          toTokenIsStock: stocksStore.isStock(
-            order.toTokenAddress || '',
-            order.chainName,
-          ),
-          toAmount: formatFloatingPointValue(order.expectedToAmount).value,
-        },
       })
     }
   }
@@ -878,23 +879,24 @@ const updateNotificationStatus = (
           newStatus === 'confirmed'
             ? t('notifications_module.toast_swap_successful')
             : t('notifications_module.toast_swap_failed'),
+        textSecondary: tradeSummary(
+          { amount: swap.fromAmount, symbol: swap.fromSymbol },
+          { amount: swap.toAmount, symbol: swap.toSymbol },
+        ),
         duration: 10000,
-        tradeInfo: {
-          fromToken: swap.fromSymbol,
-          fromtTokenIcon: swap.fromTokenIcon || '',
-          fromTokenIsStock: stocksStore.isStock(
-            swap.fromTokenAddress || '',
-            swap.fromChainName,
-          ),
-          fromAmount: formatFloatingPointValue(swap.fromAmount).value,
-          toToken: swap.toSymbol,
-          toTokenIcon: swap.toTokenIcon || '',
-          toTokenIsStock: stocksStore.isStock(
-            swap.toTokenAddress || '',
-            swap.fromChainName,
-          ),
-          toAmount: formatFloatingPointValue(swap.toAmount).value,
-        },
+        // A confirmed swap leads with the received asset, like a completed trade.
+        tradeStatus:
+          newStatus === 'confirmed'
+            ? {
+                kind: 'completed',
+                toTokenIcon: swap.toTokenIcon || '',
+                toSymbol: swap.toSymbol,
+                toTokenIsStock: stocksStore.isStock(
+                  swap.toTokenAddress || '',
+                  swap.fromChainName,
+                ),
+              }
+            : undefined,
       })
     }
   } else if (type === 'bridge') {
@@ -933,24 +935,31 @@ const updateNotificationStatus = (
           newStatus === 'confirmed'
             ? t('notifications_module.toast_bridge_successful')
             : t('notifications_module.toast_bridge_failed'),
-        textSecondary: `${bridge.fromChainName} → ${bridge.toChainName}`,
+        textSecondary: tradeSummary(
+          {
+            amount: bridge.fromAmount,
+            symbol: bridge.fromSymbol,
+            chain: bridge.fromChainName,
+          },
+          {
+            amount: bridge.toAmount,
+            symbol: bridge.toSymbol,
+            chain: bridge.toChainName,
+          },
+        ),
         duration: 10000,
-        tradeInfo: {
-          fromToken: bridge.fromSymbol,
-          fromtTokenIcon: bridge.fromTokenIcon || '',
-          fromTokenIsStock: stocksStore.isStock(
-            bridge.fromTokenAddress || '',
-            bridge.fromChainName,
-          ),
-          fromAmount: formatFloatingPointValue(bridge.fromAmount).value,
-          toToken: bridge.toSymbol,
-          toTokenIcon: bridge.toTokenIcon || '',
-          toTokenIsStock: stocksStore.isStock(
-            bridge.toTokenAddress || '',
-            bridge.toChainName,
-          ),
-          toAmount: formatFloatingPointValue(bridge.toAmount).value,
-        },
+        tradeStatus:
+          newStatus === 'confirmed'
+            ? {
+                kind: 'completed',
+                toTokenIcon: bridge.toTokenIcon || '',
+                toSymbol: bridge.toSymbol,
+                toTokenIsStock: stocksStore.isStock(
+                  bridge.toTokenAddress || '',
+                  bridge.toChainName,
+                ),
+              }
+            : undefined,
       })
     }
   }

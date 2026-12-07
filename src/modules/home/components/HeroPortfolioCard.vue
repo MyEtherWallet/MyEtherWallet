@@ -17,7 +17,7 @@ import { truncateAddress } from '@/utils/filters'
 import { formatPercentageValue } from '@/utils/numberFormatHelper'
 import { ROUTES_MAIN } from '@/router/routeNames'
 import TheDepositDialog from '@/components/core_layouts/wallet/TheDepositDialog.vue'
-import AppTooltip from '@/components/AppTooltip.vue'
+import AppTooltip from '@/components/tooltip/AppTooltip.vue'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -169,7 +169,6 @@ const goToPortfolio = () => router.push({ name: ROUTES_MAIN.PORTFOLIO.NAME })
               ? t('homePage.hero.showBalance')
               : t('homePage.hero.hideBalance')
           "
-          position="middle"
         >
           <button
             type="button"
@@ -181,7 +180,7 @@ const goToPortfolio = () => router.push({ name: ROUTES_MAIN.PORTFOLIO.NAME })
             <AppIcon :name="hideBalances ? 'eye-slash' : 'eye'" />
           </button>
         </AppTooltip>
-        <AppTooltip :text="t('homePage.hero.refreshTooltip')" position="middle">
+        <AppTooltip :text="t('homePage.hero.refreshTooltip')">
           <button
             type="button"
             data-test="hero-refresh"
@@ -222,7 +221,6 @@ const goToPortfolio = () => router.push({ name: ROUTES_MAIN.PORTFOLIO.NAME })
                   ? t('homePage.hero.addressCopied')
                   : t('homePage.hero.copyAddress')
               "
-              position="middle"
             >
               <button
                 type="button"
@@ -276,14 +274,16 @@ const goToPortfolio = () => router.push({ name: ROUTES_MAIN.PORTFOLIO.NAME })
           {{ t('homePage.hero.ownTotal') }}
           <!-- Refresh with existing assets: skeleton only the amount, keep the
                layout (no whole-card swap). `whitespace-nowrap` keeps the masked
-               value from wrapping onto its own line in hidden mode. -->
+               value from wrapping onto its own line in hidden mode. v-show, not
+               v-if: a browser translator rewrites this sentence and detaches the
+               spans, and a v-if swap then crashed Vue (APP-MEW-WEB-1QA). -->
           <span
-            v-if="isLoadingBalances"
+            v-show="isLoadingBalances"
             data-test="hero-amount-skeleton"
             class="ml-2 inline-block h-[30px] w-20 animate-pulse rounded-lg bg-background-skeleton align-middle min-[768px]:h-[46px] min-[768px]:w-32"
           />
           <span
-            v-else
+            v-show="!isLoadingBalances"
             class="whitespace-nowrap"
             :class="hideBalances ? 'text-text-placeholder' : 'text-text-brand'"
             >{{ totalText }}</span

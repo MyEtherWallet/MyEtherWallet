@@ -47,12 +47,14 @@ import type {
   GetWebTokenInfo,
 } from '@/mew_api/types'
 import { prepareTransactionRequest } from 'viem/actions'
-import { isSignableWallet } from '@/utils/walletUtils'
+import { AbandonedSignError } from '@/utils/signSession'
+import { sendFromWallet } from '@/utils/walletSend'
 import {
   isExpectedTradeError,
   REPORTABLE_CLIENT_STATUSES,
 } from '@/modules/trade/common/expectedTradeError'
 import { getAPIPath } from '@/utils/constructAPIPath'
+import configs from '@/configs'
 import i18n from '@/i18n'
 export type HardcodedTokenInfo = {
   address: string
@@ -76,13 +78,22 @@ const FUSION_ERROR_COPY: Record<string, string> = {
   MARKET_CLOSED: 'trade.error.market-closed',
 }
 
+// Ondo's rate limit on the 1inch client. Matched by description: its `code`
+// is unknown until one is captured in Sentry (see getQuote).
+const PROVIDER_RATE_LIMIT_PATTERN = /rps budget exhausted/i
+
+const fusionErrorBody = (e: unknown): ErrorBody | undefined =>
+  e && typeof e === 'object' && 'response' in e
+    ? ((e as AxiosError).response?.data as ErrorBody | undefined)
+    : undefined
+
 export const fusionErrorMessage = (e: unknown): string | null => {
-  const data =
-    e && typeof e === 'object' && 'response' in e
-      ? ((e as AxiosError).response?.data as ErrorBody | undefined)
-      : undefined
+  const data = fusionErrorBody(e)
   const localized = data?.code ? FUSION_ERROR_COPY[data.code] : undefined
   if (localized) return i18n.global.t(localized)
+  if (data?.description && PROVIDER_RATE_LIMIT_PATTERN.test(data.description)) {
+    return i18n.global.t('trade.error.provider-unavailable')
+  }
   return data?.description || null
 }
 
@@ -124,6 +135,12 @@ class OneInchFusion {
   private publicClient: PublicClient
   private chain: Chain
   private wallet: WalletInterface
+  /**
+   * True once the caller closed the modal this action belongs to (MEW-2694).
+   * Read after every wallet signature: one that arrives late is never
+   * broadcast or handed to the relayer.
+   */
+  private isAbandoned: () => boolean
 
   public static getSupportedChainNames() {
     return SUPPORTED_CHAINS.map(sc => sc.chainName)
@@ -169,20 +186,30 @@ class OneInchFusion {
     return results
   }
 
-  constructor(wallet: WalletInterface, chainId: number) {
+  constructor(
+    wallet: WalletInterface,
+    chainId: number,
+    options: { isAbandoned?: () => boolean } = {},
+  ) {
     const chainConfig = SUPPORTED_CHAINS.find(c => c.chainId === chainId)
     if (!chainConfig)
       throw new Error(i18n.global.t('trade.error.fusion-network-not-supported'))
     this.wallet = wallet
+    this.isAbandoned = options.isAbandoned ?? (() => false)
     this.publicClient = createPublicClient({
       transport: webSocket(chainConfig.node),
     })
-    this.web3Provider = new Web3ProviderConnector(wallet, this.publicClient)
+    this.web3Provider = new Web3ProviderConnector(
+      wallet,
+      this.publicClient,
+      this.isAbandoned,
+    )
     this.chain = chainConfig.chain
     this.httpConnector = new IsolatedAxiosConnector()
+
     this.sdk = new FusionSDK({
       network: chainId === 1 ? NetworkEnum.ETHEREUM : NetworkEnum.BINANCE,
-      url: 'https://fusion.1inch.io',
+      url: `${configs.MEW_WALLET_API}/v5/swap/oneinch/proxy/fusion`,
       blockchainProvider: this.web3Provider,
       httpProvider: this.httpConnector,
     })
@@ -216,8 +243,8 @@ class OneInchFusion {
       const raw = this.httpConnector.lastQuoteResponse
       const priceImpact =
         raw &&
-        raw.marketAmount === quote.marketReturn.toString() &&
-        typeof raw.priceImpactPercent === 'number'
+          raw.marketAmount === quote.marketReturn.toString() &&
+          typeof raw.priceImpactPercent === 'number'
           ? raw.priceImpactPercent
           : undefined
       return {
@@ -233,9 +260,8 @@ class OneInchFusion {
       }
     } catch (e: unknown) {
       const status = (e as AxiosError).response?.status
-      const fusionCode = (
-        (e as AxiosError).response?.data as ErrorBody | undefined
-      )?.code
+      const body = fusionErrorBody(e)
+      const fusionCode = body?.code
       const response = fusionErrorMessage(e)
       const rawMessage =
         e instanceof Error ? e.message : typeof e === 'string' ? e : ''
@@ -251,12 +277,14 @@ class OneInchFusion {
       // outage (isPairUnavailableError builds on this flag).
       const error = new Error(
         response ||
-          rawMessage ||
-          i18n.global.t('trade.error.failed-fetch-quote-1inch'),
+        rawMessage ||
+        i18n.global.t('trade.error.failed-fetch-quote-1inch'),
       ) as Error & {
         expectedClientError?: boolean
         transientNetworkError?: boolean
         fusionCode?: string
+        fusionStatus?: number
+        fusionDescription?: string
       }
       error.expectedClientError =
         typeof status === 'number' &&
@@ -264,6 +292,9 @@ class OneInchFusion {
         status < 500 &&
         !REPORTABLE_CLIENT_STATUSES.has(status)
       error.fusionCode = fusionCode
+      // Raw provider details for Sentry — the message may be localized copy.
+      error.fusionStatus = status
+      error.fusionDescription = body?.description
       // A transient axios "Network Error" (the 1inch request never completed —
       // no response received) is environmental noise, already surfaced to the
       // user; flag it so the caller skips Sentry reporting.
@@ -356,6 +387,7 @@ class OneInchFusion {
     } catch (e: unknown) {
       // Already carries everything the caller needs; do not flatten it.
       if (e instanceof NativeOrderUnsubmittedError) throw e
+      if (e instanceof AbandonedSignError) throw e
       // user rejection (EIP-1193 4001) and 1inch 4xx (expired quote / illiquid
       // pair / invalid order) — so the caller (confirmTrade) can surface them
       // to the user while skipping Sentry capture. The previous catch re-threw
@@ -403,7 +435,15 @@ class OneInchFusion {
     return false
   }
 
-  async setApproval(fromAddress: string, tokenAddress: string) {
+  /**
+   * `onSent` fires once the approval is broadcast, i.e. the wallet prompt is
+   * over and only the wait for it to mine is left.
+   */
+  async setApproval(
+    fromAddress: string,
+    tokenAddress: string,
+    onSent?: () => void,
+  ) {
     const hash = await this.signAndSend(fromAddress, {
       to: tokenAddress,
       data: encodeFunctionData({
@@ -417,6 +457,7 @@ class OneInchFusion {
         ],
       }),
     })
+    onSent?.()
     return this.publicClient
       .waitForTransactionReceipt({ hash: hash as `0x${string}` })
       .then(res => {
@@ -535,19 +576,13 @@ class OneInchFusion {
     const serialized = serializeTransaction(
       tx as Parameters<typeof serializeTransaction>[0],
     )
-    if (isSignableWallet(this.wallet)) {
-      if (!this.wallet.SignTransaction) {
-        throw new Error('The connected wallet cannot sign transactions')
-      }
-      const signedTx = await this.wallet.SignTransaction(serialized)
-      return this.publicClient.sendRawTransaction({
-        serializedTransaction: signedTx.signed,
-      })
-    }
-    if (!this.wallet.SendTransaction) {
-      throw new Error('The connected wallet cannot send transactions')
-    }
-    return this.wallet.SendTransaction(serialized)
+    return sendFromWallet(this.wallet, serialized, {
+      isAbandoned: this.isAbandoned,
+      broadcast: signedTx =>
+        this.publicClient.sendRawTransaction({
+          serializedTransaction: signedTx,
+        }),
+    })
   }
 }
 

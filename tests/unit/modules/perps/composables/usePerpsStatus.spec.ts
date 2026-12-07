@@ -12,6 +12,7 @@ const { getStatus, setServiceUnavailable } = vi.hoisted(() => ({
   ),
   setServiceUnavailable: vi.fn(),
 }))
+const captureException = vi.hoisted(() => vi.fn())
 
 // Mocked so the spec never constructs the real client (and never hits the API).
 vi.mock('@/modules/perps/configs', () => ({
@@ -20,6 +21,10 @@ vi.mock('@/modules/perps/configs', () => ({
     setServiceUnavailable: (unavailable: boolean) =>
       setServiceUnavailable(unavailable),
   },
+}))
+
+vi.mock('@sentry/vue', () => ({
+  captureException: (...args: unknown[]) => captureException(...args),
 }))
 
 import { PerpsHttpError } from '@/modules/perps/sdk/client'
@@ -46,6 +51,7 @@ describe('usePerpsStatus', () => {
     setActivePinia(createPinia())
     getStatus.mockReset()
     setServiceUnavailable.mockClear()
+    captureException.mockClear()
     respondsOk()
   })
 
@@ -174,6 +180,27 @@ describe('usePerpsStatus', () => {
     second.stop()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(getStatus).toHaveBeenCalledTimes(3)
+  })
+
+  describe('reporting to Sentry', () => {
+    it('does not report a 403: the API refused this client (geo block), it is not down', async () => {
+      respondsWith(403)
+      const { statusCode, isServiceUnavailable } = usePerpsStatus()
+
+      await fetchPerpsStatus()
+
+      expect(statusCode.value).toBe(403)
+      expect(isServiceUnavailable.value).toBe(false)
+      expect(captureException).not.toHaveBeenCalled()
+    })
+
+    it('still reports a server error', async () => {
+      respondsWith(502)
+
+      await fetchPerpsStatus()
+
+      expect(captureException).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('gating the rest of the perps client', () => {

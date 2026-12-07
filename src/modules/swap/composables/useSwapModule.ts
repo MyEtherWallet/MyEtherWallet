@@ -1,12 +1,23 @@
-import { ref, computed, watch, nextTick, type Ref, type ComputedRef } from 'vue'
+import {
+  ref,
+  computed,
+  watch,
+  nextTick,
+  onScopeDispose,
+  type Ref,
+  type ComputedRef,
+} from 'vue'
 import { storeToRefs } from 'pinia'
 import BigNumber from 'bignumber.js'
 import { useI18n } from 'vue-i18n'
-import { useDebounceFn } from '@vueuse/core'
+import { until, useDebounceFn } from '@vueuse/core'
 import { useWalletStore, MAIN_TOKEN_CONTRACT } from '@/stores/walletStore'
 import { useSwapStore, type NewTokenInfo } from '@/stores/swapStore'
 import { useMaxAmount } from '@/composables/useMaxAmount'
-import { isExpectedSwapQuoteError } from '@/modules/swap/swapErrors'
+import {
+  getLocalizedSwapQuoteError,
+  isExpectedSwapQuoteError,
+} from '@/modules/swap/swapErrors'
 import {
   smallestMinFromDisplay,
   resolveServableMinDisplay,
@@ -14,8 +25,12 @@ import {
   meetsOutputFloor,
   inputForOutputFloor,
 } from '@/modules/swap/swapMinAmount'
+import {
+  isPriceImpactTooHigh,
+  quotePriceImpact,
+} from '@/modules/swap/swapPriceImpact'
 import { useBlockedContent } from '@/composables/useBlockedContent'
-import { useSwapForm } from './useSwapForm'
+import { useSwapForm, type InitiatedSwap } from './useSwapForm'
 import { useChainsStore } from '@/stores/chainsStore'
 import { useGlobalStore } from '@/stores/globalStore'
 import { useInputStore } from '@/stores/inputStore'
@@ -37,6 +52,10 @@ import { useSwapQuote } from './useSwapQuote'
 import { useSwapGasFee } from './useSwapGasFee'
 import { useSwapExecution } from './useSwapExecution'
 import { useSwapAnalytics } from './useSwapAnalytics'
+
+// The library returns no expiry for a quote, so the review modal re-quotes on
+// this fixed window.
+const SWAP_QUOTE_TTL_MS = 5 * 60 * 1000
 
 const getErrorMessage = (error: unknown, fallback: string): string => {
   if (error instanceof Error && error.message) return error.message
@@ -81,13 +100,14 @@ import {
 import { ToastType } from '@/types/notification'
 import configs from '@/configs'
 import {
-  isSignableWallet,
   isUserRejectionError,
   isInsufficientFundsError,
 } from '@/utils/walletUtils'
 import { SENTRY_MODULE_TAGS } from '@/sentry/constants'
 import { hydrateTokenBalances } from '@/utils/tokenBalance'
 import { reportModuleError } from '@/utils/reportModuleError'
+import { createSignSession } from '@/utils/signSession'
+import { signForSend, signsWithoutSending } from '@/utils/walletSend'
 interface SwapModuleBindings {
   supportedNetwork: Ref<boolean>
   swapLoaded: Ref<boolean>
@@ -112,10 +132,14 @@ interface SwapModuleBindings {
   swapInfo: Ref<ProviderSwapResponse | null>
   swapGasFeeQuote: Ref<QuotesResponse | undefined>
   txHash: Ref<HexPrefixedString>
+  initiatedSwap: Ref<InitiatedSwap | null>
   bestSwapLoadingOpen: Ref<boolean>
   bestOfferSelectionOpen: Ref<boolean>
   swapInitiatedOpen: Ref<boolean>
   txProceeding: Ref<boolean>
+  quoteExpiresAt: Ref<number | null>
+  quoteRefreshFailed: Ref<boolean>
+  refreshExpiredQuote: () => Promise<void>
   isSwapView: ComputedRef<boolean>
   isCrossChain: ComputedRef<boolean>
   parsedFromTokens: ComputedRef<NewTokenInfo[]>
@@ -130,18 +154,19 @@ interface SwapModuleBindings {
   fromLoadingState: ComputedRef<boolean>
   fromAmountError: ComputedRef<string>
   toAmountError: ComputedRef<string>
-  priceImpact: ComputedRef<number>
+  priceImpact: ComputedRef<number | null>
   priceImpactTooHigh: ComputedRef<boolean>
+  priceImpactUnknown: ComputedRef<boolean>
   isSwapDisabled: ComputedRef<boolean>
   swapFeeError: ComputedRef<string | undefined>
-  isInternalWallet: () => boolean
-  handleMaxClick: () => void
+  /** MAX availability: any wallet on a token, internal wallets on native. */
+  canUseMax: () => boolean
+  /** Max (100) or a % preset of the from balance. */
+  handleMaxClick: (percentage?: number) => void
   switchGlobalNetwork: (chain: Chain) => void
-  clearValues: () => void
   validateToAddress: () => Promise<void>
   proceedWithSwap: (quoteId: string) => Promise<void>
   swapButton: () => Promise<void>
-  cancelSwap: () => void
   setToChain: (chain: Chain) => void
   connectWalletForSwap: () => void
   bindWatchers: () => void
@@ -150,7 +175,6 @@ interface SwapModuleBindings {
 
 export function useSwapModule(): SwapModuleBindings {
   const isDevMode = configs.IS_DEV_MODE
-  const MAX_PRICE_IMPACT = 10
   // --- Stores ---
   const walletMenu = useWalletMenuStore()
   const { walletPanel } = storeToRefs(walletMenu)
@@ -216,6 +240,7 @@ export function useSwapModule(): SwapModuleBindings {
     swapInfo,
     swapGasFeeQuote,
     txHash,
+    initiatedSwap,
     localToTokens,
     isLoadingQuotes,
     bestSwapLoadingOpen,
@@ -399,20 +424,20 @@ export function useSwapModule(): SwapModuleBindings {
     return ''
   })
 
-  const priceImpact = computed(() => {
-    const fromAmt = parseFloat(fromAmount.value)
-    const toAmt = parseFloat(toAmount.value)
-    const fromPrice = fromTokenSelected.value?.price || 0
-    const toPrice = toTokenSelected.value?.price || 0
-    if (!fromAmt || !toAmt || !fromPrice || !toPrice) return 0
-    const fromValue = fromAmt * fromPrice
-    const toValue = toAmt * toPrice
-    return ((fromValue - toValue) / fromValue) * 100
-  })
-
-  const priceImpactTooHigh = computed(
-    () => priceImpact.value > MAX_PRICE_IMPACT,
+  const priceImpact = computed(() =>
+    quotePriceImpact(
+      providers.value[0],
+      fromTokenSelected.value,
+      toTokenSelected.value,
+    ),
   )
+
+  const priceImpactTooHigh = computed(() =>
+    isPriceImpactTooHigh(priceImpact.value),
+  )
+
+  // A token without a price leaves the impact unknown: warn, don't block.
+  const priceImpactUnknown = computed(() => priceImpact.value === null)
 
   const isSwapDisabled = computed(
     () =>
@@ -467,39 +492,44 @@ export function useSwapModule(): SwapModuleBindings {
     return gasFee + additionalFees
   }
 
-  const { setMaxAmount, resetMaxState, isInternalWallet, isMaxSelected } =
-    useMaxAmount({
-      getBalance: () => {
-        if (!fromTokenSelected.value) return 0n
-        const tokenParams = getTokenBalanceParams(fromTokenSelected.value)
-        return tokenParams.totalBalance
-      },
-      getDecimals: () => fromTokenSelected.value?.decimals ?? 18,
-      getEstimatedFee: () => (selectedQuote.value ? getSwapFee() : 0n),
-      isNativeToken: () => isMainTokenAddress(fromTokenSelected.value?.address),
-      isTokenSelected: () => !!fromTokenSelected.value,
-      getAmount: () => fromAmount.value,
-      onAmountChange: value => {
-        fromAmount.value = String(value)
-      },
-      markFormDirty,
-      resetFormPristine: resetPristine,
-      getTokenIdentifier: () => fromTokenSelected.value?.address,
-      getDependencies: () => [
-        fromTokenSelected.value?.balance,
-        swapGasFeeQuote.value?.fees?.[gasPriceType.value]?.nativeValue ||
-          swapGasFeeQuote.value?.fees?.[gasPriceType.value]?.nativeFeeTotal,
-        selectedQuote.value?.additionalNativeFees?.toString(),
-      ],
-    })
+  const {
+    setMaxAmount,
+    resetMaxState,
+    canUseMax,
+    isMaxSelected,
+    selectedPercentage,
+  } = useMaxAmount({
+    getBalance: () => {
+      if (!fromTokenSelected.value) return 0n
+      const tokenParams = getTokenBalanceParams(fromTokenSelected.value)
+      return tokenParams.totalBalance
+    },
+    getDecimals: () => fromTokenSelected.value?.decimals ?? 18,
+    getEstimatedFee: () => (selectedQuote.value ? getSwapFee() : 0n),
+    isNativeToken: () => isMainTokenAddress(fromTokenSelected.value?.address),
+    isTokenSelected: () => !!fromTokenSelected.value,
+    getAmount: () => fromAmount.value,
+    onAmountChange: value => {
+      fromAmount.value = String(value)
+    },
+    markFormDirty,
+    resetFormPristine: resetPristine,
+    getTokenIdentifier: () => fromTokenSelected.value?.address,
+    getDependencies: () => [
+      fromTokenSelected.value?.balance,
+      swapGasFeeQuote.value?.fees?.[gasPriceType.value]?.nativeValue ||
+        swapGasFeeQuote.value?.fees?.[gasPriceType.value]?.nativeFeeTotal,
+      selectedQuote.value?.additionalNativeFees?.toString(),
+    ],
+  })
 
-  const handleMaxClick = (): void => {
-    if (isMaxSelected.value) return
+  const handleMaxClick = (percentage = 100): void => {
+    if (isMaxSelected.value && selectedPercentage.value === percentage) return
     // Discard any prior quote/fee so the new max is calculated against the full
     // balance, not against a fee that was estimated for a smaller manual amount.
     selectedQuote.value = undefined
     swapGasFeeQuote.value = undefined
-    setMaxAmount()
+    setMaxAmount(percentage)
   }
 
   const switchGlobalNetwork = (chain: Chain) => {
@@ -541,7 +571,27 @@ export function useSwapModule(): SwapModuleBindings {
   }
   // --- Swap Logic & Transactions ---
 
-  const handleBitcoinTransaction = async (quoteId: string) => {
+  // Closing the offer modal while the wallet is still waiting abandons that
+  // swap: a reply that lands later prompts no further tx and opens nothing
+  // (MEW-2694). The modal resets its own loading state on close.
+  const swapSession = createSignSession()
+  // Signing keeps its own flag: the selectedQuote watcher also drives
+  // txProceeding and would clear it mid-signature. An abandoned swap is no
+  // longer signing, however long its wallet prompt stays open.
+  let isSigning = false
+  watch(bestOfferSelectionOpen, open => {
+    if (open) return
+    swapSession.abandon()
+    isSigning = false
+  })
+  // Leaving the swap view abandons it the same way (the modal unmounts
+  // without emitting a close).
+  onScopeDispose(swapSession.abandon)
+
+  const handleBitcoinTransaction = async (
+    quoteId: string,
+    isAbandoned: () => boolean,
+  ) => {
     const txCtx = wallet.value
     if (!txCtx) return
 
@@ -549,6 +599,7 @@ export function useSwapModule(): SwapModuleBindings {
       priority: gasPriceType.value as GasPriceType,
       quoteId: quoteId,
     })
+    if (isAbandoned()) return
 
     const isHardware =
       txCtx.getWalletType() !== WalletType.WAGMI &&
@@ -560,13 +611,17 @@ export function useSwapModule(): SwapModuleBindings {
       const signedTx = await txCtx.SignTransaction?.(
         signableTx.serialized as HexPrefixedString,
       )
+      if (isAbandoned()) return
       return txCtx.broadcastTransaction(
         signedTx?.signed as unknown as HexPrefixedString,
       )
     }
   }
 
-  const handleEvmTransaction = async (quoteId: string) => {
+  const handleEvmTransaction = async (
+    quoteId: string,
+    isAbandoned: () => boolean,
+  ) => {
     const txCtx = wallet.value
     if (!txCtx) return
 
@@ -580,17 +635,25 @@ export function useSwapModule(): SwapModuleBindings {
     let lastTxPromise
 
     for (const [index, tx] of txs.serialized.entries()) {
+      // An approval signed after the user closed the offer must not prompt
+      // the swap itself.
+      if (isAbandoned()) return
       const isLast = index === txs.serialized.length - 1
       if (!tx) continue
 
-      if (!isSignableWallet(txCtx)) {
+      const signOnly = await signsWithoutSending(txCtx)
+      // Closed while the wallet's capability was looked up.
+      if (isAbandoned()) return
+      if (!signOnly) {
         const broadcast = await txCtx.SendTransaction?.(tx as HexPrefixedString)
         if (isLast) lastTxPromise = broadcast
       } else {
-        const signedTx = await txCtx.SignTransaction?.(tx as HexPrefixedString)
-        const broadcast = txCtx.broadcastTransaction(
-          signedTx?.signed as unknown as HexPrefixedString,
-        )
+        // The wallet hands the signature back, so a signature for a closed
+        // offer stops here instead of being sent.
+        const send = await signForSend(txCtx, tx as HexPrefixedString, {
+          isAbandoned,
+        })
+        const broadcast = send()
         if (isLast) {
           // The caller awaits this one and surfaces its hash.
           lastTxPromise = broadcast
@@ -613,24 +676,48 @@ export function useSwapModule(): SwapModuleBindings {
   }
 
   const proceedWithSwap = async (quoteId: string) => {
+    const isAbandoned = swapSession.start()
+    isSigning = true
     txProceeding.value = true
     generalError.value = ''
     const analyticsPayload = getAnalyticsShared()
     analytics.trackSwapEvent(SwapEvent.OFFER_PROCEED, analyticsPayload)
+    // Read now, not after the signature: the wallet prompt can stay open for a
+    // while, and meanwhile balance polling / token-list refreshes / quote
+    // refetches mutate the form (`selectedQuote` gets cleared, amounts reset).
+    // The initiated modal must describe what was submitted, not what the form
+    // holds when the hash finally lands.
+    const submitted = {
+      fromChain: selectedChain.value,
+      toChain: selectedToChain.value,
+      selectedQuote: selectedQuote.value,
+      toAddress: toAddress.value,
+      fromAddress: userAddress.value,
+    }
     try {
       let txPromise: Promise<string> | undefined
 
       if (isBitcoinChain.value) {
         txPromise = handleBitcoinTransaction(
           quoteId,
+          isAbandoned,
         ) as unknown as Promise<string>
       } else {
-        txPromise = handleEvmTransaction(quoteId) as unknown as Promise<string>
+        txPromise = handleEvmTransaction(
+          quoteId,
+          isAbandoned,
+        ) as unknown as Promise<string>
       }
 
       if (txPromise) {
         const hash = await txPromise
+        if (isAbandoned()) return
         txHash.value = hash as HexPrefixedString
+        // Set before the modal opens so its open-watcher sees the full set.
+        initiatedSwap.value = {
+          ...submitted,
+          txHash: hash as HexPrefixedString,
+        }
         bestOfferSelectionOpen.value = false
         swapInitiatedOpen.value = true
         analytics.trackSwapEventStatus(SwapEventStatus.INITIATED, {
@@ -639,6 +726,7 @@ export function useSwapModule(): SwapModuleBindings {
         })
       }
     } catch (e: unknown) {
+      if (isAbandoned()) return
       const errorMessage = getErrorMessage(e, t('swap.toast.tx-sign-failed'))
       // Lowercased only for the substring checks below — the original casing is
       // what reaches the user, Sentry and analytics.
@@ -705,7 +793,12 @@ export function useSwapModule(): SwapModuleBindings {
         })
       }
     } finally {
-      txProceeding.value = false
+      // An abandoned swap leaves both alone: closing the modal already reset
+      // them, and a newer swap may have set them again.
+      if (!isAbandoned()) {
+        isSigning = false
+        txProceeding.value = false
+      }
     }
   }
 
@@ -860,7 +953,13 @@ export function useSwapModule(): SwapModuleBindings {
       bestOfferSelectionOpen.value = true
     } catch (e: unknown) {
       const errorMessage = getErrorMessage(e, t('swap.error.fetching-gas-fees'))
-      generalError.value = errorMessage
+      // The raw node / API text (addresses, wei amounts) is kept for analytics
+      // and Sentry; the user sees a localized, actionable message instead.
+      generalError.value =
+        getLocalizedSwapQuoteError(
+          errorMessage,
+          selectedChain.value?.currencyName,
+        ) ?? errorMessage
       // Expected, user-facing swap conditions (no route/quote, thin liquidity,
       // slippage / on-chain revert) surface via generalError; skip the Sentry
       // report to avoid noise. See Sentry APP-MEW-WEB-EV.
@@ -870,7 +969,7 @@ export function useSwapModule(): SwapModuleBindings {
       if (!isDevMode) {
         analytics.trackSwapEventError(SwapEventError.OFFER_ERROR, {
           ...analyticsPayload,
-          errorMsg: generalError.value,
+          errorMsg: errorMessage,
         })
       }
       reportModuleError({
@@ -878,7 +977,7 @@ export function useSwapModule(): SwapModuleBindings {
         title: 'SWAP: Error fetching gas fees',
         error: e,
         expected: isExpectedError,
-        extra: { errorMessage: generalError.value },
+        extra: { errorMessage },
       })
     } finally {
       bestSwapLoadingOpen.value = false
@@ -891,16 +990,17 @@ export function useSwapModule(): SwapModuleBindings {
     return isBitcoinChain.value ? swapForBtc() : swapForEvm()
   }
 
-  const cancelSwap = () => {
-    bestOfferSelectionOpen.value = false
-  }
-
   // Monotonic id so a superseded in-flight request can't apply its results or
   // clear the loading state over a newer one (requests can overlap despite the
   // debounce when the amount/pair changes mid-flight) — MEW-2293.
   let latestQuotesRequestId = 0
 
-  const fetchQuotes = async () => {
+  const quoteExpiresAt = ref<number | null>(null)
+
+  // `keepCurrent` re-quotes under the open review modal: the offers on screen
+  // stay until the new ones land, and the picked provider is kept if it still
+  // quotes.
+  const fetchQuotes = async ({ keepCurrent = false } = {}) => {
     if (!fromTokenSelected.value || !toTokenSelected.value || isSameToken.value)
       return
     // The debounced call reads the amount when it fires, not when it was
@@ -920,12 +1020,17 @@ export function useSwapModule(): SwapModuleBindings {
     const toToken = toTokenSelected.value
     const requestedFromAddress = userAddress.value
     const requestedToAddress = toAddress.value
+    const keptProvider = keepCurrent
+      ? selectedQuote.value?.quote.provider
+      : undefined
     isLoadingQuotes.value = true
-    providers.value = []
-    selectedQuote.value = undefined
+    if (!keepCurrent) {
+      providers.value = []
+      selectedQuote.value = undefined
+      toAmount.value = '0'
+    }
 
     generalError.value = ''
-    toAmount.value = '0'
     quotesError.value = false
     const analyticsPayload = getAnalyticsShared()
     try {
@@ -972,9 +1077,16 @@ export function useSwapModule(): SwapModuleBindings {
             quote =>
               BigInt(quote.minMax.minimumFrom.toString()) <= fromAmountBase,
           )
-        selectedQuote.value = providers.value[0] || undefined
+        selectedQuote.value =
+          providers.value.find(q => q.quote.provider === keptProvider) ||
+          providers.value[0] ||
+          undefined
+        if (providers.value.length > 0) {
+          quoteExpiresAt.value = Date.now() + SWAP_QUOTE_TTL_MS
+        }
         if (providers.value.length === 0) {
           quotesError.value = true
+          if (keepCurrent) closeExpiredReview()
           // Every returned quote reported a minimum above the entered amount, so
           // the amount is too low. The smallest declared minimum overstates the
           // real floor when a provider with an undeclared, fee-dependent floor
@@ -1071,6 +1183,37 @@ export function useSwapModule(): SwapModuleBindings {
   }
 
   const debounceFetchQuotes = useDebounceFn(fetchQuotes, 750)
+
+  // True while the review modal is force-closed after a failed re-quote, so the
+  // modal skips the OFFER_DECLINED a user close would fire.
+  const quoteRefreshFailed = ref(false)
+
+  const closeExpiredReview = () => {
+    if (!bestOfferSelectionOpen.value) return
+    quoteRefreshFailed.value = true
+    bestOfferSelectionOpen.value = false
+    providers.value = []
+    selectedQuote.value = undefined
+    toAmount.value = '0'
+    toastStore.addToastMessage({
+      type: ToastType.Error,
+      text: t('swap.error.fetching-quotes'),
+    })
+  }
+
+  const refreshExpiredQuote = async () => {
+    if (txProceeding.value || isSigning) return
+    await fetchQuotes({ keepCurrent: true })
+    // A newer request may have replaced this one; judge by the last to settle.
+    await until(isLoadingQuotes).toBe(false)
+    if (!bestOfferSelectionOpen.value || isSigning) return
+    // Fresh quotes carry a future expiry; one still in the past means the
+    // re-quote failed, and the modal would sit at 00:00 with Confirm disabled.
+    const expiresAt = quoteExpiresAt.value
+    if (selectedQuote.value && expiresAt !== null && expiresAt > Date.now())
+      return
+    closeExpiredReview()
+  }
 
   // --- Token Setup Methods ---
 
@@ -1283,6 +1426,7 @@ export function useSwapModule(): SwapModuleBindings {
     isSameToken,
     priceImpact,
     priceImpactTooHigh,
+    priceImpactUnknown,
     swapFeeError,
   })
   const swapQuoteFeature = useSwapQuote({
@@ -1305,6 +1449,10 @@ export function useSwapModule(): SwapModuleBindings {
   })
 
   const bindWatchers = () => {
+    watch(bestOfferSelectionOpen, isOpen => {
+      if (isOpen) quoteRefreshFailed.value = false
+    })
+
     // Sync swap/bridge pair to pairStore
     watch(fromTokenSelected, token => {
       if (isSwapView.value) {
@@ -1367,6 +1515,7 @@ export function useSwapModule(): SwapModuleBindings {
 
           // Cleanup
           txHash.value = '0x'
+          initiatedSwap.value = null
           providers.value = []
           clearValues()
         }
@@ -1474,15 +1623,23 @@ export function useSwapModule(): SwapModuleBindings {
           if (cancelled) return
           swapInfo.value = null
           swapGasFeeQuote.value = undefined
-          const errorMessage = getErrorMessage(err, 'Error fetching gas fees')
-          generalError.value = errorMessage
+          const errorMessage = getErrorMessage(
+            err,
+            t('swap.error.fetching-gas-fees'),
+          )
+          // Raw text goes to analytics / Sentry; the user gets a localized one.
+          generalError.value =
+            getLocalizedSwapQuoteError(
+              errorMessage,
+              selectedChain.value?.currencyName,
+            ) ?? errorMessage
           const isExpectedQuoteError =
             errorMessage === t('swap.error.pair-not-available') ||
             isExpectedSwapQuoteError(errorMessage)
           if (!isDevMode) {
             analytics.trackSwapEventError(SwapEventError.OFFER_ERROR, {
               ...analyticsPayload,
-              errorMsg: generalError.value,
+              errorMsg: errorMessage,
             })
           }
           reportModuleError({
@@ -1490,10 +1647,10 @@ export function useSwapModule(): SwapModuleBindings {
             title: 'SWAP: Error fetching gas fees on quote selection',
             error: err,
             expected: isExpectedQuoteError,
-            extra: { errorMessage: generalError.value },
+            extra: { errorMessage },
           })
         } finally {
-          if (!cancelled) txProceeding.value = false
+          if (!cancelled && !isSigning) txProceeding.value = false
         }
       },
       { deep: true },
@@ -1673,10 +1830,14 @@ export function useSwapModule(): SwapModuleBindings {
     swapInfo,
     swapGasFeeQuote,
     txHash,
+    initiatedSwap,
     bestSwapLoadingOpen,
     bestOfferSelectionOpen,
     swapInitiatedOpen,
     txProceeding,
+    quoteExpiresAt,
+    quoteRefreshFailed,
+    refreshExpiredQuote,
     isSwapView,
     isCrossChain,
     parsedFromTokens: swapTokensFeature.parsedFromTokens,
@@ -1693,16 +1854,15 @@ export function useSwapModule(): SwapModuleBindings {
     toAmountError: swapValidationFeature.toAmountError,
     priceImpact: swapValidationFeature.priceImpact,
     priceImpactTooHigh: swapValidationFeature.priceImpactTooHigh,
+    priceImpactUnknown: swapValidationFeature.priceImpactUnknown,
     isSwapDisabled: swapValidationFeature.isSwapDisabled,
     swapFeeError: swapValidationFeature.swapFeeError,
-    isInternalWallet,
+    canUseMax,
     handleMaxClick,
     switchGlobalNetwork,
-    clearValues,
     validateToAddress,
     proceedWithSwap: swapExecutionFeature.proceedWithSwap,
     swapButton: swapExecutionFeature.swapButton,
-    cancelSwap,
     setToChain,
     connectWalletForSwap,
     bindWatchers,

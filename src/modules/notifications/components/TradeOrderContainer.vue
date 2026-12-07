@@ -16,16 +16,18 @@
       >
         {{ formatCountdown(remainingTime) }}
       </span>
-      <div
-        :class="statusBadgeClass"
-        class="ml-2 px-2.5 py-[3px] rounded-full text-white uppercase text-s-9 tracking-sp-06 font-semibold"
+      <AppTag
+        :type="statusTag.type"
+        :variant="statusTag.variant"
+        :label="orderStatusLabel"
+        class="ml-2"
       >
-        <div
-          v-if="order.status === 'pending'"
-          class="bg-white w-1.5 h-1.5 rounded-full inline-flex animate-pulse"
-        ></div>
-        {{ orderStatusLabel }}
-      </div>
+        <template v-if="order.status === 'pending'" #leading>
+          <span
+            class="ml-1 bg-current w-1.5 h-1.5 rounded-full inline-flex animate-pulse"
+          ></span>
+        </template>
+      </AppTag>
     </div>
 
     <!-- From / To -->
@@ -138,26 +140,32 @@
     </div>
 
     <!-- Native order whose deposit landed but 1inch never accepted the order -->
-    <div v-if="order.status === 'unsubmitted'" class="mb-4">
-      <p class="text-s-12 text-text-error">
-        {{ $t('notifications_module.unsubmitted_note') }}
-      </p>
-      <app-base-button
-        size="small"
-        class="mt-2"
-        :disabled="recovering"
-        :is-loading="recovering"
-        @click="$emit('recover', order)"
-      >
-        {{
-          recovering
-            ? $t('notifications_module.recovering_funds')
-            : $t('notifications_module.recover_funds')
-        }}
-      </app-base-button>
-    </div>
+    <app-banner
+      v-if="order.status === 'unsubmitted'"
+      type="alert"
+      class="mb-4"
+      :description="$t('notifications_module.unsubmitted_note')"
+    >
+      <template #actions>
+        <app-base-button
+          size="small"
+          :disabled="recovering"
+          :is-loading="recovering"
+          @click="$emit('recover', order)"
+        >
+          {{
+            recovering
+              ? $t('notifications_module.recovering_funds')
+              : $t('notifications_module.recover_funds')
+          }}
+        </app-base-button>
+      </template>
+    </app-banner>
     <div class="flex justify-space-between items-center">
-      <app-btn-text
+      <app-base-button
+        type="tertiary"
+        surface="alternative"
+        size="small"
         @click="showMoreDetails = !showMoreDetails"
         class="text-s-12 flex items-center -ml-2"
       >
@@ -170,7 +178,7 @@
             { 'rotate-180': showMoreDetails },
           ]"
         />
-      </app-btn-text>
+      </app-base-button>
       <!-- delete Button -->
       <app-btn-icon
         :label="$t('common.delete_notification')"
@@ -297,16 +305,18 @@ import { useI18n } from 'vue-i18n'
 import { getTradeExplorerLink } from '@/utils/tradeExplorerLink'
 import type { SavedTradeOrder } from '@/stores/tradeOrdersStore'
 import AppBtnIcon from '@/components/AppBtnIcon.vue'
+import AppBanner from '@/components/banner/AppBanner.vue'
 import AppTokenLogo from '@/components/AppTokenLogo.vue'
 import AppTokenSymbol from '@/components/AppTokenSymbol.vue'
 import ExpandTransition from '@/components/transitions/ExpandTransition.vue'
-import AppBtnText from '@/components/AppBtnText.vue'
 import AppBaseButton from '@/components/AppBaseButton.vue'
 import { formatFloatingPointValue } from '@/utils/numberFormatHelper'
 import { useCurrency } from '@/composables/useCurrency'
 import { formatNotificationDate } from '@/utils/dateFormatHelper'
 
 import AppIcon from '@/components/icon/AppIcon.vue'
+import AppTag from '@/components/tag/AppTag.vue'
+import type { TagType, TagVariant } from '@/components/tag/types'
 // Props
 const props = defineProps<{
   order: SavedTradeOrder
@@ -337,19 +347,18 @@ const orderStatusLabel = computed(() => {
   return translated !== key ? translated : props.order.status
 })
 
-// Computed classes
-const statusBadgeClass = computed(() => {
+const statusTag = computed((): { type: TagType; variant: TagVariant } => {
   switch (props.order.status.toLowerCase()) {
     case 'filled':
-      return 'bg-background-success'
+      return { type: 'success', variant: 'strong' }
     case 'pending':
-      return 'bg-background-brand'
+      return { type: 'branded', variant: 'strong' }
     case 'cancelled':
     case 'expired':
     case 'unsubmitted':
-      return 'bg-background-error'
+      return { type: 'danger', variant: 'strong' }
     default:
-      return 'bg-background-default-pressed'
+      return { type: 'neutral', variant: 'subtle' }
   }
 })
 

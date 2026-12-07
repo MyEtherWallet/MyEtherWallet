@@ -54,6 +54,12 @@ export type TradeRewardClaimResult =
 
 const REWARDS_BASE_URL = Configs.MEW_REWARDS_API_URL
 const FALLBACK_RULES = Configs.MEW_REWARDS_FALLBACK_RULES
+/**
+ * Our own switch for the program (Configs.MEW_REWARDS_API_ENABLED). While it
+ * is off nothing below reaches the rewards API: no rules, pool, eligibility
+ * or reward lookups and no claims. Read on every call, not once at load.
+ */
+const isRewardsApiOn = () => Configs.MEW_REWARDS_API_ENABLED
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** Chains the rewards API pays out on, keyed by chain id. */
@@ -267,6 +273,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   })
 
   const fetchRules = async () => {
+    if (!isRewardsApiOn()) return
     isLoadingRules.value = true
     try {
       rules.value = await fetchRewards<Rules>(Configs.MEW_REWARDS_RULES_URL)
@@ -297,6 +304,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   const isPoolOpen = computed(() => (tradeRemainingCount.value ?? 0) > 0)
 
   const fetchPool = async () => {
+    if (!isRewardsApiOn()) return
     if (isBitcoinChain.value) return
     isLoadingPool.value = true
     try {
@@ -348,9 +356,13 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       hasReason('ALL_REWARDS_GRANTED') ||
       (pool.value !== null && !isPoolOpen.value),
   )
-  /** The backend has switched rewards off — by rule, by pool, or per address. */
+  /**
+   * Rewards are off: switched off on our side (there is then no backend to
+   * ask), or by the backend — by rule, by pool, or per address.
+   */
   const isRewardsPaused = computed(
     () =>
+      !isRewardsApiOn() ||
       hasReason('DEACTIVATED') ||
       activeRule.value?.type === 'DEACTIVATED' ||
       pool.value?.type === 'DEACTIVATED',
@@ -366,6 +378,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   const isBanned = computed(() => hasReason('BLOCKLISTED'))
 
   const fetchEligibility = async () => {
+    if (!isRewardsApiOn()) return
     if (!walletAddress.value || isBitcoinChain.value) return
     isLoadingEligibility.value = true
     try {
@@ -416,6 +429,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   )
 
   const fetchUserRewards = async () => {
+    if (!isRewardsApiOn()) return
     if (!walletAddress.value || isBitcoinChain.value) return
     isLoadingRewards.value = true
     try {
@@ -433,6 +447,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   const fetchRewardByOrder = async (
     orderHash: string,
   ): Promise<Reward | null> => {
+    if (!isRewardsApiOn()) return null
     try {
       return await fetchRewards<Reward>(`/v1/rewards/orders/${orderHash}`)
     } catch (error) {
@@ -513,7 +528,11 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
 
   const onRewarded = (order: Pick<SavedTradeOrder, 'hash' | 'fromAddress'>) => {
     setClaimState(order, { status: 'rewarded' })
-    toastStore.toggleRewardToast(true)
+    toastStore.addToastMessage({
+      text: t('rewards.congratulations'),
+      textSecondary: t('rewards.you_received_reward'),
+      type: ToastType.Success,
+    })
     analytics.trackRewardsEvent(RewardsEvent.REWARD_EARNED, { type: 'trade' })
     analytics.setUserProperties({
       canClaimRewards: false,
@@ -571,6 +590,11 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   const claimTradeReward = async (
     order: SavedTradeOrder,
   ): Promise<TradeRewardClaimResult> => {
+    // Switched off on our side: nothing is posted and the order keeps no
+    // verdict, so it can still be claimed (inside the late-claim window)
+    // once the switch is back on.
+    if (!isRewardsApiOn())
+      return { ok: false, reason: 'REWARDS_DEACTIVATED', retryable: true }
     const existing = order.tradeRewardClaim
     if (existing && existing.status !== 'failed') {
       if (existing.status === 'requested') startRewardStatusPoll(order)
@@ -689,6 +713,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
    * re-posts), so the payout is still noticed when the maker is selected again.
    */
   const claimUnclaimedFilledOrders = async (address: string) => {
+    if (!isRewardsApiOn()) return
     if (isBitcoinChain.value) return
     const cutoff = Date.now() - LATE_CLAIM_WINDOW_MS
     const candidates = tradeOrdersStore

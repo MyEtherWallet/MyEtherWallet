@@ -21,7 +21,7 @@ export const useInFocusInput = (inputEl: Ref<HTMLElement | null>) => {
    */
   const {
     isPending: isPendingOutOfFocusTimeout,
-    start: startOutOfFocusTimeout,
+    start: startOutOfFocusTimer,
     stop: stopOutOfFocusTimeout,
   } = useTimeoutFn(
     () => {
@@ -32,18 +32,38 @@ export const useInFocusInput = (inputEl: Ref<HTMLElement | null>) => {
   )
 
   /**
+   * Called on blur. The focus flag waits out the 150ms grace window so a
+   * trailing-button click (which briefly blurs the field) doesn't flicker it.
+   */
+  const startOutOfFocusTimeout = () => {
+    startOutOfFocusTimer()
+  }
+
+  /**
    * Sets the input field to be in focus.
    * If there is a pending out-of-focus timeout, it stops the timeout.
    * Sets the `inFocusInput` to true and focuses the `baseInput`.
    *
    * This function should be called when the input field needs to be focused.
+   *
+   * Callers also bind it to the input's own `@focus`. Chrome on iOS can fire
+   * `focus` synchronously from inside `focus()`, which re-enters this function,
+   * so the nested call skips `focus()` instead of recursing until the stack
+   * overflows (Sentry APP-MEW-WEB-FS).
    */
+  let isFocusing = false
   const setInFocusInput = () => {
     if (isPendingOutOfFocusTimeout.value) {
       stopOutOfFocusTimeout()
     }
     inFocusInput.value = true
-    inputEl.value?.focus()
+    if (isFocusing) return
+    isFocusing = true
+    try {
+      inputEl.value?.focus()
+    } finally {
+      isFocusing = false
+    }
   }
 
   /* The `onBeforeUnmount` lifecycle hook ensures that the out-of-focus timeout

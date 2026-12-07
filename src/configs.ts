@@ -47,6 +47,7 @@ const configs = {
   MEW_PURCHASE_API: `${mewWalletUrl}/v5/purchase/info`,
   MEW_EXCHANGE_RATES_API: `${mewWalletUrl}/v2/prices/exchange-rates`,
   MEW_EMAIL: `${mewWalletUrl}/email-web`,
+  MEW_WALLET_API: mewWalletUrl,
   IS_DEV_MODE: false,
   MEW_DONATION_ADDRESS: '0xDECAF9CD2367cdbb726E904cD6397eDFcAe6068D',
   POPULAR_CHAINS: [
@@ -61,6 +62,12 @@ const configs = {
   ],
   /** Rewards V2 API, selected by build mode (see `rewardsApiUrl`). */
   MEW_REWARDS_API_URL: rewardsApiUrl,
+  /**
+   * On: the trade rewards (Rewards V2). While false, rewardsStore sends
+   * nothing to MEW_REWARDS_API_URL and shows the trade rewards as paused. Set
+   * to false to turn the requests off again, nothing else needs to change.
+   */
+  MEW_REWARDS_API_ENABLED: true,
   /**
    * Campaign rules: minimum trade, minimum maintained balance and how long it
    * must be held, reward asset and amount. Kept as its own entry so it can be
@@ -84,19 +91,29 @@ const configs = {
   STRAPI_CMS_URL: strapiUrl,
   STRAPI_CMS_API: `${strapiUrl}/api`,
   RWA_REWARDS_API: `${mewWalletUrl}/rwa-rewards/season2`,
-  /** Rewards marketing page: terms & conditions and the full rewards list. */
+  /**
+   * Off for now: while false, holdingsStore sends nothing to RWA_REWARDS_API
+   * (no info, register or claim) and shows the hold campaign as temporarily
+   * paused. Set to true to turn the requests back on, nothing else was removed.
+   */
+  RWA_REWARDS_API_ENABLED: false,
+  /** Rewards marketing page: the full rewards list. */
   REWARDS_PAGE_URL: 'https://myetherwallet.com/rewards',
+  TERMS_OF_SERVICE_URL: 'https://www.myetherwallet.com/terms-of-service',
   MEW_MOBILE_DOWNLOAD_URL: 'https://download.mewwallet.com',
   MEW_SENTRY_DSN:
     import.meta.env.VITE_SENTRY_DSN ||
     'https://3779ba7db0670350a396d35fbeb766c0@o382951.ingest.us.sentry.io/4511061868347392',
-  VINTAGE: 'https://www.myetherwallet.com/wallet/access',
+  VINTAGE: 'https://v6.myetherwallet.com/wallet/access',
   APP_VERSION: import.meta.env.VITE_APP_VERSION || '0.0.0',
   INTERCOM_APP_ID: import.meta.env.VITE_INTERCOM_ID || undefined,
   TRADING_RESTRICTION: import.meta.env.VITE_TRADING_RESTRICTION || 'off',
-  // Watchlist (home banner + table + onboarding) stays hidden unless the env var
+  // Watchlist (home banner + table + add modal) stays hidden unless the env var
   // is explicitly 'true', so it can be flipped per environment.
   SHOW_WATCHLIST: import.meta.env.VITE_WATCHLIST_ENABLED === 'true',
+  // Google/email login in the connect modal's Sign Up view stays hidden until
+  // Privy is wired up (MEW-2289); set the env var to 'true' to show it.
+  SHOW_SOCIAL_LOGIN: import.meta.env.VITE_SOCIAL_LOGIN_ENABLED === 'true',
   BUILD_MODE: buildMode,
 }
 

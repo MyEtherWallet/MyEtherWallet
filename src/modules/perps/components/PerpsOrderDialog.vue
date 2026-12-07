@@ -1,13 +1,6 @@
 <template>
-  <app-dialog
-    v-model:is-open="isOpen"
-    has-content-gutter
-    class="sm:w-[440px] sm:mx-auto"
-    @close-dialog="$emit('close')"
-    z-index-overlay="z-[110]"
-    z-index-container="z-[111]"
-  >
-    <template #content>
+  <app-modal v-model="isOpen" :aria-label="base" @close="$emit('close')">
+    <div class="px-4 sm:px-6">
       <div class="flex items-center gap-3 w-full mt-5 px-4">
         <div class="flex items-center gap-3">
           <app-token-logo
@@ -50,11 +43,7 @@
                 class="text-s-11 uppercase text-text-subtle tracking-sp-06 font-bold"
                 >{{ row.label }}</span
               >
-              <app-tooltip
-                v-if="row.tooltip"
-                :text="row.tooltip"
-                position="top-right"
-              />
+              <app-tooltip v-if="row.tooltip" :text="row.tooltip" />
             </div>
             <span class="text-s-14 font-medium" :class="row.colorClass ?? ''">
               {{ row.value }}
@@ -73,24 +62,25 @@
               : $t('perps.order.cancel-order-button')
           }}
         </button>
-        <app-btn-text
+        <app-base-button
+          type="link"
+          size="large"
           class="w-full mt-2 text-text-brand"
-          is-large
           @click="$emit('close')"
-          >{{ $t('perps.trade.tab-close') }}</app-btn-text
+          >{{ $t('perps.trade.tab-close') }}</app-base-button
         >
       </div>
-    </template>
-  </app-dialog>
+    </div>
+  </app-modal>
 </template>
 
 <script setup lang="ts">
+import AppBaseButton from '@/components/AppBaseButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import AppDialog from '@/components/AppDialog.vue'
+import AppModal from '@/components/modal/AppModal.vue'
 import AppTokenLogo from '@/components/AppTokenLogo.vue'
-import AppBtnText from '@/components/AppBtnText.vue'
-import AppTooltip from '@/components/AppTooltip.vue'
+import AppTooltip from '@/components/tooltip/AppTooltip.vue'
 import type { ApiOrder } from '../sdk/types'
 import { perpsClient } from '../configs'
 import { capturePerps } from '../sentry'

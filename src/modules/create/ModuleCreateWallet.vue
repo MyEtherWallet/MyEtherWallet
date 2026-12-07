@@ -1,56 +1,44 @@
 <template>
-  <app-dialog
-    v-model:is-open="isOpenCreateDialog"
+  <app-modal
+    v-model="isOpenCreateDialog"
+    :title="getTitle"
+    :show-back-button="currentView !== 'default'"
     :class="[
-      'w-full max-h-[95vh]',
+      'w-full max-h-[95vh] bg-background-default',
       currentView === 'mnemonic' || currentView === 'buy'
         ? 'max-w-[1024px] lg:h-auto'
         : 'max-w-[450px] lg:!max-w-[952px] lg:max-h-[650px]',
     ]"
-    bg="bg-background-default"
-    @close-dialog="closeCreate()"
+    @close="closeCreate()"
+    @back="createStore.setCurrentView('default')"
   >
-    <template #title>
-      <div class="flex w-full flex-col md:flex-row px-4 xs:px-6">
-        <div class="w-8 ml-[-12px]">
-          <app-btn-icon
-            v-if="currentView !== 'default'"
-            icon="icon-arrow-left"
-            :label="$t('create_wallet.back_to_connect_options')"
-            class="!w-10 !h-10 mr-auto mt-4"
-            @click="createStore.setCurrentView('default')"
-          >
-            <AppIcon name="arrow-left" size="s" />
-          </app-btn-icon>
-        </div>
-        <div
-          :class="
-            currentView === 'default'
-              ? 'mt-4'
-              : 'sm:justify-center sm:items-center'
-          "
-          class="flex flex-col justify-start w-full md:mt-4 lg:mt-6 lg:mb-2"
+    <template #header>
+      <!-- px-8 keeps the title clear of the absolute back/close buttons. -->
+      <div
+        :class="{
+          'sm:justify-center sm:items-center': currentView !== 'default',
+        }"
+        class="flex flex-col justify-start w-full px-8"
+      >
+        <h1 class="font-bold text-s-28 sm:text-s-32 mb-1 leading-p-120">
+          {{ getTitle }}
+        </h1>
+        <p
+          v-if="currentView === 'default'"
+          class="text-s-14 sm:text-s-17 leading-p-150 mb-2 text-text-subtle"
         >
-          <h1 class="font-bold text-s-28 sm:text-s-32 mb-1 leading-p-120">
-            {{ getTitle }}
-          </h1>
-          <p
-            v-if="currentView === 'default'"
-            class="text-s-14 sm:text-s-17 leading-p-150 mb-2 text-text-subtle"
-          >
-            {{ $t('create_wallet.subtitle') }}
-            <!-- <a
-              href="https://help.myetherwallet.com/en/articles/5979837-how-to-create-an-ethereum-wallet-with-mew"
-              target="_blank"
-              class="underline inline-flex items-center ml-1 hoverOpacity"
-              >Creating a wallet guide
-              <arrow-long-right-icon class="w-5 h-5 ml-1"
-            /></a> -->
-          </p>
-        </div>
+          {{ $t('create_wallet.subtitle') }}
+          <!-- <a
+            href="https://help.myetherwallet.com/en/articles/5979837-how-to-create-an-ethereum-wallet-with-mew"
+            target="_blank"
+            class="underline inline-flex items-center ml-1 hoverOpacity"
+            >Creating a wallet guide
+            <arrow-long-right-icon class="w-5 h-5 ml-1"
+          /></a> -->
+        </p>
       </div>
     </template>
-    <template #content>
+    <template #default>
       <div class="px-4 xs:px-6 pb-10">
         <!-- Default View -->
         <div v-if="currentView === 'default'" class="flex flex-col gap-7">
@@ -64,11 +52,11 @@
               :aria-label="$t('create_wallet.mew_mobile_app')"
               class="relative rounded-20 lg:rounded-32 bg-background-brand-subtle pt-4 px-4 lg:p-6"
             >
-              <div
-                class="absolute top-0 right-0 bg-background-brand text-white text-s-8 lg:text-s-9 font-bold px-2.5 py-1 lg:py-1.5 rounded-full uppercase tracking-sp-06 translate-y-[-35%] translate-x-[10%] shadow-token"
-              >
-                {{ $t('create_wallet.recommended') }}
-              </div>
+              <AppTag
+                type="branded"
+                :label="$t('create_wallet.recommended')"
+                class="absolute top-0 right-0 translate-y-[-35%] translate-x-[10%]"
+              />
               <div class="flex gap-4 lg:gap-5 items-center mb-4">
                 <img
                   :src="mewMobile"
@@ -173,11 +161,11 @@
               :aria-label="$t('create_wallet.enkrypt_browser_wallet')"
               class="relative rounded-20 lg:rounded-32 p-4 lg:p-6 bg-enkryptBg flex flex-col h-full w-full"
             >
-              <div
-                class="absolute top-0 right-0 bg-background-brand text-white text-s-8 lg:text-s-9 font-bold px-2.5 py-1 lg:py-1.5 rounded-full uppercase tracking-sp-06 translate-y-[-35%] translate-x-[10%] shadow-token"
-              >
-                {{ $t('create_wallet.recommended') }}
-              </div>
+              <AppTag
+                type="branded"
+                :label="$t('create_wallet.recommended')"
+                class="absolute top-0 right-0 translate-y-[-35%] translate-x-[10%]"
+              />
               <div class="flex gap-4 lg:gap-5 items-center mb-4">
                 <img
                   :src="enkryptLogo"
@@ -290,11 +278,12 @@
                 class="relative flex flex-col text-left gap-4 lg:gap-6 p-4 lg:p-6 rounded-3xl bg-white shadow-button focus:ring-2 focus:ring-border-brand focus:border-border-brand transition-all cursor-pointer group outline-none w-full h-full"
                 @click="setView('mnemonic')"
               >
-                <div
-                  class="absolute top-0 right-0 border-border-error border-1 bg-background-error-subtle text-text-error text-s-8 lg:text-s-9 font-bold px-2.5 py-1 lg:py-1.5 rounded-full uppercase tracking-sp-06 translate-y-[-35%] translate-x-[10%] shadow-button"
-                >
-                  {{ $t('create_wallet.not_recommended') }}
-                </div>
+                <AppTag
+                  type="danger"
+                  variant="subtle"
+                  :label="$t('create_wallet.not_recommended')"
+                  class="absolute top-0 right-0 translate-y-[-35%] translate-x-[10%]"
+                />
                 <div class="flex flex-col lg:flex-row text-left gap-4 lg:gap-6">
                   <div class="lg:w-1/3">
                     <img
@@ -383,12 +372,12 @@
         </div>
       </div>
     </template>
-  </app-dialog>
+  </app-modal>
 </template>
 <script setup lang="ts">
-import AppDialog from '@/components/AppDialog.vue'
-import AppBtnIcon from '@/components/AppBtnIcon.vue'
+import AppModal from '@/components/modal/AppModal.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
+import AppTag from '@/components/tag/AppTag.vue'
 
 import { useCreateStore } from '@/stores/createStore'
 import { storeToRefs } from 'pinia'

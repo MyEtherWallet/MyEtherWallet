@@ -101,19 +101,17 @@ const { formatFiat } = useCurrency()
 // Section-only fetch — the stocks overview is triggered by ViewStocks.
 onMounted(stocksStore.fetchStocksOips)
 
-// The home Industry Sectors tile links here as /stocks#oip. The app scrolls an
-// inner overflow-y-auto wrapper rather than the window (TheAppLayout.vue), so
-// the router's scrollBehavior can't reach this — bring the section into view
-// ourselves, the same way PerpsPagination does.
+// The home Industry Sectors tile links here as /stocks#oip. TheAppLayout skips
+// its scroll reset for hash links, so bring the section into view ourselves,
+// the same way PerpsPagination does.
 const section = ref<HTMLElement | null>(null)
 onMounted(async () => {
   if (route.hash !== '#oip') return
   await nextTick()
   const el = section.value
   if (!el) return
-  // Offset for the fixed app header (TheHeader.vue: h-[68px] sm:h-[76px]).
-  const headerHeight = window.innerWidth >= 640 ? 76 : 68
-  el.style.scrollMarginTop = `${headerHeight + 12}px`
+  // Offset for the fixed app header (AppNavbar: 76px at every width) + 12.
+  el.style.scrollMarginTop = '88px'
   el.scrollIntoView({ behavior: 'smooth', block: 'start' })
 })
 
