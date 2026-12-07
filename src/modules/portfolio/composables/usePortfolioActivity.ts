@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useNow } from '@vueuse/core'
 import { useWalletStore } from '@/stores/walletStore'
+import { useStocksStore } from '@/stores/stocksStore'
 import {
   isBridgeNotification,
   isSwapNotification,
@@ -31,14 +32,16 @@ export interface ActivityRow {
   amount?: string
 }
 
-// Ondo stocks: ticker + lower-case "on" (AAPLon). TON stays crypto.
-export const isStockSymbol = (symbol: string): boolean =>
-  /[A-Z0-9]on$/.test(symbol)
+interface ActivityToken {
+  symbol: string
+  icon?: string
+  isStock: boolean
+}
 
-const avatar = (symbol: string, url?: string): ActivityAvatar => ({
-  type: isStockSymbol(symbol) ? 'stocks' : 'cryptoAsset',
+const avatar = ({ symbol, icon, isStock }: ActivityToken): ActivityAvatar => ({
+  type: isStock ? 'stocks' : 'cryptoAsset',
   symbol,
-  url,
+  url: icon,
 })
 
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -83,26 +86,24 @@ const isLive = (item: NotificationItem) =>
 export const usePortfolioActivity = () => {
   const { t, locale } = useI18n()
   const { formatFiat } = useCurrency()
-  const tradeOrdersStore = useTradeOrdersStore()
+  const { getAllNotifications } = useTradeOrdersStore()
+  const { isStock } = useStocksStore()
   const { walletAddress } = storeToRefs(useWalletStore())
   const now = useNow({ interval: 60_000 })
 
   type Described = Omit<ActivityRow, 'id' | 'amount'> & { usd?: string }
 
   // Stock on the to side is a buy, on the from side a sell; else a swap.
-  const pair = (
-    from: { symbol: string; icon?: string },
-    to: { symbol: string; icon?: string },
-  ): Described => {
-    const avatars = [avatar(from.symbol, from.icon), avatar(to.symbol, to.icon)]
-    if (isStockSymbol(to.symbol))
+  const pair = (from: ActivityToken, to: ActivityToken): Described => {
+    const avatars = [avatar(from), avatar(to)]
+    if (to.isStock)
       return {
         title: t('portfolio.activity.bought', { token: to.symbol }),
         detail: t('portfolio.activity.with', { token: from.symbol }),
         avatars,
       }
     return {
-      title: isStockSymbol(from.symbol)
+      title: from.isStock
         ? t('portfolio.activity.sold', { token: from.symbol })
         : t('portfolio.activity.swapped', { token: from.symbol }),
       detail: t('portfolio.activity.for', { token: to.symbol }),
@@ -111,11 +112,14 @@ export const usePortfolioActivity = () => {
   }
 
   const describe = (item: NotificationItem): Described => {
+    // A send carries no token address to look the stock up by.
     if (isTransactionNotification(item))
       return {
         title: t('portfolio.activity.sent', { token: item.symbol }),
         detail: '',
-        avatars: [avatar(item.symbol, item.tokenIcon)],
+        avatars: [
+          avatar({ symbol: item.symbol, icon: item.tokenIcon, isStock: false }),
+        ],
         usd: item.usdValue,
       }
     if (isBridgeNotification(item))
@@ -123,16 +127,33 @@ export const usePortfolioActivity = () => {
         title: t('portfolio.activity.bridged', { token: item.fromSymbol }),
         detail: t('portfolio.activity.to', { chain: item.toChainName }),
         avatars: [
-          avatar(item.fromSymbol, item.fromTokenIcon),
-          avatar(item.toSymbol, item.toTokenIcon),
+          avatar({
+            symbol: item.fromSymbol,
+            icon: item.fromTokenIcon,
+            isStock: isStock(item.fromTokenAddress, item.fromChainName),
+          }),
+          avatar({
+            symbol: item.toSymbol,
+            icon: item.toTokenIcon,
+            isStock: isStock(item.toTokenAddress, item.toChainName),
+          }),
         ],
         usd: item.fromUsdValue,
       }
-    // Swap or trade order: same token pair shape, different usd field.
+    // Swap or trade order: same token pair shape, different chain / usd field.
+    const chain = isSwapNotification(item) ? item.fromChainName : item.chainName
     return {
       ...pair(
-        { symbol: item.fromSymbol, icon: item.fromTokenIcon },
-        { symbol: item.toSymbol, icon: item.toTokenIcon },
+        {
+          symbol: item.fromSymbol,
+          icon: item.fromTokenIcon,
+          isStock: isStock(item.fromTokenAddress, chain),
+        },
+        {
+          symbol: item.toSymbol,
+          icon: item.toTokenIcon,
+          isStock: isStock(item.toTokenAddress, chain),
+        },
       ),
       usd: isSwapNotification(item) ? item.fromUsdValue : item.usdValue,
     }
@@ -155,8 +176,7 @@ export const usePortfolioActivity = () => {
 
   const rows = computed<ActivityRow[]>(() => {
     if (!walletAddress.value) return []
-    return tradeOrdersStore
-      .getAllNotifications(walletAddress.value)
+    return getAllNotifications(walletAddress.value)
       .filter(isLive)
       .slice(0, MAX_ACTIVITY_ROWS)
       .map(toRow)

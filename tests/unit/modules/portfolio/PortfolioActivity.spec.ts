@@ -16,6 +16,14 @@ vi.mock('@/stores/walletStore', () => ({
 // Same Ledger chain via AppAvatar's network type; unused here.
 vi.mock('@/stores/chainsStore', () => ({ useChainsStore: () => ({}) }))
 
+// Stocks are told apart by token address on the order's chain.
+vi.mock('@/stores/stocksStore', () => ({
+  useStocksStore: () => ({
+    isStock: (address: string, chain: string) =>
+      chain === 'ETHEREUM' && ['0xaapl', '0xamzn'].includes(address),
+  }),
+}))
+
 vi.mock('@/composables/useCurrency', () => ({
   useCurrency: () => ({
     formatFiat: (v: string) => ({ display: `$${Number(v).toFixed(2)}` }),
@@ -184,7 +192,13 @@ describe('PortfolioActivity', () => {
 
   it('reads a stock on the from side as a sale', () => {
     useTradeOrdersStore().addOrder(
-      order({ fromSymbol: 'AMZNon', toSymbol: 'USDC', usdValue: '3.10' }),
+      order({
+        fromSymbol: 'AMZNon',
+        fromTokenAddress: '0xamzn',
+        toSymbol: 'USDC',
+        toTokenAddress: '0xusdc',
+        usdValue: '3.10',
+      }),
     )
     expect(rowTexts(mountIt())).toEqual([
       `Sold AMZNon for USDC · ${rtf.format(-2, 'minute')} | $3.10`,
