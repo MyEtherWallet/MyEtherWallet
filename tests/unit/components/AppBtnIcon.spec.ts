@@ -53,6 +53,8 @@ describe('AppBtnIcon', () => {
     expect(cls('naked-contrast')).toContain(
       'not-disabled:hover:bg-background-contrast-hover',
     )
+    expect(cls('brand')).toContain('bg-background-brand')
+    expect(cls('brand')).toContain('text-icon-inverted')
   })
 
   it('passes the icon variant through to the glyph', () => {

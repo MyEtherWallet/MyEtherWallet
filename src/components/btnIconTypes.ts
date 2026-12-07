@@ -40,6 +40,9 @@ export const BTN_ICON_VARIANT_CLASS = {
     'bg-background-default not-disabled:hover:bg-background-default-hover not-disabled:active:bg-background-default-pressed disabled:bg-background-disabled focus-visible:bg-background-disabled',
   'filled-contrast':
     'bg-background-contrast-default text-icon-inverted not-disabled:hover:bg-background-contrast-hover not-disabled:active:bg-background-contrast-pressed disabled:bg-background-contrast-disabled focus-visible:bg-background-contrast-hover',
+  // Product-level primary action (e.g. Portfolio's + add menu).
+  brand:
+    'bg-background-brand text-icon-inverted not-disabled:hover:bg-background-brand-hover not-disabled:active:bg-background-brand-pressed disabled:bg-background-brand-disabled',
 } as const
 
 export type BtnIconVariant = keyof typeof BTN_ICON_VARIANT_CLASS

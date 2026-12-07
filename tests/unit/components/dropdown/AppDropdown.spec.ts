@@ -197,6 +197,21 @@ describe('AppDropdown — design-library Dropdown (MEW-2468)', () => {
     expect(bare.getComponent(AppMenuList).classes()).toContain('w-60')
   })
 
+  it('draws the trigger slot in place of title and chevron, named by the title', async () => {
+    const icon = mountDropdown(
+      { menuAlign: 'end' },
+      { trigger: '<span data-testid="icon">+</span>' },
+    )
+    expect(trigger(icon).find('[data-testid="icon"]').exists()).toBe(true)
+    expect(trigger(icon).find('svg').exists()).toBe(false)
+    expect(trigger(icon).attributes('aria-label')).toBe('Network')
+    expect(trigger(icon).text()).toBe('+')
+
+    await openMenu(icon)
+    expect(icon.getComponent(AppMenuList).classes()).toContain('w-60')
+    expect(icon.getComponent(AppMenuList).classes()).toContain('right-0')
+  })
+
   it('draws no resting border on any trigger and the suffix only at M', () => {
     const mDefault = mountDropdown({}, { suffix: '<i />' })
     expect(mDefault.find('[data-testid="dropdown-suffix"]').exists()).toBe(true)
