@@ -1,14 +1,11 @@
 import BigNumber from 'bignumber.js'
 import type { TokenBalance } from '@/mew_api/types'
 import { gainOrLossOver } from '@/utils/gainOrLoss'
-
-export interface StoredCustomToken {
-  name: string
-  symbol: string
-  address: string
-  decimals: number
-  hidden?: boolean
-}
+import type { StoredCustomToken } from '@/stores/customTokenStore'
+import {
+  STOCK_INFO_ROUTE_NAMES,
+  TOKEN_INFO_ROUTE_NAMES,
+} from '@/router/routeNames'
 
 /** Balance of a custom token the balances API doesn't list. */
 export interface CustomTokenBalance {
@@ -18,8 +15,6 @@ export interface CustomTokenBalance {
 
 export interface Holding extends TokenBalance {
   fiat: BigNumber
-  /** `fiat` as a number, for the table sorts. */
-  fiatBalance: number
   /** Fiat moved over the last 24h; unset when the API has no 24h change. */
   change24h?: BigNumber
   isCustom: boolean
@@ -37,7 +32,6 @@ export interface CategoryGroup extends AllocationSlice {
   label: string
   holdings: (Holding & AllocationSlice)[]
   fiat: BigNumber
-  fiatBalance: number
   change24h?: BigNumber
   change24hPercent?: number
 }
@@ -46,16 +40,29 @@ export interface CategoryGroup extends AllocationSlice {
 export const avatarTypeOf = (token: TokenBalance) =>
   token.ondo ? ('stocks' as const) : ('cryptoAsset' as const)
 
-export const toHolding = (token: TokenBalance, isCustom = false): Holding => {
+/**
+ * Token or stock page of a row. Spam and custom tokens have no CoinGecko id,
+ * and routing them by symbol opens a junk page (MEW-2549), so they get none.
+ */
+export const tokenRouteOf = (token: TokenBalance) => {
+  if (token.ondo)
+    return {
+      name: STOCK_INFO_ROUTE_NAMES.home,
+      params: { symbol: token.ondo.primaryMarket.symbol },
+    }
+  if (token.coinId)
+    return { name: TOKEN_INFO_ROUTE_NAMES.home, params: { tokenId: token.coinId } }
+  return undefined
+}
+
+export const toHolding =(token: TokenBalance, isCustom = false): Holding => {
   const fiat = BigNumber(token.price || 0).times(token.balance || 0)
   const percent = token.price_change_percentage_24h
   return {
     ...token,
     fiat,
-    fiatBalance: fiat.toNumber(),
     change24h: percent == null ? undefined : gainOrLossOver(fiat, percent),
     isCustom,
-    category: (token as { category?: string }).category,
   }
 }
 
@@ -158,12 +165,7 @@ export const groupByCategory = (
       inner += share
       return slice
     })
-    const result = {
-      ...group,
-      holdings: slices,
-      fiatBalance: group.fiat.toNumber(),
-      offset,
-    }
+    const result = { ...group, holdings: slices, offset }
     offset += group.share
     return result
   })

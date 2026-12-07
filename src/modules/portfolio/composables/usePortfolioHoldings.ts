@@ -6,17 +6,16 @@ import { formatUnits } from 'viem'
 import { captureException } from '@sentry/vue'
 import { useWalletStore } from '@/stores/walletStore'
 import { useChainsStore } from '@/stores/chainsStore'
-import { useCustomTokenStore } from '@/stores/customTokenStore'
+import {
+  useCustomTokenStore,
+  type StoredCustomToken,
+} from '@/stores/customTokenStore'
 import { useCurrency } from '@/composables/useCurrency'
 import { getAPIPath } from '@/utils/constructAPIPath'
 import { formatFloatingPointValue } from '@/utils/numberFormatHelper'
 import { SENTRY_MODULE_TAGS } from '@/sentry/constants'
 import type { GetErc20AddressBalanceResponse } from '@/mew_api/types'
-import {
-  mergeHoldings,
-  type CustomTokenBalance,
-  type StoredCustomToken,
-} from '../helpers/holdings'
+import { mergeHoldings, type CustomTokenBalance } from '../helpers/holdings'
 
 /**
  * The wallet's holdings as the Portfolio page shows them, shared by its
@@ -53,14 +52,19 @@ export const usePortfolioHoldings = createSharedComposable(() => {
     }
   }
 
+  // Wallet tokens by lower-cased contract, to tell listed custom tokens apart.
+  const listed = computed(
+    () =>
+      new Map(allTokens.value.map(token => [token.contract?.toLowerCase(), token])),
+  )
+
   watch(
-    [chainCustomTokens, allTokens, walletAddress],
+    [chainCustomTokens, listed, walletAddress],
     async () => {
       if (!walletAddress.value) return
-      const listed = new Set(allTokens.value.map(t => t.contract?.toLowerCase()))
       for (const token of chainCustomTokens.value) {
         const address = token.address.toLowerCase()
-        if (listed.has(address) || customBalances.value[address]) continue
+        if (listed.value.has(address) || customBalances.value[address]) continue
         try {
           customBalances.value[address] = await fetchCustomBalance(token)
         } catch (e) {
@@ -87,13 +91,10 @@ export const usePortfolioHoldings = createSharedComposable(() => {
   )
 
   /** Every custom token on this chain, hidden ones included, for the Custom assets list. */
-  const customAssetRows = computed(() => {
-    const listed = new Map(
-      allTokens.value.map(token => [token.contract?.toLowerCase(), token]),
-    )
-    return chainCustomTokens.value.map(custom => {
+  const customAssetRows = computed(() =>
+    chainCustomTokens.value.map(custom => {
       const address = custom.address.toLowerCase()
-      const token = listed.get(address)
+      const token = listed.value.get(address)
       const balance = token?.balance ?? customBalances.value[address]?.balance
       const price = token?.price ?? customBalances.value[address]?.price
       return {
@@ -105,8 +106,8 @@ export const usePortfolioHoldings = createSharedComposable(() => {
         hidden: Boolean(custom.hidden),
         logoUrl: token?.logo_url,
       }
-    })
-  })
+    }),
+  )
 
   const hiddenCount = computed(
     () => chainCustomTokens.value.filter(token => token.hidden).length,

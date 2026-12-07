@@ -18,7 +18,12 @@ import PortfolioLogoStack from './components/PortfolioLogoStack.vue'
 import { usePortfolioHoldings } from './composables/usePortfolioHoldings'
 import { usePortfolioTableSize } from './composables/usePortfolioTableSize'
 import { useTokenActions } from './composables/useTokenActions'
-import { avatarTypeOf, groupByCategory, type Holding } from './helpers/holdings'
+import {
+  avatarTypeOf,
+  groupByCategory,
+  tokenRouteOf,
+  type Holding,
+} from './helpers/holdings'
 
 /**
  * Holdings grouped by category, largest share first, so the allocation bars
@@ -28,7 +33,7 @@ const { t } = useI18n()
 const { formatFiat } = useCurrency()
 const { isLoadingBalances } = storeToRefs(useWalletStore())
 const { holdings } = usePortfolioHoldings()
-const { getTokenRoute, onTokenLinkClick } = useTokenActions()
+const { onTokenLinkClick } = useTokenActions()
 const size = usePortfolioTableSize()
 
 // TODO(BE): the balances API is adding a `category` per token; until it
@@ -124,9 +129,13 @@ const toggle = (label: string) => {
             :key="holding.contract || holding.symbol"
             :title="holding.symbol"
             :description="holding.name"
-            :to="getTokenRoute(holding)"
+            :to="tokenRouteOf(holding)"
             data-testid="breakdown-asset"
-            @click="onTokenLinkClick(holding)"
+            v-on="
+              tokenRouteOf(holding)
+                ? { click: () => onTokenLinkClick(holding) }
+                : {}
+            "
           >
             <template #avatar="{ size: avatarSize }">
               <AppAvatar
@@ -146,6 +155,7 @@ const toggle = (label: string) => {
             <AllocationBar :offset="holding.offset" :share="holding.share" />
             <template #actions>
               <AppIcon
+                v-if="tokenRouteOf(holding)"
                 name="chevron-right"
                 size="xxs"
                 class="m-[3px] text-icon-default"

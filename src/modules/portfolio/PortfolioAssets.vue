@@ -27,7 +27,7 @@ import type { CustomAssetsView } from './components/custom_assets/types'
 import { usePortfolioHoldings } from './composables/usePortfolioHoldings'
 import { usePortfolioTableSize } from './composables/usePortfolioTableSize'
 import { useTokenActions } from './composables/useTokenActions'
-import { avatarTypeOf, type Holding } from './helpers/holdings'
+import { avatarTypeOf, tokenRouteOf, type Holding } from './helpers/holdings'
 import { mockPnl } from './mocks/pnl'
 
 const { t } = useI18n()
@@ -35,7 +35,7 @@ const { formatFiat, formatFiatChange } = useCurrency()
 const { isLoadingBalances } = storeToRefs(useWalletStore())
 const { currentChainhasSwapSupport } = storeToRefs(useChainsStore())
 const { holdings, customAssetRows, hiddenCount } = usePortfolioHoldings()
-const { getTokenRoute, onTokenLinkClick, swap, trade } = useTokenActions()
+const { onTokenLinkClick, swap, trade } = useTokenActions()
 const size = usePortfolioTableSize()
 
 const TABS = ['all', 'stocks', 'crypto'] as const
@@ -70,6 +70,7 @@ const sort = ref<TableSort | null>(null)
 
 interface AssetRow {
   holding: Holding
+  route: ReturnType<typeof tokenRouteOf>
   symbol: string
   /** Sort values: NaN (no price) always sorts last. */
   balance: number
@@ -92,8 +93,9 @@ const rows = computed<AssetRow[]>(() =>
       const pnl = priced ? mockPnl(holding.symbol, holding.fiat) : undefined
       return {
         holding,
+        route: tokenRouteOf(holding),
         symbol: holding.symbol,
-        balance: priced ? holding.fiatBalance : NaN,
+        balance: priced ? holding.fiat.toNumber() : NaN,
         pnl: pnl ? pnl.fiat.toNumber() : NaN,
         pnlFiat: pnl?.fiat,
         pnlPercent: pnl?.percent,
@@ -105,9 +107,14 @@ const rows = computed<AssetRow[]>(() =>
 
 const sorted = computed(() => {
   const { key, direction } = sort.value ?? DEFAULT_SORT
-  // sortObjectArrayString's 'desc' is A→Z, which is how a name column opens.
+  // sortObjectArrayString's 'desc' is A→Z; flip it so the list follows the
+  // header arrow (same as ModuleAllStock).
   return key === 'symbol'
-    ? sortObjectArrayString(rows.value, 'symbol', direction)
+    ? sortObjectArrayString(
+        rows.value,
+        'symbol',
+        direction === 'asc' ? 'desc' : 'asc',
+      )
     : sortObjectArrayNumber(rows.value, key as keyof AssetRow, direction)
 })
 
@@ -190,12 +197,12 @@ const canSwap = (holding: Holding) =>
       @show-more="shownCount += PAGE_SIZE"
     >
       <AppTableRow
-        v-for="{ holding, pnlFiat, pnlPercent } in shown"
+        v-for="{ holding, route, pnlFiat, pnlPercent } in shown"
         :key="holding.contract || holding.symbol"
         :title="holding.symbol"
         :description="holding.name"
-        :to="getTokenRoute(holding)"
-        @click="onTokenLinkClick(holding)"
+        :to="route"
+        v-on="route ? { click: () => onTokenLinkClick(holding) } : {}"
       >
         <template #avatar="{ size: avatarSize }">
           <AppAvatar
@@ -251,6 +258,7 @@ const canSwap = (holding: Holding) =>
             </AppBaseButton>
           </template>
           <AppIcon
+            v-if="route"
             name="chevron-right"
             size="xxs"
             class="m-[3px] text-icon-default"

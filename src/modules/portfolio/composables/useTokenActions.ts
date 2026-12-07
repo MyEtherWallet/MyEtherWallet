@@ -1,16 +1,13 @@
 import { useRouter } from 'vue-router'
 import type { TokenBalance } from '@/mew_api/types'
 import {
-  STOCK_INFO_ROUTE_NAMES,
-  TOKEN_INFO_ROUTE_NAMES,
-} from '@/router/routeNames'
-import {
   analytics,
   ClickTokenTradeEvent,
   ClickTokenTradeLocation,
 } from '@/analytics'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useTokenInfoStore } from '@/stores/tokenInfoStore'
+import { tokenRouteOf } from '../helpers/holdings'
 
 /**
  * What a portfolio row does: open the token (or stock) page, and the Swap /
@@ -18,28 +15,20 @@ import { useTokenInfoStore } from '@/stores/tokenInfoStore'
  */
 export function useTokenActions() {
   const router = useRouter()
-  const walletMenu = useWalletMenuStore()
+  const { openPanel, setSelectedTradeTokenSymbol } = useWalletMenuStore()
   const { setTokenInfo } = useTokenInfoStore()
-
-  const getTokenRoute = (token: TokenBalance) =>
-    token.ondo
-      ? {
-          name: STOCK_INFO_ROUTE_NAMES.home,
-          params: { symbol: token.ondo.primaryMarket.symbol },
-        }
-      : {
-          name: TOKEN_INFO_ROUTE_NAMES.home,
-          params: { tokenId: token.coinId || token.symbol },
-        }
 
   // The token page reads a crypto token from the store until its own fetch lands.
   const onTokenLinkClick = (token: TokenBalance) => {
     if (!token.ondo) setTokenInfo(token)
   }
 
+  // A token without a page keeps the user here; the side panel still opens.
   const goToTokenPage = (token: TokenBalance) => {
+    const route = tokenRouteOf(token)
+    if (!route) return
     onTokenLinkClick(token)
-    router.push(getTokenRoute(token))
+    router.push(route)
   }
 
   const swap = (token: TokenBalance) => {
@@ -48,7 +37,7 @@ export function useTokenActions() {
       token: token.symbol,
       isMobile: false,
     })
-    walletMenu.openPanel('swap')
+    openPanel('swap')
     goToTokenPage(token)
   }
 
@@ -59,10 +48,10 @@ export function useTokenActions() {
       isMobile: false,
       stock: token.ondo?.stockAlias || token.ondo?.underlyingMarket?.name,
     })
-    walletMenu.setSelectedTradeTokenSymbol(token.symbol)
-    walletMenu.openPanel('trade')
+    setSelectedTradeTokenSymbol(token.symbol)
+    openPanel('trade')
     goToTokenPage(token)
   }
 
-  return { getTokenRoute, onTokenLinkClick, goToTokenPage, swap, trade }
+  return { onTokenLinkClick, swap, trade }
 }

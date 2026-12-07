@@ -29,7 +29,6 @@ vi.mock('@/modules/portfolio/composables/usePortfolioHoldings', () => ({
 }))
 vi.mock('@/modules/portfolio/composables/useTokenActions', () => ({
   useTokenActions: () => ({
-    getTokenRoute: () => '/token',
     onTokenLinkClick: vi.fn(),
   }),
 }))

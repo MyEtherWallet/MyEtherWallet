@@ -31,13 +31,13 @@ const {
   totalStockBalanceFiatBN,
 } = storeToRefs(useWalletStore())
 const { selectedChain } = storeToRefs(useChainsStore())
-const walletMenu = useWalletMenuStore()
+const { openPanel, setSelectedPurchaseCoinId } = useWalletMenuStore()
 const { holdings } = usePortfolioHoldings()
 
 const openDepositDialog = ref(false)
 
 const byValue = computed(() =>
-  [...holdings.value].sort((a, b) => b.fiatBalance - a.fiatBalance),
+  [...holdings.value].sort((a, b) => b.fiat.comparedTo(a.fiat) ?? 0),
 )
 const parts = computed(() => [
   {
@@ -53,8 +53,8 @@ const parts = computed(() => [
 ])
 
 const buyCrypto = () => {
-  walletMenu.setSelectedPurchaseCoinId(null)
-  walletMenu.openPanel('purchase')
+  setSelectedPurchaseCoinId(null)
+  openPanel('purchase')
 }
 </script>
 
@@ -106,7 +106,7 @@ const buyCrypto = () => {
           inset
           role="menuitem"
           :title="t('portfolio.balance.trade_stocks')"
-          @click="walletMenu.openPanel('trade')"
+          @click="openPanel('trade')"
         />
         <AppCell
           size="small"

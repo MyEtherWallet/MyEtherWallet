@@ -4,7 +4,12 @@ import {
   groupByCategory,
   mergeHoldings,
   toHolding,
+  tokenRouteOf,
 } from '@/modules/portfolio/helpers/holdings'
+import {
+  STOCK_INFO_ROUTE_NAMES,
+  TOKEN_INFO_ROUTE_NAMES,
+} from '@/router/routeNames'
 
 const token = (over: Partial<TokenBalance>): TokenBalance => ({
   name: 'Token',
@@ -88,5 +93,24 @@ describe('groupByCategory', () => {
       () => 'Other',
     )
     expect(groups[0].share).toBe(0)
+  })
+})
+
+describe('tokenRouteOf', () => {
+  it('routes by coin id, and stocks by their market symbol', () => {
+    expect(tokenRouteOf(token({ coinId: 'ethereum' }))).toEqual({
+      name: TOKEN_INFO_ROUTE_NAMES.home,
+      params: { tokenId: 'ethereum' },
+    })
+    const ondo = { primaryMarket: { symbol: 'AAPL' } } as TokenBalance['ondo']
+    expect(tokenRouteOf(token({ symbol: 'AAPLon', ondo }))).toEqual({
+      name: STOCK_INFO_ROUTE_NAMES.home,
+      params: { symbol: 'AAPL' },
+    })
+  })
+
+  // MEW-2549: a spam or custom token's symbol is not a token page.
+  it('gives a token without a coin id no page', () => {
+    expect(tokenRouteOf(token({ symbol: 'SPAM' }))).toBeUndefined()
   })
 })

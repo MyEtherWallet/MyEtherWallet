@@ -1,7 +1,7 @@
 import { useLocalStorage } from '@vueuse/core'
 import { defineStore } from 'pinia'
 
-interface storedTokenInfo {
+export interface StoredCustomToken {
   name: string
   symbol: string
   address: string
@@ -10,14 +10,14 @@ interface storedTokenInfo {
   hidden?: boolean
 }
 export const useCustomTokenStore = defineStore('customTokenStore', () => {
-  const customTokens = useLocalStorage<Record<string, Array<storedTokenInfo>>>(
+  const customTokens = useLocalStorage<Record<string, Array<StoredCustomToken>>>(
     'customTokens',
     {},
     {
       mergeDefaults: true,
     },
   )
-  const addCustomToken = (chainName: string, tokenInfo: storedTokenInfo) => {
+  const addCustomToken = (chainName: string, tokenInfo: StoredCustomToken) => {
     if (customTokens.value[chainName]) {
       customTokens.value[chainName].push(tokenInfo)
     } else {

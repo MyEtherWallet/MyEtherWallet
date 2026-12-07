@@ -41,7 +41,6 @@ const swap = vi.fn()
 const trade = vi.fn()
 vi.mock('@/modules/portfolio/composables/useTokenActions', () => ({
   useTokenActions: () => ({
-    getTokenRoute: () => '/token',
     onTokenLinkClick: vi.fn(),
     swap,
     trade,
@@ -134,6 +133,16 @@ describe('PortfolioAssets', () => {
 
   it('sorts by balance, highest first, with unpriced tokens last', () => {
     expect(symbols(mountAssets())).toEqual(['AAPLon', 'ETH', 'USDC', 'PNDA'])
+  })
+
+  it('sorts names the way the header arrow points', async () => {
+    const wrapper = mountAssets()
+    const name = wrapper.get('[role="columnheader"] button')
+    await name.trigger('click')
+    expect(wrapper.get('[aria-sort="descending"]').text()).toBe(name.text())
+    expect(symbols(wrapper)).toEqual(['USDC', 'PNDA', 'ETH', 'AAPLon'])
+    await name.trigger('click')
+    expect(symbols(wrapper)).toEqual(['AAPLon', 'ETH', 'PNDA', 'USDC'])
   })
 
   it('filters the Stocks and Crypto tabs', async () => {
