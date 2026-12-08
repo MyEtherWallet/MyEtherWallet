@@ -44,6 +44,7 @@ const i18n = createI18n({
     en: {
       portfolio: {
         custom_assets: {
+          decimals: '{count} decimal | {count} decimals',
           added_toast: '{symbol} added to your assets',
           removed_toast: '{symbol} removed from your list',
         },
@@ -82,6 +83,16 @@ const typeAddress = async (w: Wrapper, value: string) => {
   await flushPromises()
 }
 
+const KITE = { name: 'Kite Network', symbol: 'KITE', decimals: 18 }
+
+// Lookup answers with KITE, then the found card is on screen.
+const findKite = async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => KITE })
+  const w = mountAssets('add')
+  await typeAddress(w, ADDRESS)
+  return { w, card: w.find('[data-test="custom-asset-found"]') }
+}
+
 const buttonByText = (w: Wrapper, text: string) =>
   w.findAll('button').find(b => b.text() === text)!
 
@@ -117,37 +128,83 @@ describe('CustomAssets', () => {
     })
 
     it('looks the token up, stores it on add, toasts and closes', async () => {
-      fetchMock.mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          name: 'Kite Network',
-          symbol: 'KITE',
-          decimals: 18,
-        }),
-      })
-      const w = mountAssets('add')
-      await typeAddress(w, ADDRESS)
+      const { w, card } = await findKite()
 
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining(`/v1/evm/chains/1/erc20/${ADDRESS}/metadata`),
       )
-      const card = w.find('[data-test="custom-asset-found"]')
       expect(card.text()).toContain('Kite Network')
-      expect(card.text()).toContain('KITE · Ethereum · 0x7a3b...91c2')
+      expect(card.text()).toContain(
+        'KITE · Ethereum · 0x7a3b...91c2 · 18 decimals',
+      )
+      expect(card.find('input').exists()).toBe(false)
 
-      await card.find('button').trigger('click')
+      await card.find('[data-test="custom-asset-add"]').trigger('click')
 
       const [saved] = useCustomTokenStore().customTokens.ETHEREUM
-      expect(saved).toMatchObject({
-        name: 'Kite Network',
-        symbol: 'KITE',
-        decimals: 18,
-      })
+      expect(saved).toMatchObject(KITE)
       expect(saved.address.toLowerCase()).toBe(ADDRESS)
       expect(useToastStore().messages.map(m => m.text)).toEqual([
         'KITE added to your assets',
       ])
       expect(w.props('view')).toBeNull()
+    })
+
+    it('adds the name, symbol and decimals the user corrected', async () => {
+      const { card } = await findKite()
+
+      await card.find('[data-test="custom-asset-edit"]').trigger('click')
+      const [name, symbol, decimals] = card.findAll('input')
+      await name.setValue('  Kite  ')
+      await symbol.setValue('KTE')
+      await decimals.setValue('1')
+      expect(card.text()).toContain('KTE · Ethereum · 0x7a3b...91c2 · 1 decimal')
+
+      // Done editing goes back to read mode with the new values.
+      await card.find('[data-test="custom-asset-edit"]').trigger('click')
+      expect(card.find('input').exists()).toBe(false)
+
+      await card.find('[data-test="custom-asset-add"]').trigger('click')
+      expect(useCustomTokenStore().customTokens.ETHEREUM[0]).toMatchObject({
+        name: 'Kite',
+        symbol: 'KTE',
+        decimals: 1,
+      })
+      expect(useToastStore().messages.map(m => m.text)).toEqual([
+        'KTE added to your assets',
+      ])
+    })
+
+    it.each([
+      ['', `${KEY}.decimals_required`],
+      ['40', `${KEY}.decimals_range`],
+      ['1.5', `${KEY}.decimals_range`],
+    ])('blocks adding with decimals "%s"', async (value, error) => {
+      const { card } = await findKite()
+
+      await card.find('[data-test="custom-asset-edit"]').trigger('click')
+      await card.findAll('input')[2].setValue(value)
+
+      expect(card.text()).toContain(error)
+      expect(
+        card.find('[data-test="custom-asset-edit"]').attributes(),
+      ).toHaveProperty('disabled')
+      await card.find('[data-test="custom-asset-add"]').trigger('click')
+      expect(useCustomTokenStore().customTokens.ETHEREUM).toBeUndefined()
+    })
+
+    it('blocks adding without a name or symbol', async () => {
+      const { card } = await findKite()
+
+      await card.find('[data-test="custom-asset-edit"]').trigger('click')
+      const [name, symbol] = card.findAll('input')
+      await name.setValue(' ')
+      await symbol.setValue('')
+
+      expect(card.text()).toContain(`${KEY}.name_required`)
+      expect(card.text()).toContain(`${KEY}.symbol_required`)
+      await card.find('[data-test="custom-asset-add"]').trigger('click')
+      expect(useCustomTokenStore().customTokens.ETHEREUM).toBeUndefined()
     })
 
     it('shows the no-token state when the lookup fails', async () => {

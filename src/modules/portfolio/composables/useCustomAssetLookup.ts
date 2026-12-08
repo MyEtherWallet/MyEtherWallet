@@ -2,7 +2,10 @@ import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useDebounceFn } from '@vueuse/core'
 import { useChainsStore } from '@/stores/chainsStore'
-import { useCustomTokenStore } from '@/stores/customTokenStore'
+import {
+  useCustomTokenStore,
+  type StoredCustomToken,
+} from '@/stores/customTokenStore'
 import { isAddress, toChecksumAddress } from '@/utils/addressUtils'
 import { getAPIPath } from '@/utils/constructAPIPath'
 import type { GetErc20ContractMetadataResponse } from '@/mew_api/types'
@@ -14,6 +17,12 @@ export type CustomAssetLookupState =
   | 'loading'
   | 'found'
   | 'not-found'
+
+/** What the user can correct on a found token before adding it. */
+export type CustomAssetDetails = Pick<
+  StoredCustomToken,
+  'name' | 'symbol' | 'decimals'
+>
 
 /**
  * Contract address → ERC-20 metadata for the "Add custom asset" flow, on the
@@ -70,19 +79,12 @@ export const useCustomAssetLookup = () => {
     debouncedLookup()
   })
 
-  /** Saves the found token; returns it so the caller can name it in a toast. */
-  const save = () => {
-    if (!token.value) return null
-    const { name, symbol, decimals } = token.value
-    const saved = {
+  /** Saves the token at the looked-up address with the details the user kept. */
+  const save = (details: CustomAssetDetails) =>
+    addCustomToken(chainName.value, {
       address: toChecksumAddress(address.value.trim(), chainName.value),
-      name,
-      symbol,
-      decimals,
-    }
-    addCustomToken(chainName.value, saved)
-    return saved
-  }
+      ...details,
+    })
 
   const reset = () => {
     address.value = ''

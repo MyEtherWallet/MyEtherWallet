@@ -46,39 +46,13 @@
         :description="t('portfolio.custom_assets.not_found_description')"
       />
 
-      <div
+      <CustomAssetFoundCard
         v-else-if="state === 'found' && token"
-        data-test="custom-asset-found"
-        class="flex flex-col gap-4 rounded-16 border border-border-default bg-background-alternative p-4"
-      >
-        <div class="flex items-center gap-3">
-          <AppAvatar type="initial" :initial="token.symbol" />
-          <!-- Content Group M can't do the 12px detail line, so plain text. -->
-          <div class="min-w-0 flex-1">
-            <p class="truncate text-label-base text-text-default">
-              {{ token.name }}
-            </p>
-            <p class="truncate text-text-xs text-text-subtle">
-              {{ tokenDetail }}
-            </p>
-          </div>
-          <AppTag
-            variant="subtle"
-            :label="
-              t('portfolio.custom_assets.decimals', { count: token.decimals })
-            "
-          />
-        </div>
-        <AppBanner
-          type="warning"
-          :description="t('portfolio.custom_assets.fake_token_warning')"
-        />
-        <AppBaseButton class="w-full" @click="add">
-          {{
-            t('portfolio.custom_assets.add_symbol', { symbol: token.symbol })
-          }}
-        </AppBaseButton>
-      </div>
+        :token
+        :address="address.trim()"
+        :chain-label
+        @add="add"
+      />
     </div>
   </AppModal>
 </template>
@@ -93,13 +67,14 @@ import AppBaseButton from '@/components/AppBaseButton.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
 import AppSpinner from '@/components/spinner/AppSpinner.vue'
 import AppBanner from '@/components/banner/AppBanner.vue'
-import AppAvatar from '@/components/avatar/AppAvatar.vue'
-import AppTag from '@/components/tag/AppTag.vue'
 import { useChainsStore } from '@/stores/chainsStore'
 import { useToastStore } from '@/stores/toastStore'
 import { ToastType } from '@/types/notification'
-import { truncateAddress } from '@/utils/filters'
-import { useCustomAssetLookup } from '@/modules/portfolio/composables/useCustomAssetLookup'
+import CustomAssetFoundCard from './CustomAssetFoundCard.vue'
+import {
+  useCustomAssetLookup,
+  type CustomAssetDetails,
+} from '@/modules/portfolio/composables/useCustomAssetLookup'
 
 const props = defineProps<{ open: boolean; showBack?: boolean }>()
 const emit = defineEmits<{ close: []; back: [] }>()
@@ -125,14 +100,6 @@ const errorMessage = computed(() => {
   return undefined
 })
 
-const tokenDetail = computed(() =>
-  [
-    token.value?.symbol,
-    chainLabel.value,
-    truncateAddress(address.value.trim()),
-  ].join(' · '),
-)
-
 const paste = async () => {
   try {
     address.value = (await navigator.clipboard.readText()).trim()
@@ -141,11 +108,10 @@ const paste = async () => {
   }
 }
 
-const add = () => {
-  const saved = save()
-  if (!saved) return
+const add = (details: CustomAssetDetails) => {
+  save(details)
   addToastMessage({
-    text: t('portfolio.custom_assets.added_toast', { symbol: saved.symbol }),
+    text: t('portfolio.custom_assets.added_toast', { symbol: details.symbol }),
     type: ToastType.Success,
   })
   emit('close')
