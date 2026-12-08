@@ -21,11 +21,17 @@ vi.mock('@/stores/tradeOrdersStore', () => ({
   }),
 }))
 
-const mockCheckAvailability = vi.fn(async () => false)
+const mockCheckAvailability = vi.fn<(maker: string) => Promise<boolean>>(
+  async () => false,
+)
 const ruleMinSpendUsd = ref<number | null>(250)
+// Wallets the rewards store already holds an "eligible" verdict for.
+const knownEligible = new Set<string>()
+const mockCanClaimFor = vi.fn((maker: string) => knownEligible.has(maker))
 vi.mock('@/stores/rewardsStore', () => ({
   useRewardsStore: () => ({
     checkAvailabilityAfterTransaction: mockCheckAvailability,
+    canClaimTradeRewardFor: mockCanClaimFor,
     minSpendTrade: ref('250'),
     ruleMinSpendUsd,
   }),
@@ -155,6 +161,8 @@ const makeHarness = async ({ needsApproval = false } = {}) => {
 describe('confirmTrade saves what the user confirmed (MEW trade notification)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    ruleMinSpendUsd.value = 250
+    knownEligible.clear()
   })
 
   it('keeps the confirmed amount, tokens and quote when the form is cleared mid-submit', async () => {
@@ -210,18 +218,21 @@ describe('confirmTrade saves what the user confirmed (MEW trade notification)', 
     })
   })
 
-  // The rewards check only feeds a badge and an analytics flag: the order and
-  // its tracking must not wait on that service.
+  // The rewards check only feeds the badge: the order, its tracking and its
+  // initiated event must not wait on that service.
   it.each([
-    ['over the campaign minimum', 250],
-    ['with no minimum loaded', null],
+    ['over the campaign minimum', 250, '300'],
+    // $100 is under the $250 shown as a fallback: only the missing rule lets
+    // the check run.
+    ['with no minimum loaded', null, '100'],
   ])(
-    'saves the order without waiting for a rewards service that never answers: %s',
-    async (_, ruleMin) => {
+    'saves and reports the order without waiting for a rewards service that never answers: %s',
+    async (_, ruleMin, amount) => {
+      const { analytics } = await import('@/analytics')
       ruleMinSpendUsd.value = ruleMin
       mockCheckAvailability.mockImplementationOnce(() => new Promise(() => {}))
       const { confirmTrade, txProceeding, form } = await makeHarness()
-      form.fromAmount.value = '300'
+      form.fromAmount.value = amount
       mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
 
       await confirmTrade()
@@ -232,25 +243,82 @@ describe('confirmTrade saves what the user confirmed (MEW trade notification)', 
         hash: '0xorder',
         status: 'pending',
       })
+      expect(analytics.trackTradeEventStatus).toHaveBeenCalledWith(
+        'Trade_Initiated',
+        expect.objectContaining({ orderHash: '0xorder' }),
+      )
       expect(txProceeding.value).toBe(false)
-      ruleMinSpendUsd.value = 250
     },
   )
 
-  it('reports the order once the rewards check has answered', async () => {
+  // Fill tracking starts from the saved order, so the initiated event has to
+  // be out before anything is awaited after the save.
+  it('reports the order before fill tracking can report anything', async () => {
     const { analytics } = await import('@/analytics')
-    mockCheckAvailability.mockResolvedValueOnce(true)
+    const reported: string[] = []
+    mockAddOrder.mockImplementationOnce(() => {
+      queueMicrotask(() => reported.push('fill tracking'))
+    })
+    vi.mocked(analytics.trackTradeEventStatus).mockImplementationOnce(
+      async () => {
+        reported.push('initiated')
+      },
+    )
     const { confirmTrade, form } = await makeHarness()
     form.fromAmount.value = '300'
     mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
 
     await confirmTrade()
-    await vi.waitFor(() =>
-      expect(analytics.trackTradeEventStatus).toHaveBeenCalledWith(
-        'Trade_Initiated',
-        expect.objectContaining({ orderHash: '0xorder', canEarnReward: true }),
-      ),
+    await vi.waitFor(() => expect(reported).toHaveLength(2))
+
+    expect(reported).toEqual(['initiated', 'fill tracking'])
+  })
+
+  it('goes by the wallet that made the order for its reward, not the one selected since', async () => {
+    const { analytics } = await import('@/analytics')
+    knownEligible.add('0xwallet')
+    const { confirmTrade, form, walletAddress } = await makeHarness()
+    form.fromAmount.value = '300'
+    mockSubmitOrder.mockImplementation(async () => {
+      walletAddress.value = '0xother'
+      return { hash: '0xorder' }
+    })
+
+    await confirmTrade()
+
+    expect(analytics.trackTradeEventStatus).toHaveBeenCalledWith(
+      'Trade_Initiated',
+      expect.objectContaining({ orderHash: '0xorder', canEarnReward: true }),
     )
+    expect(mockCheckAvailability).toHaveBeenCalledWith('0xwallet')
+  })
+
+  it('does not report an order as able to earn when its maker is not known to be eligible', async () => {
+    const { analytics } = await import('@/analytics')
+    knownEligible.add('0xother')
+    const { confirmTrade, form } = await makeHarness()
+    form.fromAmount.value = '300'
+    mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+    await confirmTrade()
+
+    const [, payload] = vi.mocked(analytics.trackTradeEventStatus).mock.calls[0]
+    expect(payload).toMatchObject({ orderHash: '0xorder' })
+    expect(payload?.canEarnReward).toBeUndefined()
+  })
+
+  it('does not report an order under the campaign minimum as able to earn', async () => {
+    const { analytics } = await import('@/analytics')
+    knownEligible.add('0xwallet')
+    const { confirmTrade } = await makeHarness()
+    mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+    await confirmTrade()
+
+    const [, payload] = vi.mocked(analytics.trackTradeEventStatus).mock.calls[0]
+    expect(payload).toMatchObject({ orderHash: '0xorder' })
+    expect(payload?.canEarnReward).toBeUndefined()
+    expect(mockCheckAvailability).not.toHaveBeenCalled()
   })
 
   it('does not submit without a connected address', async () => {

@@ -494,37 +494,27 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     })
   }
 
-  // Reports a submitted order, with whether it can still earn the trade
-  // reward. The event goes out even if that check fails, without the flag.
-  const trackInitiated = async (
-    hash: string,
-    snapshot: TradeSnapshot,
-    analyticsPayload: TradePayloadShared,
-  ) => {
-    let canEarnReward: undefined | boolean = undefined
-    try {
-      const fromUsdValue = BigNumber(snapshot.amount || '0').times(
-        snapshot.from.price || 0,
-      )
-      // Threshold is the served rule only. With no rule loaded there is
-      // nothing trustworthy to gate on, so the eligibility check still runs.
-      const ruleMin = ruleMinSpendUsd.value
-      if (ruleMin === null || fromUsdValue.gte(ruleMin)) {
-        const canEarn = await rewardsStore.checkAvailabilityAfterTransaction()
-        canEarnReward = canEarn ? true : undefined
-      }
-    } catch (e) {
+  // Whether the order is over the campaign minimum for the trade reward. The
+  // threshold is the served rule only: with no rule loaded there is nothing
+  // trustworthy to gate on, so the order counts as over it.
+  const meetsRewardMinimum = (snapshot: TradeSnapshot) => {
+    const ruleMin = ruleMinSpendUsd.value
+    if (ruleMin === null) return true
+    return BigNumber(snapshot.amount || '0')
+      .times(snapshot.from.price || 0)
+      .gte(ruleMin)
+  }
+
+  // Asks the rewards service whether the order's maker can still earn, to
+  // flag the badge. Only the badge hangs on the answer, so nothing waits for
+  // it: a slow or unreachable rewards service must not hold the trade up.
+  const refreshRewardAvailability = (maker: string) => {
+    rewardsStore.checkAvailabilityAfterTransaction(maker).catch(e => {
       reportModuleError({
         tag: SENTRY_MODULE_TAGS.TRADE,
         title: 'TRADE: Error checking reward availability after an order',
         error: e instanceof Error ? e : new Error(String(e)),
       })
-    }
-    analytics.trackTradeEventStatus(TradeEventStatus.INITIATED, {
-      ...analyticsPayload,
-      canEarnReward,
-      orderHash: hash,
-      ...getRewardFields(),
     })
   }
 
@@ -604,13 +594,27 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       }
 
       // The relayer has the order: save it first, so its notification and
-      // fill tracking start whatever happens next.
+      // fill tracking start whatever happens next, and report it straight
+      // after. Nothing is awaited in between, so no status that tracking
+      // publishes can come ahead of this event. Its reward flag is what is
+      // known now, for the wallet that made the order: the verdict already
+      // held, not a new request.
+      const { walletAddress: maker } = snapshot
+      const isOverRewardMinimum = meetsRewardMinimum(snapshot)
       tradeOrdersStore.addOrder(
         buildSavedOrder(result.hash, snapshot, {
           status: 'pending',
           depositTxHash: result.depositTxHash,
         }),
       )
+      analytics.trackTradeEventStatus(TradeEventStatus.INITIATED, {
+        ...analyticsPayload,
+        canEarnReward:
+          (isOverRewardMinimum && rewardsStore.canClaimTradeRewardFor(maker)) ||
+          undefined,
+        orderHash: result.hash,
+        ...getRewardFields(),
+      })
 
       // The user dismissed the progress modal while the order was submitting —
       // the toast is now the only in-flight indicator. The normal flow (modal
@@ -619,9 +623,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
         addProcessingToast(result.hash)
       }
 
-      // Not awaited: the rewards check only feeds the badge and this event,
-      // and a slow or unreachable rewards service must not hold the trade up.
-      void trackInitiated(result.hash, snapshot, analyticsPayload)
+      if (isOverRewardMinimum) refreshRewardAvailability(maker)
     } catch (e) {
       // A rejection while the deposit prompt was up is a distinct outcome from
       // declining the order signature.

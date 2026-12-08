@@ -31,7 +31,8 @@ vi.mock('@/stores/chainsStore', async () => {
 
 // The saved trade orders a claim is recorded on. Behaves like the real store
 // for the two calls the rewards store makes, so a claim saved by one step is
-// what the next step reads.
+// what the next step reads. Like the real store, an update puts a new object
+// in the order's place: a copy a caller already holds does not change.
 type SavedOrder = Record<string, unknown> & {
   hash: string
   fromAddress: string
@@ -48,8 +49,10 @@ const tradeOrders = vi.hoisted(() => {
     ),
     updateOrder: vi.fn(
       (address: string, hash: string, updates: Partial<SavedOrder>) => {
-        const order = saved.filter(ownedBy(address)).find(o => o.hash === hash)
-        if (order) Object.assign(order, updates)
+        const index = saved.findIndex(
+          o => ownedBy(address)(o) && o.hash === hash,
+        )
+        if (index >= 0) saved[index] = { ...saved[index], ...updates }
       },
     ),
   }
@@ -119,16 +122,31 @@ const DEFAULT_REPLIES: Record<Route, Handler> = {
   claim: () => ({ body: { message: 'Claim created' } }),
 }
 
+/** Rejects when the request is aborted, as fetch does. */
+const aborted = (signal?: AbortSignal | null) =>
+  new Promise<never>((_, reject) =>
+    signal?.addEventListener('abort', () =>
+      reject(new DOMException('The operation was aborted.', 'AbortError')),
+    ),
+  )
+
 /**
  * Answers every Rewards API route. A handler given here replaces the default
- * for its route; one that throws is a request that never got an answer.
+ * for its route; one that throws is a request that never got an answer. An
+ * aborted request is rejected, unless the API is told to ignore aborts.
  */
-const rewardsApi = (handlers: Partial<Record<Route, Handler>> = {}) =>
+const rewardsApi = (
+  handlers: Partial<Record<Route, Handler>> = {},
+  { ignoresAbort = false } = {},
+) =>
   vi.fn(async (input: unknown, init?: RequestInit) => {
     const url = String(input)
     const handler =
       handlers[routeOf(url, init)] ?? DEFAULT_REPLIES[routeOf(url, init)]
-    const { status = 200, body } = await handler(url)
+    const reply = Promise.resolve(handler(url))
+    const { status = 200, body } = await (ignoresAbort
+      ? reply
+      : Promise.race([reply, aborted(init?.signal)]))
     return { ok: status < 400, status, json: async () => body }
   })
 
@@ -172,6 +190,13 @@ const save = (order: SavedOrder) => {
 
 const claim = (order: SavedOrder) =>
   useRewardsStore().claimTradeReward(order as never)
+
+/**
+ * The claim as saved on the order now. The object a test saved or passed in
+ * is the caller's copy, and stays as it was.
+ */
+const savedClaim = (hash = ORDER_HASH) =>
+  tradeOrders.saved.find(o => o.hash === hash)?.tradeRewardClaim
 
 const toasts = () => useToastStore().messages.map(m => m.text)
 const text = (key: string) => i18n.global.t(key)
@@ -296,7 +321,7 @@ describe('rewardsStore — Rewards API switched on', () => {
     expect(requested(fetchMock, 'claim')).toEqual([
       `${BASE}/v1/rewards/networks/ETH/orders/${ORDER_HASH}`,
     ])
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'requested' })
+    expect(savedClaim()).toMatchObject({ status: 'requested' })
     expect(toasts()).toEqual([text('rewards.claim_requested')])
   })
 })
@@ -420,7 +445,7 @@ describe('rewardsStore — when the selected wallet changes', () => {
     const store = useRewardsStore()
     await select(ADDRESS)
 
-    const check = store.checkAvailabilityAfterTransaction()
+    const check = store.checkAvailabilityAfterTransaction(ADDRESS)
     await select(OTHER_ADDRESS)
     await vi.waitFor(() => expect(store.isEligible).toBe(true))
     first.resolve({ body: { eligible: true, reasons: [] } })
@@ -429,12 +454,89 @@ describe('rewardsStore — when the selected wallet changes', () => {
     expect(store.earnedPotentialReward).toBe(false)
   })
 
+  // The wallet can change while an order is being signed: the check that
+  // follows is for the wallet that made the order, not the one selected now.
+  it('flags nothing for a trade whose wallet is no longer selected', async () => {
+    const fetchMock = rewardsApi()
+    vi.stubGlobal('fetch', fetchMock)
+    const store = useRewardsStore()
+    await select(OTHER_ADDRESS)
+    await vi.waitFor(() => expect(store.isEligible).toBe(true))
+    const asked = fetchMock.mock.calls.length
+
+    expect(await store.checkAvailabilityAfterTransaction(ADDRESS)).toBe(false)
+
+    expect(store.earnedPotentialReward).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(asked)
+  })
+
+  it('answers whether a wallet can earn from the verdict it holds, for the selected wallet only', async () => {
+    const fetchMock = rewardsApi()
+    vi.stubGlobal('fetch', fetchMock)
+    const store = useRewardsStore()
+    await select(ADDRESS)
+    await vi.waitFor(() => expect(store.isEligible).toBe(true))
+    const asked = fetchMock.mock.calls.length
+
+    expect(store.canClaimTradeRewardFor(ADDRESS)).toBe(true)
+    expect(store.canClaimTradeRewardFor(OTHER_ADDRESS)).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(asked)
+  })
+
+  // A second request for the same wallet takes over what is shown. The first
+  // one's caller still gets the answer it asked for.
+  it('gives each eligibility request its own answer, and shows the latest request’s', async () => {
+    const first = deferred()
+    let asked = 0
+    vi.stubGlobal(
+      'fetch',
+      rewardsApi({
+        eligibility: () =>
+          ++asked === 1
+            ? first.promise
+            : { body: { eligible: false, reasons: ['BALANCE_TOO_LOW'] } },
+      }),
+    )
+    connect()
+    const store = useRewardsStore()
+
+    const earlier = store.fetchEligibility()
+    await store.fetchEligibility()
+    first.resolve({ body: { eligible: true, reasons: [] } })
+
+    expect(await earlier).toEqual({ eligible: true, reasons: [] })
+    expect(store.isEligible).toBe(false)
+    expect(store.isBalanceTooLow).toBe(true)
+    expect(store.isLoadingEligibility).toBe(false)
+  })
+
+  it('still flags the wallet when a later eligibility request overtakes the check', async () => {
+    const first = deferred()
+    let asked = 0
+    vi.stubGlobal(
+      'fetch',
+      rewardsApi({
+        eligibility: url =>
+          ++asked === 1 ? first.promise : DEFAULT_REPLIES.eligibility(url),
+      }),
+    )
+    connect()
+    const store = useRewardsStore()
+
+    const check = store.checkAvailabilityAfterTransaction(ADDRESS)
+    await store.fetchEligibility()
+    first.resolve({ body: { eligible: true, reasons: [] } })
+
+    expect(await check).toBe(true)
+    expect(store.earnedPotentialReward).toBe(true)
+  })
+
   // Dropping the eligibility on a switch must not read as "not eligible".
   it('keeps a wallet’s badge when it is selected again', async () => {
     vi.stubGlobal('fetch', rewardsApi())
     const store = useRewardsStore()
     await select(ADDRESS)
-    expect(await store.checkAvailabilityAfterTransaction()).toBe(true)
+    expect(await store.checkAvailabilityAfterTransaction(ADDRESS)).toBe(true)
     await select(OTHER_ADDRESS)
     await vi.waitFor(() => expect(store.isEligible).toBe(true))
 
@@ -451,7 +553,7 @@ describe('rewardsStore — when the selected wallet changes', () => {
     vi.stubGlobal('fetch', rewardsApi())
     const store = useRewardsStore()
     await select(ADDRESS)
-    expect(await store.checkAvailabilityAfterTransaction()).toBe(true)
+    expect(await store.checkAvailabilityAfterTransaction(ADDRESS)).toBe(true)
 
     vi.stubGlobal(
       'fetch',
@@ -473,7 +575,9 @@ describe('rewardsStore — the minimum trade for a claim', () => {
     connect()
   })
 
-  it('refuses a trade under the minimum without asking the backend', async () => {
+  // The figure it goes by is our own estimate, not the backend's: it holds the
+  // claim back, and saves no verdict on the order.
+  it('holds back a trade under the minimum without asking the backend, and saves no verdict', async () => {
     const fetchMock = rewardsApi()
     vi.stubGlobal('fetch', fetchMock)
     const order = save(filledOrder({ usdValue: '300.00' }))
@@ -483,17 +587,49 @@ describe('rewardsStore — the minimum trade for a claim', () => {
     expect(result).toEqual({
       ok: false,
       reason: 'SPEND_TOO_LOW',
-      retryable: false,
+      retryable: true,
     })
     expect(requested(fetchMock, 'claim')).toEqual([])
-    expect(order.tradeRewardClaim).toMatchObject({
-      status: 'rejected',
-      reason: 'SPEND_TOO_LOW',
-    })
+    expect(savedClaim()).toBeUndefined()
   })
 
-  // The refusal is final, and the rules in memory may be hours old.
-  it('asks for the rules again before refusing, and goes by the new minimum', async () => {
+  it('claims a trade it held back once the minimum has come down', async () => {
+    let minimum = 499.5
+    const fetchMock = rewardsApi({
+      rules: () => ({
+        body: rules(holdAndTradeRule({ minTradeAmountUsd: minimum })),
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    save(filledOrder({ usdValue: '300.00' }))
+    const store = useRewardsStore()
+
+    await store.claimUnclaimedFilledOrders(ADDRESS)
+    expect(requested(fetchMock, 'claim')).toEqual([])
+
+    minimum = 250
+    await vi.advanceTimersByTimeAsync(MINUTE_MS)
+    await store.claimUnclaimedFilledOrders(ADDRESS)
+
+    expect(requested(fetchMock, 'claim')).toHaveLength(1)
+    expect(savedClaim()).toMatchObject({ status: 'requested' })
+  })
+
+  it('asks for the rules once for a pass over several orders', async () => {
+    const fetchMock = rewardsApi()
+    vi.stubGlobal('fetch', fetchMock)
+    save(filledOrder({ hash: '0xa', usdValue: '10.00' }))
+    save(filledOrder({ hash: '0xb', usdValue: '20.00' }))
+    save(filledOrder({ hash: '0xc', usdValue: '30.00' }))
+
+    await useRewardsStore().claimUnclaimedFilledOrders(ADDRESS)
+
+    expect(requested(fetchMock, 'rules')).toHaveLength(1)
+    expect(requested(fetchMock, 'claim')).toEqual([])
+  })
+
+  // The rules in memory may be hours old.
+  it('asks for the rules again before holding a trade back, and goes by the new minimum', async () => {
     let minimum = 499.5
     const fetchMock = rewardsApi({
       rules: () => ({
@@ -503,6 +639,7 @@ describe('rewardsStore — the minimum trade for a claim', () => {
     vi.stubGlobal('fetch', fetchMock)
     await useRewardsStore().fetchRules()
     minimum = 250
+    await vi.advanceTimersByTimeAsync(MINUTE_MS)
     const order = save(filledOrder({ usdValue: '300.00' }))
 
     const result = await claim(order)
@@ -519,13 +656,14 @@ describe('rewardsStore — the minimum trade for a claim', () => {
     vi.stubGlobal('fetch', fetchMock)
     await useRewardsStore().fetchRules()
     rulesAreUp = false
+    await vi.advanceTimersByTimeAsync(MINUTE_MS)
     const order = save(filledOrder({ usdValue: '300.00' }))
 
     const result = await claim(order)
 
     expect(result).toEqual({ ok: true })
     expect(requested(fetchMock, 'claim')).toHaveLength(1)
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'requested' })
+    expect(savedClaim()).toMatchObject({ status: 'requested' })
   })
 
   // The saved value is rounded to the cent: 250.00 may be a spend of 250.004.
@@ -543,7 +681,7 @@ describe('rewardsStore — the minimum trade for a claim', () => {
     expect(requested(fetchMock, 'claim')).toHaveLength(1)
   })
 
-  it('still refuses a trade that is under the minimum at the top of its rounding', async () => {
+  it('still holds back a trade that is under the minimum at the top of its rounding', async () => {
     const fetchMock = rewardsApi({
       rules: () => ({
         body: rules(holdAndTradeRule({ minTradeAmountUsd: 250.004 })),
@@ -577,7 +715,7 @@ describe('rewardsStore — a claim and the wallet it belongs to', () => {
     posted.resolve({ body: { message: 'Claim created' } })
 
     expect(await claiming).toEqual({ ok: true })
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'requested' })
+    expect(savedClaim()).toMatchObject({ status: 'requested' })
     expect(toasts()).toEqual([])
     // No status poll was started for a wallet that is not selected.
     await vi.advanceTimersByTimeAsync(5 * MINUTE_MS)
@@ -611,7 +749,7 @@ describe('rewardsStore — a claim and the wallet it belongs to', () => {
     status.resolve({ body: { orderHash: ORDER_HASH, status: 'REWARDED' } })
     await settle()
 
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'requested' })
+    expect(savedClaim()).toMatchObject({ status: 'requested' })
     expect(toasts()).toEqual([])
     expect(analytics.trackRewardsEvent).not.toHaveBeenCalled()
   })
@@ -629,7 +767,7 @@ describe('rewardsStore — a claim and the wallet it belongs to', () => {
 
     await vi.advanceTimersByTimeAsync(15_000)
 
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'rewarded' })
+    expect(savedClaim()).toMatchObject({ status: 'rewarded' })
     expect(toasts()).toEqual([text('rewards.congratulations')])
   })
 })
@@ -649,9 +787,7 @@ describe('rewardsStore — a claim that has settled', () => {
       }),
     })
     vi.stubGlobal('fetch', fetchMock)
-    const order = save(
-      filledOrder({ tradeRewardClaim: { status: 'requested' } }),
-    )
+    save(filledOrder({ tradeRewardClaim: { status: 'requested' } }))
     useRewardsStore()
 
     // Selecting the wallet loads its list; the payout then refreshes it again.
@@ -659,7 +795,7 @@ describe('rewardsStore — a claim that has settled', () => {
     await settle()
     await settle()
 
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'rewarded' })
+    expect(savedClaim()).toMatchObject({ status: 'rewarded' })
     expect(toasts()).toEqual([text('rewards.congratulations')])
     expect(analytics.trackRewardsEvent).toHaveBeenCalledTimes(1)
     expect(requested(fetchMock, 'rewards').length).toBeGreaterThan(1)
@@ -677,15 +813,13 @@ describe('rewardsStore — a claim that has settled', () => {
         }),
       }),
     )
-    const order = save(
-      filledOrder({ tradeRewardClaim: { status: 'requested' } }),
-    )
+    save(filledOrder({ tradeRewardClaim: { status: 'requested' } }))
     useRewardsStore()
 
     await select(ADDRESS)
     await settle()
 
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'requested' })
+    expect(savedClaim()).toMatchObject({ status: 'requested' })
     expect(toasts()).toEqual([])
   })
 
@@ -717,14 +851,59 @@ describe('rewardsStore — a claim that has settled', () => {
 
       const claiming = claim(order)
       await settle()
-      order.tradeRewardClaim = { status: 'rewarded' }
+      tradeOrders.updateOrder(ADDRESS, ORDER_HASH, {
+        tradeRewardClaim: { status: 'rewarded' },
+      })
       posted.resolve(reply)
 
       expect(await claiming).toEqual({ ok: true, duplicate: true })
-      expect(order.tradeRewardClaim).toEqual({ status: 'rewarded' })
+      expect(savedClaim()).toEqual({ status: 'rewarded' })
       expect(toasts()).toEqual([])
       await vi.advanceTimersByTimeAsync(5 * MINUTE_MS)
       expect(requested(fetchMock, 'order')).toEqual([])
+    },
+  )
+
+  // Once a POST has been accepted the claim is settled by its reward status
+  // alone: what a second POST for the same order comes back with says nothing
+  // about it.
+  it.each([
+    ['fails on the server', { status: 503, body: null }],
+    [
+      'is refused',
+      {
+        status: 422,
+        body: { error: { message: 'Too late', reason: 'REWARD_EXPIRED' } },
+      },
+    ],
+  ] as [string, Reply][])(
+    'keeps an accepted claim, and still follows it, when a second POST for the order %s',
+    async (_, secondReply) => {
+      const first = deferred()
+      const second = deferred()
+      let posted = 0
+      const fetchMock = rewardsApi({
+        claim: () => (posted++ === 0 ? first.promise : second.promise),
+        order: () => ({ body: { orderHash: ORDER_HASH, status: 'REWARDED' } }),
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      connect()
+      const order = save(filledOrder())
+
+      const accepted = claim(order)
+      const other = claim(order)
+      await settle()
+      expect(requested(fetchMock, 'claim')).toHaveLength(2)
+      first.resolve({ body: { message: 'Claim created' } })
+      await accepted
+      second.resolve(secondReply)
+
+      expect(await other).toEqual({ ok: true, duplicate: true })
+      expect(savedClaim()).toMatchObject({ status: 'requested' })
+      expect(toasts()).toEqual([text('rewards.claim_requested')])
+
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(savedClaim()).toMatchObject({ status: 'rewarded' })
     },
   )
 })
@@ -758,7 +937,7 @@ describe('rewardsStore — a claim that failed for now', () => {
       reason: 'ORDER_FUSION_5XX_ERROR',
       retryable: true,
     })
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'failed' })
+    expect(savedClaim()).toMatchObject({ status: 'failed' })
     expect(toasts()).toEqual([])
   })
 
@@ -777,7 +956,7 @@ describe('rewardsStore — a claim that failed for now', () => {
       reason: 'REWARD_EXPIRED',
       retryable: false,
     })
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'rejected' })
+    expect(savedClaim()).toMatchObject({ status: 'rejected' })
     expect(toasts()).toEqual([text('rewards.claim_rejected')])
   })
 
@@ -796,12 +975,12 @@ describe('rewardsStore — a claim that failed for now', () => {
       const order = save(filledOrder())
 
       expect(await claim(order)).toMatchObject({ ok: false, retryable: true })
-      expect(order.tradeRewardClaim).toMatchObject({ status: 'failed' })
+      expect(savedClaim()).toMatchObject({ status: 'failed' })
       failing = false
       await vi.advanceTimersByTimeAsync(MINUTE_MS)
 
       expect(requested(fetchMock, 'claim')).toHaveLength(2)
-      expect(order.tradeRewardClaim).toMatchObject({ status: 'requested' })
+      expect(savedClaim()).toMatchObject({ status: 'requested' })
     },
   )
 
@@ -817,7 +996,7 @@ describe('rewardsStore — a claim that failed for now', () => {
     await vi.advanceTimersByTimeAsync(30 * MINUTE_MS)
 
     expect(requested(fetchMock, 'claim')).toHaveLength(1)
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'failed' })
+    expect(savedClaim()).toMatchObject({ status: 'failed' })
   })
 
   it('waits while it cannot learn the wallet’s eligibility', async () => {
@@ -839,7 +1018,7 @@ describe('rewardsStore — a claim that failed for now', () => {
     await vi.advanceTimersByTimeAsync(MINUTE_MS)
 
     expect(requested(fetchMock, 'claim')).toHaveLength(2)
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'requested' })
+    expect(savedClaim()).toMatchObject({ status: 'requested' })
   })
 
   it('waits while the wallet is still being indexed', async () => {
@@ -864,6 +1043,65 @@ describe('rewardsStore — a claim that failed for now', () => {
     expect(requested(fetchMock, 'claim')).toHaveLength(2)
   })
 
+  it('goes by the answer to its own eligibility request when another one overtakes it', async () => {
+    const first = deferred()
+    let asked = 0
+    let claimsFail = true
+    const fetchMock = rewardsApi({
+      claim: url =>
+        claimsFail ? { status: 503, body: null } : DEFAULT_REPLIES.claim(url),
+      eligibility: url =>
+        ++asked === 1 ? first.promise : DEFAULT_REPLIES.eligibility(url),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const order = save(filledOrder())
+
+    await claim(order)
+    claimsFail = false
+    await vi.advanceTimersByTimeAsync(MINUTE_MS)
+    await useRewardsStore().fetchEligibility()
+    first.resolve({ body: { eligible: true, reasons: [] } })
+    await settle()
+
+    expect(requested(fetchMock, 'claim')).toHaveLength(2)
+    expect(savedClaim()).toMatchObject({ status: 'requested' })
+  })
+
+  // A request that is never answered must not leave the retry asking for good.
+  it('gives up on an eligibility request that is not answered, and stops when its attempts are used up', async () => {
+    const fetchMock = rewardsApi({
+      claim: () => ({ status: 503, body: null }),
+      eligibility: () => new Promise<Reply>(() => {}),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const order = save(filledOrder())
+
+    await claim(order)
+    await vi.advanceTimersByTimeAsync(2 * 60 * MINUTE_MS)
+
+    // One request for each of the 15 attempts, and none left waiting.
+    expect(requested(fetchMock, 'eligibility')).toHaveLength(15)
+    expect(requested(fetchMock, 'claim')).toHaveLength(1)
+    expect(useRewardsStore().isLoadingEligibility).toBe(false)
+  })
+
+  it('does not ask again while its last eligibility request is still out', async () => {
+    const fetchMock = rewardsApi(
+      {
+        claim: () => ({ status: 503, body: null }),
+        eligibility: () => new Promise<Reply>(() => {}),
+      },
+      { ignoresAbort: true },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const order = save(filledOrder())
+
+    await claim(order)
+    await vi.advanceTimersByTimeAsync(30 * MINUTE_MS)
+
+    expect(requested(fetchMock, 'eligibility')).toHaveLength(1)
+  })
+
   it('gives up after its allowed attempts', async () => {
     const fetchMock = rewardsApi({
       claim: () => ({ status: 503, body: null }),
@@ -879,7 +1117,7 @@ describe('rewardsStore — a claim that failed for now', () => {
     // The first POST, then one for each of the 15 attempts.
     expect(posts).toBe(16)
     expect(requested(fetchMock, 'claim')).toHaveLength(posts)
-    expect(order.tradeRewardClaim).toMatchObject({ status: 'failed' })
+    expect(savedClaim()).toMatchObject({ status: 'failed' })
   })
 
   it('stops retrying when another wallet is selected', async () => {
@@ -946,7 +1184,7 @@ describe('rewardsStore — Rewards API switched off', () => {
     connect()
 
     const store = useRewardsStore()
-    const canEarn = await store.checkAvailabilityAfterTransaction()
+    const canEarn = await store.checkAvailabilityAfterTransaction(ADDRESS)
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(canEarn).toBe(false)
@@ -969,19 +1207,19 @@ describe('rewardsStore — Rewards API switched off', () => {
       reason: 'REWARDS_DEACTIVATED',
       retryable: true,
     })
-    expect(order.tradeRewardClaim).toBeUndefined()
+    expect(savedClaim()).toBeUndefined()
   })
 
   it('does not go back for filled orders that were never claimed', async () => {
     const fetchMock = rewardsApi()
     vi.stubGlobal('fetch', fetchMock)
-    const order = save(filledOrder())
+    save(filledOrder())
     connect()
 
     await useRewardsStore().claimUnclaimedFilledOrders(ADDRESS)
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(order.tradeRewardClaim).toBeUndefined()
+    expect(savedClaim()).toBeUndefined()
   })
 
   it('looks up no reward for an order', async () => {

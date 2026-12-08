@@ -49,7 +49,7 @@ export type TradeRewardClaimResult =
   | {
       ok: false
       reason: ClaimFailReason | 'UNSUPPORTED_NETWORK' | 'REQUEST_FAILED'
-      /** True when the claim may be retried later (transport / 5xx). */
+      /** True when the claim may be retried later (transport / 5xx, or held back on our own estimate). */
       retryable: boolean
     }
 
@@ -121,10 +121,14 @@ const TRANSIENT_CLAIM_REASONS: readonly ClaimFailReason[] = [
 
 /** `usdValue` on a saved order is rounded to the cent, so the exact spend can be this much above it. */
 const SAVED_USD_ROUNDING = 0.005
+/** Rules fetched this recently are current enough to hold a claim back on. */
+const RULES_FRESH_MS = MINUTE_MS
 
 const CLAIM_RETRY_INTERVAL_MS = 60_000
 /** ~15 minutes of automatic retries per order (wallet not indexed yet, API unreachable) before giving up. */
 const CLAIM_RETRY_MAX_ATTEMPTS = 15
+/** A retry gives up on its eligibility request well before the next retry is due. */
+const CLAIM_RETRY_REQUEST_DEADLINE_MS = 30_000
 
 /** Only a recently filled order is worth a late claim — anything older is expired server-side anyway. */
 const LATE_CLAIM_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
@@ -200,6 +204,10 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
 
   const t = (key: string, params?: Record<string, unknown>) =>
     i18n.global.t(key, params ?? {})
+
+  /** Whether this address is the wallet selected right now. */
+  const isSelectedWallet = (address: string) =>
+    walletAddress.value?.toLowerCase() === address.toLowerCase()
 
   /** ------------------------------------------------------------------
    * "Earned potential reward" badge
@@ -300,12 +308,15 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     return `${minutes} ${i18n.global.t('rwaRewards.unit_minute', minutes)}`
   })
 
+  let rulesFetchedAt = 0
+
   /** Resolves true when the rules were fetched just now, false when they could not be. */
   const fetchRules = async (): Promise<boolean> => {
     if (!isRewardsApiOn()) return false
     isLoadingRules.value = true
     try {
       rules.value = await fetchRewards<Rules>(Configs.MEW_REWARDS_RULES_URL)
+      rulesFetchedAt = Date.now()
       return true
     } catch (error) {
       console.error('Failed to fetch reward rules:', error)
@@ -314,6 +325,14 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       isLoadingRules.value = false
     }
   }
+
+  /**
+   * True when the rules in memory are the backend's current ones, fetching
+   * them first unless that was done a moment ago. A pass over several orders
+   * asks once, not once per order.
+   */
+  const hasFreshRules = async () =>
+    Date.now() - rulesFetchedAt < RULES_FRESH_MS || (await fetchRules())
 
   /** ------------------------------------------------------------------
    * Pool — one global counter for the campaign (`total` / `remaining`).
@@ -410,39 +429,50 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
 
   /**
    * Eligibility and the rewards list belong to the selected wallet. Each
-   * request takes a number; only the latest one may write its answer or lower
-   * the loading flag, so a response for a wallet that is no longer selected (or
-   * one overtaken by a later refresh) is dropped.
+   * request takes a number; only the latest one may write its answer to what
+   * is shown or lower the loading flag, so a response for a wallet that is no
+   * longer selected (or one overtaken by a later refresh) never shows.
    */
   let eligibilityRequest = 0
   let rewardsRequest = 0
 
   /**
-   * Resolves with the verdict for the wallet selected when it was called, or
-   * null when there is none to trust: the request failed, or it no longer
-   * owns the state.
+   * Resolves with the answer to its own request, for the wallet selected when
+   * it was called: null only when that request failed or ran past
+   * `deadlineMs`. Another request starting meanwhile takes over what is
+   * shown, never this answer, so a caller that acts on it checks for itself
+   * that the wallet it asked about is still the selected one.
    */
-  const fetchEligibility = async (): Promise<Eligibility | null> => {
+  const fetchEligibility = async (
+    deadlineMs?: number,
+  ): Promise<Eligibility | null> => {
     if (!isRewardsApiOn()) return null
     const address = walletAddress.value
     if (!address || isBitcoinChain.value) return null
     const request = ++eligibilityRequest
     isLoadingEligibility.value = true
+    const controller = new AbortController()
+    const deadline = deadlineMs
+      ? setTimeout(() => controller.abort(), deadlineMs)
+      : undefined
     try {
       const result = await fetchRewards<Eligibility>(
         `/v1/addresses/${address}/eligibility`,
+        { signal: controller.signal },
       )
-      if (request !== eligibilityRequest) return null
-      eligibility.value = result
-      analytics.setUserProperties({
-        canClaimRewards: result.eligible,
-        canClaimTrade: result.eligible,
-      })
+      if (request === eligibilityRequest) {
+        eligibility.value = result
+        analytics.setUserProperties({
+          canClaimRewards: result.eligible,
+          canClaimTrade: result.eligible,
+        })
+      }
       return result
     } catch (error) {
       console.error('Failed to fetch reward eligibility:', error)
       return null
     } finally {
+      clearTimeout(deadline)
       if (request === eligibilityRequest) isLoadingEligibility.value = false
     }
   }
@@ -454,18 +484,30 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   const canClaimReward = canClaimTradeReward
 
   /**
-   * Called right after a trade order is submitted: refresh eligibility and, if
-   * the wallet can still earn, flag the badge straight away rather than
-   * waiting for the claim to be processed. Goes by the answer to its own
-   * request, so a switch of wallet meanwhile cannot flag the wrong one.
+   * Whether a trade by this maker can earn, going by the verdict already
+   * held: nothing is requested. Only the selected wallet has one, so for any
+   * other address the answer is no.
    */
-  const checkAvailabilityAfterTransaction = async () => {
+  const canClaimTradeRewardFor = (maker: string) =>
+    isSelectedWallet(maker) && canClaimTradeReward.value
+
+  /**
+   * Called right after a trade order is submitted, with the wallet that made
+   * it: refresh eligibility and, if that wallet can still earn, flag the badge
+   * straight away rather than waiting for the claim to be processed.
+   *
+   * The verdict and the badge are the selected wallet's. A maker that is no
+   * longer selected (the wallet changed while the order was being signed) has
+   * nothing to refresh or flag, and the wallet selected now did not make this
+   * trade.
+   */
+  const checkAvailabilityAfterTransaction = async (maker: string) => {
+    if (!isSelectedWallet(maker)) return false
     const verdict = await fetchEligibility()
-    if (verdict?.eligible && !isBitcoinChain.value) {
-      setEarnedPotentialReward(true)
-      return true
-    }
-    return false
+    if (!verdict?.eligible) return false
+    if (!isSelectedWallet(maker) || isBitcoinChain.value) return false
+    setEarnedPotentialReward(true)
+    return true
   }
 
   /** ------------------------------------------------------------------
@@ -532,7 +574,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
    * the order does not: it goes by the order's own maker.
    */
   const isMakerActive = (order: Pick<SavedTradeOrder, 'fromAddress'>) =>
-    walletAddress.value?.toLowerCase() === order.fromAddress.toLowerCase()
+    isSelectedWallet(order.fromAddress)
 
   /** The order as saved now; a caller's copy may predate a claim made since. */
   const savedOrder = (order: ClaimedOrder) =>
@@ -572,6 +614,8 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
    *
    * Bounded per order, across re-schedules: when the attempts are used up the
    * claim stays `failed` for `claimUnclaimedFilledOrders` to pick up later.
+   * An attempt is counted, and the count checked, before its request goes
+   * out; a request has a deadline, and the next one waits for it to end.
    */
   const claimRetryTimers = new Map<string, ReturnType<typeof setInterval>>()
   const claimRetryAttempts = new Map<string, number>()
@@ -592,14 +636,18 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     // meaningful while that wallet is the order's maker. Once the address
     // changes the claim is picked up again by `claimUnclaimedFilledOrders`
     // when the maker is selected (the failed claim stays on the order).
+    let isAsking = false
     const timer = setInterval(async () => {
-      if (!isMakerActive(order)) {
+      if (isAsking) return
+      if (!isMakerActive(order) || attemptsMade() >= CLAIM_RETRY_MAX_ATTEMPTS) {
         stopClaimRetry(order.hash)
         return
       }
       const attempts = attemptsMade() + 1
       claimRetryAttempts.set(order.hash, attempts)
-      const verdict = await fetchEligibility()
+      isAsking = true
+      const verdict = await fetchEligibility(CLAIM_RETRY_REQUEST_DEADLINE_MS)
+      isAsking = false
       // The wallet may have switched while the fetch was in flight: the timer
       // is gone, and nothing fetched since describes this maker.
       if (claimRetryTimers.get(order.hash) !== timer || !isMakerActive(order))
@@ -709,14 +757,15 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
         : { ok: true, duplicate: true }
     }
 
-    // A trade under the campaign minimum can never earn, so don't ask the
-    // backend about it. That verdict is final, so it is only taken where it
-    // is certain:
-    // - against the served rule, never the config fallback, and against rules
-    //   fetched for this claim: the ones in memory may be hours old. If they
-    //   cannot be fetched the order is sent and the backend decides
-    //   (`SPEND_TOO_LOW`).
-    // - when the saved estimate is under the minimum even at the top of its
+    // A trade under the campaign minimum is not expected to earn, so the
+    // backend is not asked about it. That goes by our own estimate (the amount
+    // at the price shown when the order was placed), which is not the
+    // backend's figure, so it only holds the claim back: no verdict is saved
+    // on the order, and a later pass looks at it again. It is held back only:
+    // - against the served rule, never the config fallback, and against
+    //   current rules: the ones in memory may be hours old. If they cannot be
+    //   fetched the order is sent and the backend decides (`SPEND_TOO_LOW`).
+    // - when the estimate is under the minimum even at the top of its
     //   rounding. An order saved without a USD value is sent as well.
     const isUnderRuleMin = () => {
       const min = ruleMinSpendUsd.value
@@ -724,11 +773,8 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       return BigNumber(order.usdValue).plus(SAVED_USD_ROUNDING).lte(min)
     }
     if (ruleMinSpendUsd.value === null || isUnderRuleMin()) {
-      const refreshed = await fetchRules()
-      if (refreshed && isUnderRuleMin()) {
-        setClaimState(order, { status: 'rejected', reason: 'SPEND_TOO_LOW' })
-        return { ok: false, reason: 'SPEND_TOO_LOW', retryable: false }
-      }
+      if ((await hasFreshRules()) && isUnderRuleMin())
+        return { ok: false, reason: 'SPEND_TOO_LOW', retryable: true }
     }
 
     const network = rewardsNetworkForChain(order.chainId)
@@ -748,6 +794,14 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
         },
       )
     } catch (error) {
+      // Another POST for this order was accepted while this one was out (a
+      // fill and a wallet reselect can both ask, and so can another tab). The
+      // claim is in, and from here only its reward status settles it: this
+      // refusal or failure changes nothing.
+      if (savedOrder(order)?.tradeRewardClaim?.status === 'requested') {
+        if (isMakerActive(order)) startRewardStatusPoll(order)
+        return { ok: true, duplicate: true }
+      }
       if (error instanceof RewardsApiError) {
         // Already claimed (another tab or device): treat as ours and follow
         // it, unless it has settled in the meantime.
@@ -972,6 +1026,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     checkAvailabilityAfterTransaction,
     canClaimReward,
     canClaimTradeReward,
+    canClaimTradeRewardFor,
     // User rewards
     rewards,
     hasRewards,
