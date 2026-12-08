@@ -136,6 +136,31 @@ describe('AppTransactionInputCard', () => {
     ).toBe(true)
   })
 
+  it('swaps the hint for the spinner after a page translator merges its text nodes', async () => {
+    const renderErrors: unknown[] = []
+    const wrapper = mount(AppTransactionInputCard, {
+      props: {
+        modelValue: '',
+        inputLabel: 'Amount',
+        infoMessage: 'Enter amount',
+      },
+      global: {
+        stubs: { AppSpinner: true },
+        config: { errorHandler: error => renderErrors.push(error) },
+      },
+    })
+    const info = wrapper.get('[data-testid="transaction-input-card-info"]')
+    // What a translator does to the row: empty text nodes are dropped
+    info.element.normalize()
+
+    await wrapper.setProps({ loading: true })
+    expect(info.find('app-spinner-stub').exists()).toBe(true)
+
+    await wrapper.setProps({ loading: false, infoMessage: 'Enter an amount' })
+    expect(info.text()).toBe('Enter an amount')
+    expect(renderErrors).toEqual([])
+  })
+
   it('updates the model and forwards focus / blur from the input', async () => {
     const wrapper = mountCard()
     const input = wrapper.get('[data-testid="input-naked-input"]')
