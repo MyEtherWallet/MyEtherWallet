@@ -275,13 +275,12 @@ const canSwap = (holding: Holding) =>
     </p>
 
     <p
+      v-if="hiddenCount"
       class="flex flex-wrap items-center gap-2 pt-2 text-text-sm text-text-subtle"
       :class="{ 'px-2': size === 's' }"
-      data-testid="assets-manage-line"
+      data-testid="assets-hidden-line"
     >
-      <template v-if="hiddenCount">
-        {{ t('portfolio.assets.hidden_tokens', hiddenCount) }} ·
-      </template>
+      {{ t('portfolio.assets.hidden_tokens', hiddenCount) }} ·
       <AppBaseButton type="link" size="medium" @click="customView = 'list'">
         {{ t('portfolio.assets.manage_custom_assets') }}
       </AppBaseButton>
