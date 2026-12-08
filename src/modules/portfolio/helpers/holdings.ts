@@ -41,19 +41,20 @@ export const avatarTypeOf = (token: TokenBalance) =>
   token.ondo ? ('stocks' as const) : ('cryptoAsset' as const)
 
 /**
- * Token or stock page of a row. Spam and custom tokens have no CoinGecko id,
- * and routing them by symbol opens a junk page (MEW-2549), so they get none.
+ * Token or stock page of a row. A token without a CoinGecko id (custom ones)
+ * goes by symbol: the token page builds it from the token info store, which
+ * `useTokenActions().onTokenLinkClick` fills before the navigation.
  */
-export const tokenRouteOf = (token: TokenBalance) => {
-  if (token.ondo)
-    return {
-      name: STOCK_INFO_ROUTE_NAMES.home,
-      params: { symbol: token.ondo.primaryMarket.symbol },
-    }
-  if (token.coinId)
-    return { name: TOKEN_INFO_ROUTE_NAMES.home, params: { tokenId: token.coinId } }
-  return undefined
-}
+export const tokenRouteOf = (token: TokenBalance) =>
+  token.ondo
+    ? {
+        name: STOCK_INFO_ROUTE_NAMES.home,
+        params: { symbol: token.ondo.primaryMarket.symbol },
+      }
+    : {
+        name: TOKEN_INFO_ROUTE_NAMES.home,
+        params: { tokenId: token.coinId || token.symbol },
+      }
 
 export const toHolding =(token: TokenBalance, isCustom = false): Holding => {
   const fiat = BigNumber(token.price || 0).times(token.balance || 0)

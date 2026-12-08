@@ -23,12 +23,9 @@ export function useTokenActions() {
     if (!token.ondo) setTokenInfo(token)
   }
 
-  // A token without a page keeps the user here; the side panel still opens.
   const goToTokenPage = (token: TokenBalance) => {
-    const route = tokenRouteOf(token)
-    if (!route) return
     onTokenLinkClick(token)
-    router.push(route)
+    router.push(tokenRouteOf(token))
   }
 
   const swap = (token: TokenBalance) => {

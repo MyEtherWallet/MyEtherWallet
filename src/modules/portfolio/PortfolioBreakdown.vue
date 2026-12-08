@@ -131,11 +131,7 @@ const toggle = (label: string) => {
             :description="holding.name"
             :to="tokenRouteOf(holding)"
             data-testid="breakdown-asset"
-            v-on="
-              tokenRouteOf(holding)
-                ? { click: () => onTokenLinkClick(holding) }
-                : {}
-            "
+            @click="onTokenLinkClick(holding)"
           >
             <template #avatar="{ size: avatarSize }">
               <AppAvatar
@@ -155,7 +151,6 @@ const toggle = (label: string) => {
             <AllocationBar :offset="holding.offset" :share="holding.share" />
             <template #actions>
               <AppIcon
-                v-if="tokenRouteOf(holding)"
                 name="chevron-right"
                 size="xxs"
                 class="m-[3px] text-icon-default"

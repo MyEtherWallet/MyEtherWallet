@@ -70,7 +70,6 @@ const sort = ref<TableSort | null>(null)
 
 interface AssetRow {
   holding: Holding
-  route: ReturnType<typeof tokenRouteOf>
   symbol: string
   /** Sort values: NaN (no price) always sorts last. */
   balance: number
@@ -93,7 +92,6 @@ const rows = computed<AssetRow[]>(() =>
       const pnl = priced ? mockPnl(holding.symbol, holding.fiat) : undefined
       return {
         holding,
-        route: tokenRouteOf(holding),
         symbol: holding.symbol,
         balance: priced ? holding.fiat.toNumber() : NaN,
         pnl: pnl ? pnl.fiat.toNumber() : NaN,
@@ -197,12 +195,12 @@ const canSwap = (holding: Holding) =>
       @show-more="shownCount += PAGE_SIZE"
     >
       <AppTableRow
-        v-for="{ holding, route, pnlFiat, pnlPercent } in shown"
+        v-for="{ holding, pnlFiat, pnlPercent } in shown"
         :key="holding.contract || holding.symbol"
         :title="holding.symbol"
         :description="holding.name"
-        :to="route"
-        v-on="route ? { click: () => onTokenLinkClick(holding) } : {}"
+        :to="tokenRouteOf(holding)"
+        @click="onTokenLinkClick(holding)"
       >
         <template #avatar="{ size: avatarSize }">
           <AppAvatar
@@ -258,7 +256,6 @@ const canSwap = (holding: Holding) =>
             </AppBaseButton>
           </template>
           <AppIcon
-            v-if="route"
             name="chevron-right"
             size="xxs"
             class="m-[3px] text-icon-default"
