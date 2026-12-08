@@ -309,8 +309,9 @@ const tokenData = computed(() => {
   if (tokenLocalStore.value) {
     return tokenLocalStore.value
   }
+  // Portfolio routes a token without a coin id by its lower-cased symbol.
   const isInStore =
-    tokenInfo.value?.symbol === props.tokenId ||
+    tokenInfo.value?.symbol?.toLowerCase() === props.tokenId.toLowerCase() ||
     tokenInfo.value?.coinId === props.tokenId
   const _tokenInfo = tokenInfo.value as TokenBalance
   const parsedTokenInfo: {

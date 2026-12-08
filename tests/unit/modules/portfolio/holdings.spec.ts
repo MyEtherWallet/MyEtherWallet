@@ -110,10 +110,10 @@ describe('tokenRouteOf', () => {
   })
 
   // The token page resolves it from the token info store, set on click.
-  it('routes a custom token without a coin id by its symbol', () => {
+  it('routes a custom token without a coin id by its lower-cased symbol', () => {
     expect(tokenRouteOf(token({ symbol: 'PNDA' }))).toEqual({
       name: TOKEN_INFO_ROUTE_NAMES.home,
-      params: { tokenId: 'PNDA' },
+      params: { tokenId: 'pnda' },
     })
   })
 })

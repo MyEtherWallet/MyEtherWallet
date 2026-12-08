@@ -141,6 +141,19 @@ describe('ModuleTokenInfo swap/bridge prefill (APP-MEW-WEB-XR / 12B)', () => {
     )
   })
 
+  it('finds the portfolio row behind its lower-cased symbol route', async () => {
+    const wrapper = shallowMount(ModuleTokenInfo, {
+      props: { tokenId: 'zepe.io' },
+      global: { plugins: [i18n] },
+    })
+    data.value = { message: 'Not Found' }
+    await flushPromises()
+
+    expect(
+      wrapper.findComponent({ name: 'AppAssetInfoHeader' }).props('name'),
+    ).toBe('Zepe.io')
+  })
+
   it('drops the bridge prefill once a refetch fails', async () => {
     const storeSwapValues = vi.spyOn(useInputStore(), 'storeSwapValues')
     mountModule()

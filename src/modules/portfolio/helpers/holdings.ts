@@ -42,8 +42,9 @@ export const avatarTypeOf = (token: TokenBalance) =>
 
 /**
  * Token or stock page of a row. A token without a CoinGecko id (custom ones)
- * goes by symbol: the token page builds it from the token info store, which
- * `useTokenActions().onTokenLinkClick` fills before the navigation.
+ * goes by its lower-cased symbol, like coin ids read: the token page builds it
+ * from the token info store, which `useTokenActions().onTokenLinkClick` fills
+ * before the navigation.
  */
 export const tokenRouteOf = (token: TokenBalance) =>
   token.ondo
@@ -53,7 +54,7 @@ export const tokenRouteOf = (token: TokenBalance) =>
       }
     : {
         name: TOKEN_INFO_ROUTE_NAMES.home,
-        params: { tokenId: token.coinId || token.symbol },
+        params: { tokenId: token.coinId || token.symbol.toLowerCase() },
       }
 
 export const toHolding =(token: TokenBalance, isCustom = false): Holding => {
