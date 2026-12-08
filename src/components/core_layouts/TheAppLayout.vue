@@ -1,5 +1,5 @@
 <template>
-  <div class="h-screen relative flex overflow-hidden">
+  <div class="h-dvh relative flex overflow-hidden">
     <the-header
       class="basis-full"
       :scrolled="scrollTop > 0"

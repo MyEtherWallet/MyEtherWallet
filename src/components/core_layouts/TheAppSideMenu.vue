@@ -32,7 +32,8 @@
       <aside
         v-if="sidebarIsOpen"
         id="default-sidebar"
-        class="fixed top-0 left-0 z-[101] w-[300px] h-screen bg-white"
+        data-covers-page
+        class="fixed top-0 left-0 z-[101] w-[300px] h-dvh bg-white"
         :aria-label="$t('common.sidebar')"
       >
         <div class="h-full px-3 py-4 overflow-y-auto bg-white">
