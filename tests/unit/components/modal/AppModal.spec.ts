@@ -516,6 +516,124 @@ describe('AppModal', () => {
     })
   })
 
+  // The keyboard shrinks only the visual viewport; the layout viewport, and
+  // with it the `fixed inset-0` backdrop, keeps its height.
+  describe('on-screen keyboard', () => {
+    const LAYOUT_HEIGHT = 800
+    let viewport: EventTarget & {
+      height: number
+      offsetTop: number
+      scale: number
+    }
+
+    const moveViewport = async (
+      next: Partial<typeof viewport>,
+      event: 'resize' | 'scroll' = 'resize',
+    ) => {
+      Object.assign(viewport, next)
+      viewport.dispatchEvent(new Event(event))
+      await nextTick()
+    }
+    const insets = () => [
+      backdrop().style.getPropertyValue('--modal-inset-top'),
+      backdrop().style.getPropertyValue('--modal-inset-bottom'),
+    ]
+
+    beforeEach(() => {
+      viewport = Object.assign(new EventTarget(), {
+        height: LAYOUT_HEIGHT,
+        offsetTop: 0,
+        scale: 1,
+      })
+      vi.stubGlobal('visualViewport', viewport)
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(
+        LAYOUT_HEIGHT,
+      )
+      // jsdom has no scrollIntoView.
+      Element.prototype.scrollIntoView = vi.fn()
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+
+    it('leaves the backdrop alone while the whole page is visible', async () => {
+      mountModal()
+      await flushPromises()
+      expect(insets()).toEqual(['0px', '0px'])
+    })
+
+    it('pads the backdrop in to the area above the keyboard, and back', async () => {
+      mountModal()
+      await flushPromises()
+      await moveViewport({ height: 460 })
+      expect(insets()).toEqual(['0px', '340px'])
+      await moveViewport({ height: LAYOUT_HEIGHT })
+      expect(insets()).toEqual(['0px', '0px'])
+    })
+
+    it('follows the visible area when the browser moves it down the page', async () => {
+      mountModal()
+      await flushPromises()
+      await moveViewport({ height: 460, offsetTop: 120 }, 'scroll')
+      expect(insets()).toEqual(['120px', '220px'])
+    })
+
+    it('reads a keyboard that is already up when it opens', async () => {
+      viewport.height = 460
+      mountModal()
+      await flushPromises()
+      expect(insets()).toEqual(['0px', '340px'])
+    })
+
+    it('does not mistake a pinch zoom for a keyboard', async () => {
+      mountModal()
+      await flushPromises()
+      await moveViewport({ height: 400, offsetTop: 100, scale: 2 })
+      expect(insets()).toEqual(['0px', '0px'])
+    })
+
+    it('keeps the focused field in view when the keyboard resizes the panel, not when the page pans', async () => {
+      mountModal({}, { default: '<input data-test="field" />' })
+      await flushPromises()
+      const field = document.querySelector<HTMLElement>('[data-test="field"]')!
+      expect(document.activeElement).toBe(field)
+
+      await moveViewport({ height: 460 })
+      expect(field.scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(field.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+
+      // Same visible height, further down the page: the panel only moves.
+      await moveViewport({ offsetTop: 100 }, 'scroll')
+      expect(insets()).toEqual(['100px', '240px'])
+      expect(field.scrollIntoView).toHaveBeenCalledTimes(1)
+    })
+
+    it('listens to the viewport only while open', async () => {
+      const add = vi.spyOn(viewport, 'addEventListener')
+      const remove = vi.spyOn(viewport, 'removeEventListener')
+      const wrapper = mountModal({ modelValue: false })
+      await flushPromises()
+      expect(add).not.toHaveBeenCalled()
+
+      await wrapper.setProps({ modelValue: true })
+      await flushPromises()
+      expect(add.mock.calls.map(([type]) => type).sort()).toEqual([
+        'resize',
+        'scroll',
+      ])
+
+      await wrapper.setProps({ modelValue: false })
+      await flushPromises()
+      expect(remove.mock.calls.map(([type]) => type).sort()).toEqual([
+        'resize',
+        'scroll',
+      ])
+    })
+  })
+
   describe('transitions', () => {
     it('emits opened after enter and closed after leave', async () => {
       const wrapper = mount(AppModal, {

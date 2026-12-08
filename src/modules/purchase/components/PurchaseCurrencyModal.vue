@@ -10,7 +10,7 @@
       </div>
 
       <div
-        class="mew-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-6 sm:px-6"
+        class="mew-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6 sm:px-6"
       >
         <div v-if="isLoading" class="flex flex-col gap-0.5" aria-busy="true">
           <app-cell v-for="n in 6" :key="n" inset loading />

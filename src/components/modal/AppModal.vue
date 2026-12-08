@@ -11,8 +11,13 @@
     >
       <div
         v-if="isOpen"
-        class="fixed inset-0 flex items-center justify-center bg-black/40 p-4 overscroll-none"
-        :style="{ zIndex }"
+        ref="backdrop"
+        class="fixed inset-0 flex justify-center bg-black/40 px-4 pt-[calc(--spacing(4)+var(--modal-inset-top))] pb-[calc(--spacing(4)+var(--modal-inset-bottom))] overscroll-none"
+        :style="{
+          zIndex,
+          '--modal-inset-top': `${insetTop}px`,
+          '--modal-inset-bottom': `${insetBottom}px`,
+        }"
         @click.self="onBackdrop"
       >
         <div
@@ -25,7 +30,7 @@
             hasDefaultHeader ? undefined : ariaLabel || title || undefined
           "
           tabindex="-1"
-          class="app-modal-panel relative flex max-h-full flex-col overflow-hidden rounded-20 outline-none"
+          class="app-modal-panel relative my-auto flex max-h-full flex-col overflow-hidden rounded-20 outline-none"
           @keydown.esc="onEsc"
           @keydown.tab="onTab"
         >
@@ -73,7 +78,10 @@
             </slot>
           </header>
 
-          <div ref="body" class="mew-scrollbar min-h-0 flex-1 overflow-y-auto">
+          <div
+            ref="body"
+            class="mew-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          >
             <slot />
           </div>
 
@@ -165,6 +173,7 @@ import {
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
+import { useEventListener } from '@vueuse/core'
 import AppBaseButton from '@/components/AppBaseButton.vue'
 import AppBtnGroup from '@/components/AppBtnGroup.vue'
 import AppBtnIcon from '@/components/AppBtnIcon.vue'
@@ -224,6 +233,7 @@ const slots = useSlots()
 const dialogStore = useDialogStore()
 const { pushAreaHidden, popAreaHidden } = dialogStore
 const { isAreaHidden } = storeToRefs(dialogStore)
+const backdrop = useTemplateRef<HTMLElement>('backdrop')
 const panel = useTemplateRef<HTMLElement>('panel')
 const body = useTemplateRef<HTMLElement>('body')
 const titleId = useId()
@@ -310,6 +320,46 @@ const syncAreaHidden = (open: boolean) => {
   }
 }
 
+// The on-screen keyboard shrinks only the visual viewport (iOS, and Android
+// Chrome since 108); `fixed inset-0`, vh and dvh all keep measuring the layout
+// viewport. Left alone, the lower part of the panel sits behind the keyboard
+// and the browser pans the whole page to reach it. So the backdrop pads itself
+// in to the visible area, and the panel lays out inside that. The dim layer
+// still covers the page, and with no keyboard both insets are 0.
+const insetTop = ref(0)
+const insetBottom = ref(0)
+const syncViewportInsets = () => {
+  const viewport = window.visualViewport
+  const layoutHeight = backdrop.value?.offsetHeight
+  // Pinch zoom shrinks the visual viewport too; follow it only at 1:1.
+  if (!viewport || !layoutHeight || Math.abs(viewport.scale - 1) > 0.01) {
+    insetTop.value = insetBottom.value = 0
+    return
+  }
+  const { offsetTop, height } = viewport
+  insetTop.value = Math.max(0, Math.round(offsetTop))
+  insetBottom.value = Math.max(0, Math.round(layoutHeight - offsetTop - height))
+}
+// `resize`: keyboard in or out, rotation. `scroll`: the visible area moved
+// within the page, as when the browser brings a focused field above the
+// keyboard.
+useEventListener(
+  () => (isOpen.value ? window.visualViewport : null),
+  ['resize', 'scroll'],
+  syncViewportInsets,
+)
+// The panel just changed height under the user's caret: keep the field being
+// typed in on screen, as a browser does when the keyboard resizes the page.
+watch(
+  () => insetTop.value + insetBottom.value,
+  () => {
+    const active = document.activeElement
+    if (active && body.value?.contains(active))
+      active.scrollIntoView({ block: 'nearest' })
+  },
+  { flush: 'post' },
+)
+
 let opener: HTMLElement | null = null
 
 watch(
@@ -319,6 +369,8 @@ watch(
     if (open) {
       opener = document.activeElement as HTMLElement | null
       await nextTick()
+      // A keyboard may already be up, e.g. a picker opened from a focused field.
+      syncViewportInsets()
       // First control in the content, else the panel: never the close button
       // or a footer action, so Enter can't confirm a destructive step.
       const first = props.autofocus ? focusables(body.value)[0] : undefined

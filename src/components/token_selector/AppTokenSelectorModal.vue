@@ -213,7 +213,7 @@ const onClosed = () => {
       </div>
 
       <div
-        class="mew-scrollbar flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-6 sm:px-6"
+        class="mew-scrollbar flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain px-4 pb-6 sm:px-6"
       >
         <div v-if="loading" class="flex flex-col gap-0.5" aria-busy="true">
           <AppCell v-for="n in 6" :key="n" inset loading />
