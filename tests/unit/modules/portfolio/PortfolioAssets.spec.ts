@@ -164,15 +164,13 @@ describe('PortfolioAssets', () => {
     expect(trade).toHaveBeenCalledWith(holdings.value[2])
   })
 
-  it('shows the hidden tokens line only when a custom token is hidden', async () => {
+  it('always offers Manage custom assets, with the hidden count when any', async () => {
     const wrapper = mountAssets()
-    expect(wrapper.find('[data-testid="assets-hidden-line"]').exists()).toBe(
-      false,
-    )
+    const line = wrapper.get('[data-testid="assets-manage-line"]')
+    expect(line.text()).toBe('Manage custom assets')
     hiddenCount.value = 2
     await nextTick()
-    const line = wrapper.get('[data-testid="assets-hidden-line"]')
-    expect(line.text()).toContain('2 hidden tokens')
+    expect(line.text()).toMatch(/^2 hidden tokens\s*·\s*Manage custom assets$/)
     await line.get('button').trigger('click')
     expect(wrapper.getComponent({ name: 'CustomAssets' }).props('view')).toBe(
       'list',
