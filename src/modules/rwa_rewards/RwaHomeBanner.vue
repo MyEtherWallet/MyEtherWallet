@@ -91,7 +91,7 @@ const {
   status,
   activeReward,
   isClaiming,
-  canRegisterTrade,
+  canEarnReward,
   canRetryTrade,
   qualificationAmount,
   isRoundTwoActive,
@@ -140,9 +140,8 @@ const content = computed<BannerContent | null>(() => {
   }
   switch (status.value) {
     case 'default':
-      // A promo only while the season still registers trades.
-      if (!canRegisterTrade.value || isTradingRestrictedInRegion.value)
-        return null
+      // A promo only while a trade from this wallet can still earn the reward.
+      if (!canEarnReward.value || isTradingRestrictedInRegion.value) return null
       return {
         title: t('rwaRewards.banner_default_title', {
           total: totalLabel.value,
@@ -199,8 +198,9 @@ const content = computed<BannerContent | null>(() => {
     case 'lost':
     case 'expired': {
       const lost = status.value === 'lost'
-      // Round 1 can be started over; a finished round 2 is terminal, so the
-      // banner only states what happened.
+      // A broken round-1 hold can be started over. An expired entry still
+      // counts as the wallet's one and a finished round 2 is terminal, so
+      // there the banner only states what happened.
       const retry = canRetryTrade.value
       return {
         title: lost
@@ -208,7 +208,7 @@ const content = computed<BannerContent | null>(() => {
           : t('rwaRewards.reward_expired'),
         description: lost
           ? t('rwaRewards.hero_lost_desc')
-          : t('rwaRewards.hero_expired_desc'),
+          : t('rwaRewards.claim_errors.windowClosed'),
         secondary: retry ? moreInfo : undefined,
         primary: retry
           ? { label: t('rwaRewards.trade_again'), id: 'trade_again' }

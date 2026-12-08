@@ -20,11 +20,18 @@ const holdingsStore = useHoldingsStore()
 // the config fallback) so they move with the terms dialog and banner.
 const { minSpendTrade, rewardAmount } = storeToRefs(useRewardsStore())
 
-// The trade and hold offers promote the two rewards programs; each one shows
-// only while its program is switched on in configs.
+// The trade and hold offers promote the two rewards programs. The trade offer
+// shows while its program is switched on in configs. The hold offer shows
+// while the store lists the campaign: switched on and not before the season's
+// start. It needs no season rules, the card states none, so it also shows to
+// a visitor the season refuses; the modal it opens tells them why.
+// Each of the two also has its own switch in configs, which hides the card
+// alone and leaves its program running.
+const { isCampaignListed } = storeToRefs(holdingsStore)
 const isOfferOn = ({ id }: HomeOffer) =>
-  (id !== 'trade' || configs.MEW_REWARDS_API_ENABLED) &&
-  (id !== 'hold' || configs.RWA_REWARDS_API_ENABLED)
+  (id !== 'trade' ||
+    (configs.HOME_TRADE_OFFER_ENABLED && configs.MEW_REWARDS_API_ENABLED)) &&
+  (id !== 'hold' || (configs.HOME_HOLD_OFFER_ENABLED && isCampaignListed.value))
 
 // Reuse the Portfolio "Rewards & offers" popups: the trade offer opens the
 // "Trade and get 5 USDC" learn-more modal (Portfolio's trade card), the hold

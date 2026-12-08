@@ -3,7 +3,11 @@ import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import i18n from '@/i18n'
-import type { RwaRewardItem, RwaStatus } from '@/mew_api/schemaRwaRewards'
+import type {
+  RwaDuration,
+  RwaRewardItem,
+  RwaStatus,
+} from '@/mew_api/schemaRwaRewards'
 
 // ---------------------------------------------------------------------------
 // Store doubles. The real holdingsStore imports walletStore, which pulls in the
@@ -16,12 +20,16 @@ const isClaiming = ref(false)
 const isHoldOfferDismissed = ref(false)
 const isCampaignFull = ref(false)
 const isUnderReview = ref(false)
-const canRegisterTrade = ref(true)
+const canEarnReward = ref(true)
+const isEntryUsed = ref(false)
 const qualificationAmount = ref('250')
 const isRoundTwoActive = ref(false)
 const holdTotalDays = ref(14)
 const hasRoundTwo = ref(true)
-const round1HoldDays = ref(14)
+const holdDurationLabel = ref('14 days')
+const activeHoldDuration = ref<RwaDuration>({ amount: 14, unit: 'days' })
+const activeHoldDurationLabel = ref('14 days')
+const isCampaignVisible = ref(true)
 const round2HoldDays = ref<number | null>(21)
 const totalHoldDays = ref(35)
 const rewardAmountLabel = ref<string | null>('10 USDC')
@@ -41,12 +49,16 @@ vi.mock('@/stores/holdingsStore', async () => {
       isHoldOfferDismissed,
       isCampaignFull,
       isUnderReview,
-      canRegisterTrade,
+      canEarnReward,
+      isEntryUsed,
       qualificationAmount,
       isRoundTwoActive,
       holdTotalDays,
       hasRoundTwo,
-      round1HoldDays,
+      holdDurationLabel,
+      activeHoldDuration,
+      activeHoldDurationLabel,
+      isCampaignVisible,
       round2HoldDays,
       totalHoldDays,
       rewardAmountLabel,
@@ -128,7 +140,6 @@ vi.mock('@/analytics', () => ({
 vi.mock('@intercom/messenger-js-sdk', () => ({ show: vi.fn() }))
 
 import RwaHeroCard from '@/modules/rwa_rewards/RwaHeroCard.vue'
-import configs from '@/configs'
 
 const reward = (over: Partial<RwaRewardItem> = {}) =>
   ({
@@ -172,9 +183,15 @@ describe('RwaHeroCard', () => {
     isHoldOfferDismissed.value = false
     isCampaignFull.value = false
     isUnderReview.value = false
-    canRegisterTrade.value = true
+    canEarnReward.value = true
+    isEntryUsed.value = false
     isRoundTwoActive.value = false
     holdTotalDays.value = 14
+    holdDurationLabel.value = '14 days'
+    activeHoldDuration.value = { amount: 14, unit: 'days' }
+    activeHoldDurationLabel.value = '14 days'
+    isCampaignVisible.value = true
+    qualificationAmount.value = '250'
     hasRoundTwo.value = true
     round2HoldDays.value = 21
     totalHoldDays.value = 35
@@ -184,8 +201,6 @@ describe('RwaHeroCard', () => {
     totalRewardAmountLabel.value = '25 USDC'
     isTradingRestrictedInRegion.value = false
     isWatchOnly.value = false
-    // The hold campaign can be switched off in configs. On for these tests.
-    configs.RWA_REWARDS_API_ENABLED = true
   })
 
   afterEach(() => {
@@ -228,7 +243,7 @@ describe('RwaHeroCard', () => {
     })
 
     it('disables the CTA when the season takes no new trades', () => {
-      canRegisterTrade.value = false
+      canEarnReward.value = false
       isCampaignFull.value = true
       const card = mountCard()
       expect(card.find('[data-test="rwa-hero-trade"]').exists()).toBe(false)
@@ -250,6 +265,8 @@ describe('RwaHeroCard', () => {
       status.value = 'holding'
       isRoundTwoActive.value = true
       holdTotalDays.value = 21
+      activeHoldDuration.value = { amount: 21, unit: 'days' }
+      activeHoldDurationLabel.value = '21 days'
       rewardAmountLabel.value = '15 USDC'
       activeReward.value = reward({
         round: 2,
@@ -373,15 +390,35 @@ describe('RwaHeroCard', () => {
       expect(card.find('[data-test="rwa-hero-more-info"]').exists()).toBe(true)
     })
 
-    it('shows the closed window and a retry after an expired round 1', () => {
+    // One reward per wallet: an entry that qualified is the wallet's only
+    // one, claimed in time or not.
+    it('shows the closed window and no retry after an expired entry', () => {
       status.value = 'expired'
+      isEntryUsed.value = true
+      canEarnReward.value = false
       activeReward.value = reward({ is_qualified: true })
       const card = mountCard()
       expect(card.text()).toContain('Reward expired')
+      // The entry cannot be replaced, so the card must not say it can.
       expect(card.text()).toContain(
-        'The claim window expired, you can always participate again.',
+        'The claim window for this reward has closed.',
       )
-      expect(card.get('[data-test="rwa-hero-trade"]').exists()).toBe(true)
+      expect(card.text()).not.toContain('participate again')
+      expect(card.find('[data-test="rwa-hero-trade"]').exists()).toBe(false)
+      expect(card.text()).not.toContain('Not eligible')
+      expect(card.get('[data-test="rwa-hero-more-info"]').classes()).toContain(
+        'w-full',
+      )
+    })
+
+    it('says why a broken hold cannot be retried once the season is closed', () => {
+      status.value = 'lost'
+      canEarnReward.value = false
+      isCampaignFull.value = true
+      activeReward.value = reward({ is_disqualified: true })
+      const card = mountCard()
+      expect(card.find('[data-test="rwa-hero-trade"]').exists()).toBe(false)
+      expect(card.text()).toContain('Fully claimed')
     })
 
     it('offers no retry after an expired round 2', () => {
@@ -391,6 +428,107 @@ describe('RwaHeroCard', () => {
       expect(mountCard().find('[data-test="rwa-hero-trade"]').exists()).toBe(
         false,
       )
+    })
+  })
+
+  // Season 3 has one round, and the server states every rule. Staging runs
+  // the same season on cents and minutes.
+  describe('season 3 rules', () => {
+    const DAY = 86_400_000
+    const MINUTE = 60_000
+    const useRules = (rules: 'production' | 'staging') => {
+      const staging = rules === 'staging'
+      hasRoundTwo.value = false
+      round2HoldDays.value = null
+      qualificationAmount.value = staging ? '0.10' : '250'
+      holdDurationLabel.value = staging ? '5 minutes' : '21 days'
+      activeHoldDurationLabel.value = holdDurationLabel.value
+      activeHoldDuration.value = staging
+        ? { amount: 5, unit: 'minutes' }
+        : { amount: 21, unit: 'days' }
+      holdTotalDays.value = activeHoldDuration.value.amount
+      const amount = staging ? '0.1 USDC' : '10 USDC'
+      rewardAmountLabel.value = amount
+      round1RewardAmountLabel.value = amount
+      totalRewardAmountLabel.value = amount
+    }
+    const chips = (card: ReturnType<typeof mountCard>) =>
+      card.findAll('.grid > div')
+    const currentChip = (card: ReturnType<typeof mountCard>) =>
+      chips(card).findIndex(chip =>
+        chip.classes().includes('border-border-brand'),
+      ) + 1
+
+    it('spells out the production offer: $250, 21 days, 10 USDC', () => {
+      useRules('production')
+      const card = mountCard()
+      const text = flat(card)
+      expect(text).toContain('Hold and get 10 USDC')
+      expect(text).toContain('Trade $250 or more')
+      expect(text).toContain('Hold 21 days: get 10 USDC')
+      expect(text).toContain('Get rewarded with 10 USDC')
+      expect(card.get('[data-test="rwa-hero-trade"]').text()).toBe(
+        'Trade $250+',
+      )
+      expect(text).not.toContain('14')
+    })
+
+    it('spells out the staging offer: $0.10, 5 minutes, 0.1 USDC', () => {
+      useRules('staging')
+      const card = mountCard()
+      const text = flat(card)
+      expect(text).toContain('Hold and get 0.1 USDC')
+      expect(text).toContain('Trade $0.10 or more')
+      expect(text).toContain('Hold 5 minutes: get 0.1 USDC')
+      expect(card.get('[data-test="rwa-hero-trade"]').text()).toBe(
+        'Trade $0.10+',
+      )
+    })
+
+    it('titles a production hold "Hold for 21 days" and marks the day it is on', () => {
+      useRules('production')
+      status.value = 'holding'
+      // 9.5 days left of 21: eleven days are behind, the twelfth is running.
+      activeReward.value = reward({
+        qualification_timestamp: new Date(Date.now() + 9.5 * DAY).toISOString(),
+      })
+      const card = mountCard()
+      expect(flat(card)).toContain('Hold for 21 days. Get 10 USDC.')
+      expect(flat(card)).toContain('10 days left')
+      expect(chips(card)).toHaveLength(21)
+      expect(currentChip(card)).toBe(12)
+    })
+
+    it('titles a staging hold "Hold for 5 minutes" and draws one chip a minute', () => {
+      useRules('staging')
+      status.value = 'holding'
+      // 2.5 minutes left of 5: two minutes are behind, the third is running.
+      activeReward.value = reward({
+        qualification_timestamp: new Date(
+          Date.now() + 2.5 * MINUTE,
+        ).toISOString(),
+      })
+      const card = mountCard()
+      expect(flat(card)).toContain('Hold for 5 minutes. Get 0.1 USDC.')
+      expect(chips(card)).toHaveLength(5)
+      expect(currentChip(card)).toBe(3)
+    })
+
+    it('marks the chip where a production hold was broken', () => {
+      useRules('production')
+      status.value = 'lost'
+      activeReward.value = reward({
+        is_disqualified: true,
+        qualification_timestamp: new Date(
+          Date.now() + 17.5 * DAY,
+        ).toISOString(),
+      })
+      const card = mountCard()
+      const failed = chips(card).findIndex(chip =>
+        chip.classes().includes('bg-background-error'),
+      )
+      expect(chips(card)).toHaveLength(21)
+      expect(failed + 1).toBe(4)
     })
   })
 
@@ -424,8 +562,10 @@ describe('RwaHeroCard', () => {
     expect(text).not.toContain('Hold and get')
   })
 
-  it('hands the slot to the fees offer while the hold campaign API is switched off', () => {
-    configs.RWA_REWARDS_API_ENABLED = false
+  // Not visible: the campaign is switched off, its season block has not
+  // arrived, or the season has not started.
+  it('hands the slot to the fees offer while the hold campaign is not visible', () => {
+    isCampaignVisible.value = false
 
     const card = mountCard()
 
@@ -434,8 +574,8 @@ describe('RwaHeroCard', () => {
     expect(card.find('[data-test^="rwa-hero-"]').exists()).toBe(false)
   })
 
-  it('reports no hold card impression while the hold campaign API is switched off', () => {
-    configs.RWA_REWARDS_API_ENABLED = false
+  it('reports no hold card impression while the hold campaign is not visible', () => {
+    isCampaignVisible.value = false
 
     mountCard()
 

@@ -40,15 +40,14 @@ import AppIcon from '@/components/icon/AppIcon.vue'
 
 type ChipState = 'done' | 'current' | 'pending' | 'failed' | 'doneGrey'
 
-const props = withDefaults(
-  defineProps<{
-    total?: number
-    current: number
-    daysLeftLabel?: string
-    failedDay?: number
-  }>(),
-  { total: 14 },
-)
+const props = defineProps<{
+  // One chip per unit of the hold: the season states the length, so there is
+  // no default to fall back on.
+  total: number
+  current: number
+  daysLeftLabel?: string
+  failedDay?: number
+}>()
 
 const chipState = (day: number): ChipState => {
   if (props.failedDay != null) {

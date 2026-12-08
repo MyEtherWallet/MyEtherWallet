@@ -498,17 +498,10 @@ const updateOrderStatus = (hash: string, status: OrderStatusOutputType) => {
     // handles its own toasts and follow-up polling.
     void rewardsStore.claimTradeReward({ ...order, ...updates })
 
-    if (order.rewardRegistered && !order.rewardToastShown) {
-      toastStore.addToastMessage({
-        text: t(
-          'rwaRewards.register_success',
-          { count: holdingsStore.round1HoldDays },
-          holdingsStore.round1HoldDays,
-        ),
-        type: ToastType.Success,
-      })
-      updates.rewardToastShown = true
-    }
+    // Trade & Hold: the server registers a qualifying buy as the order fills.
+    // Look again shortly, so the new entry (and its "Trade registered" toast,
+    // which the store shows) does not wait for the next poll.
+    holdingsStore.refreshAfterFill()
 
     // Stop polling for this order
     stopPolling(hash)

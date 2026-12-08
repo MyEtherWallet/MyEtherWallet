@@ -26,7 +26,7 @@ export interface RwaRewardItem {
    * and a `disqualified_reason` — not disqualified yet.
    */
   dq_unconfirmed?: boolean
-  disqualified_reason?: string
+  disqualified_reason?: RwaDisqualifiedReason
   disqualified_timestamp?: string
   /** Set on claimed entries ('CLAIMED'). */
   status?: string
@@ -43,6 +43,13 @@ export interface RwaRewardItem {
     skipped_timestamp?: string
   }
 }
+
+/** Why the server dropped an entry during its hold. */
+export type RwaDisqualifiedReason =
+  /** The position was sold or moved out. */
+  | 'sold_off_no_balance'
+  /** Part of it was sold, leaving less than the qualifying amount. */
+  | 'below_qualifying_amount'
 
 export interface RwaBuckets {
   qualified: RwaRewardItem[]
@@ -74,10 +81,47 @@ export interface RwaRewardDenomination {
   amount: string
 }
 
+const RWA_DURATION_UNITS = ['minutes', 'hours', 'days'] as const
+export type RwaDurationUnit = (typeof RWA_DURATION_UNITS)[number]
+
+/** A length of time as the season block states it, e.g. 21 days or 5 minutes. */
+export interface RwaDuration {
+  amount: number
+  unit: RwaDurationUnit
+}
+
+const isRwaDurationUnit = (value: unknown): value is RwaDurationUnit =>
+  RWA_DURATION_UNITS.some(unit => unit === value)
+
+/**
+ * Reads a duration off a response. The season block is outside data, so `hold`
+ * and `claim_window` are checked before any copy or tracker is built from them:
+ * the amount has to be a positive finite number and the unit one of the three.
+ * Null for anything else, and the caller falls back.
+ */
+export const parseRwaDuration = (value: unknown): RwaDuration | null => {
+  if (typeof value !== 'object' || value === null) return null
+  if (!('amount' in value) || !('unit' in value)) return null
+  const { amount, unit } = value
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0)
+    return null
+  if (!isRwaDurationUnit(unit)) return null
+  return { amount, unit }
+}
+
 export interface RwaSeasonInfo {
   now: string
+  /** When registration opens. Before it, the season takes no entries. */
+  start?: string
   end: string
   season?: string
+  /**
+   * How long a buy has to be held. Read it through `parseRwaDuration`; staging
+   * runs the same season on minutes.
+   */
+  hold?: RwaDuration
+  /** How long a qualified entry stays claimable. Same parsing as `hold`. */
+  claim_window?: RwaDuration
   rewards: RwaRewardDenomination[]
   qualification_value: string
   /** Number of reward rounds this season pays: 2 for season2, 1 for season1. */
@@ -178,11 +222,13 @@ export type RwaStatus =
   /** Season payout budget spent — entries run on, no new ones are accepted. */
   | 'campaignFull'
   | 'campaignEnded'
+  /** The season block is in, and its `start` is still ahead of the server clock. */
+  | 'notStarted'
 
 /**
- * Why the season is refusing new entries, as reported by `/info` and
- * `/register`. Kept separate from the per-wallet buckets so a wallet that
- * already holds an entry still sees its own progress.
+ * Why the season is refusing new entries, as reported by `/info`. Kept
+ * separate from the per-wallet buckets so a wallet that already holds an entry
+ * still sees its own progress.
  */
 export type RwaAccessBlock =
   /** 404 — out of budget for this platform group and no entries of our own. */
@@ -207,14 +253,16 @@ export interface RwaClaimPayload {
 }
 
 export interface RwaClaimReward {
-  status: 'SUBMITTED' | 'FAILED' | 'PENDING'
+  status: 'PENDING' | 'SUBMITTED' | 'COMPLETE' | 'FAILED'
   chain: string
   to: string
-  hash: string | null
-  nonce: number
+  /** Set once the payout transaction is sent. */
+  hash?: string | null
+  nonce?: number
   attempts: number
-  submitted_timestamp: string
-  error: string | null
+  requested_timestamp?: string
+  submitted_timestamp?: string
+  error?: string | null
   /** Which round this payout is for. */
   round?: number
   from?: string

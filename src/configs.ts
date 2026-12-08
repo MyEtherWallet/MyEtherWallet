@@ -90,13 +90,29 @@ const configs = {
   MEW_REWARDS_PERIOD_DAYS: 7,
   STRAPI_CMS_URL: strapiUrl,
   STRAPI_CMS_API: `${strapiUrl}/api`,
-  RWA_REWARDS_API: `${mewWalletUrl}/rwa-rewards/season2`,
   /**
-   * Off for now: while false, holdingsStore sends nothing to RWA_REWARDS_API
-   * (no info, register or claim) and shows the hold campaign as temporarily
-   * paused. Set to true to turn the requests back on, nothing else was removed.
+   * RWA Trade & Hold, the hold campaign: web season 3. The season's rules
+   * (minimum buy, hold length, claim window, reward, dates) come from this
+   * route's `info`, so staging and production differ without a change here.
    */
-  RWA_REWARDS_API_ENABLED: false,
+  RWA_REWARDS_API: `${mewWalletUrl}/rwa-rewards/web/season3`,
+  /**
+   * The hold campaign's switch. While false, holdingsStore sends nothing to
+   * RWA_REWARDS_API (no info or claim) and every hold campaign surface stays
+   * hidden. While true the surfaces still wait for the season block and for
+   * the season's start time.
+   */
+  RWA_REWARDS_API_ENABLED: true,
+  /**
+   * Home page, "Exclusive Offers": a switch for each rewards offer card, the
+   * trade rewards card ("Trade +$2") and the hold campaign card ("Trade &
+   * Hold"). False hides that card and nothing else: its program keeps running
+   * and every other surface stays. True shows the card whenever its program
+   * allows it; it does not force a card whose program is off or not started.
+   * With both cards off the whole section goes, as with both programs off.
+   */
+  HOME_TRADE_OFFER_ENABLED: true,
+  HOME_HOLD_OFFER_ENABLED: true,
   /** Rewards marketing page: the full rewards list. */
   REWARDS_PAGE_URL: 'https://myetherwallet.com/rewards',
   TERMS_OF_SERVICE_URL: 'https://www.myetherwallet.com/terms-of-service',

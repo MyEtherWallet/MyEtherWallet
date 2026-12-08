@@ -7,25 +7,36 @@ import configs from '@/configs'
 import i18n from '@/i18n'
 import { analytics } from '@/analytics'
 import { ToastType } from '@/types/notification'
-import type {
-  RwaAccessBlock,
-  RwaBuckets,
-  RwaClaimErrorKey,
-  RwaClaimPayload,
-  RwaClaimResponse,
-  RwaClaimResult,
-  RwaInfoResponse,
-  RwaRewardDenomination,
-  RwaRewardItem,
-  RwaRound2State,
-  RwaRound2Summary,
-  RwaStatus,
+import { reportModuleError } from '@/utils/reportModuleError'
+import { SENTRY_MODULE_TAGS } from '@/sentry/constants'
+import {
+  parseRwaDuration,
+  type RwaAccessBlock,
+  type RwaBuckets,
+  type RwaClaimErrorKey,
+  type RwaClaimPayload,
+  type RwaClaimResponse,
+  type RwaClaimResult,
+  type RwaDuration,
+  type RwaDurationUnit,
+  type RwaInfoResponse,
+  type RwaRewardDenomination,
+  type RwaRewardItem,
+  type RwaRound2State,
+  type RwaRound2Summary,
+  type RwaSeasonInfo,
+  type RwaStatus,
 } from '@/mew_api/schemaRwaRewards'
 import { useWalletStore } from './walletStore'
 import { useToastStore } from './toastStore'
+import { useTradeOrdersStore } from './tradeOrdersStore'
 
 const BASE = configs.RWA_REWARDS_API
 const POLL_INTERVAL = 30_000
+
+// The server registers a buy when its order fills, and the entry shows up in
+// `pending` roughly this long after. The regular poll covers anything slower.
+const FILL_REFRESH_DELAY_MS = 10_000
 
 // The web wallet always claims from the `web` platform (no device-integrity gating).
 const PLATFORM = 'web'
@@ -38,19 +49,41 @@ const PLATFORM = 'web'
 const DEFAULT_QUALIFICATION_USD = '250'
 
 /**
- * Round-1 hold length in days, for the tracker chips. Unlike round 2's
- * `days_to_hold` there is no server field for it — keep in step with the
- * campaign. Countdowns always use `qualification_timestamp` instead.
+ * Season rules shown before `/info` resolves, or when the season block carries
+ * no usable `hold` or `claim_window`. The server's values replace them the
+ * moment they arrive; these only keep the first paint from reading "undefined".
+ * Countdowns always use the entry's own timestamps instead.
  */
-const ROUND1_HOLD_DAYS = 14
+const DEFAULT_HOLD: RwaDuration = { amount: 21, unit: 'days' }
+const DEFAULT_CLAIM_WINDOW: RwaDuration = { amount: 14, unit: 'days' }
+
+const DURATION_UNIT_KEYS: Record<RwaDurationUnit, string> = {
+  minutes: 'rwaRewards.unit_minute',
+  hours: 'rwaRewards.unit_hour',
+  days: 'rwaRewards.unit_day',
+}
+
+/** "21 days", "5 minutes": the amount and its unit, pluralised per locale. */
+const formatDuration = ({ amount, unit }: RwaDuration) =>
+  `${amount} ${i18n.global.t(DURATION_UNIT_KEYS[unit], amount)}`
+
+// `setTimeout` takes a signed 32-bit delay; anything longer fires at once.
+const MAX_TIMER_MS = 2 ** 31 - 1
+// Floor for the start re-read, so a server a moment behind our estimate of its
+// clock is not asked in a tight loop.
+const MIN_START_RECHECK_MS = 1_000
 
 // base64-encode a UTF-8 string (see src/utils/crypto.ts for the codebase convention).
 const toBase64 = (value: string) =>
   btoa(String.fromCharCode(...new TextEncoder().encode(value)))
 
+// `/info` does not know the season in our URL. That is our configuration, not
+// the user's doing, and it will not fix itself.
+const UNKNOWN_SEASON_STATUS = 422
+
 /**
- * Why `/info` (or `/register`) refused. Anything else — network failure, 5xx —
- * is transient and must not be read as the season being closed.
+ * Why `/info` refused. Anything else — network failure, 5xx — is transient and
+ * must not be read as the season being closed.
  */
 const mapAccessBlock = (status: number): RwaAccessBlock | null => {
   switch (status) {
@@ -58,6 +91,7 @@ const mapAccessBlock = (status: number): RwaAccessBlock | null => {
       return 'notEligible'
     case 404:
       return 'campaignFull'
+    case UNKNOWN_SEASON_STATUS:
     case 423:
       return 'temporarilyPaused'
     default:
@@ -66,9 +100,16 @@ const mapAccessBlock = (status: number): RwaAccessBlock | null => {
 }
 
 /**
- * Whether a 403 refused the whole region rather than this wallet. `/info` and
- * `/register` answer a bare `Forbidden` when the region is blocked; a verdict on
- * the wallet itself (a ban) names itself in `msg`. Only a bare `Forbidden` may be
+ * Refusals of the address route that say nothing about the season itself: the
+ * wallet has no entries (404), is refused (403), or the route is paused (423).
+ * Only for these is the season-wide route worth asking.
+ */
+const SEASON_FALLBACK_STATUSES = [403, 404, 423]
+
+/**
+ * Whether a 403 refused the whole region rather than this wallet. `/info`
+ * answers a bare `Forbidden` when the region is blocked; a verdict on the
+ * wallet itself (a ban) names itself in `msg`. Only a bare `Forbidden` may be
  * explained to the user as a jurisdiction problem.
  */
 const isForbiddenByRegion = async (res: Response): Promise<boolean> => {
@@ -117,6 +158,30 @@ const mapClaimError = (status: number): RwaClaimErrorKey => {
   }
 }
 
+/**
+ * A 409 from the claim route is one of three refusals, told apart only by the
+ * message: the payload could not be read, the signature is not the entry
+ * owner's, or the reward is already claimed. Each has its own season 2 copy.
+ * Anything unreadable is taken as "already claimed", as every 409 used to be.
+ */
+const mapClaimConflict = async (res: Response): Promise<RwaClaimErrorKey> => {
+  try {
+    const body: unknown = await res.json()
+    const msg =
+      typeof body === 'object' &&
+      body !== null &&
+      'msg' in body &&
+      typeof body.msg === 'string'
+        ? body.msg.toLowerCase()
+        : ''
+    if (msg.includes('invalid signature')) return 'wrongAddress'
+    if (msg.includes('invalid payload')) return 'invalidRequest'
+  } catch {
+    // No body, or not JSON: nothing more specific than the status.
+  }
+  return 'alreadyClaimed'
+}
+
 export const useHoldingsStore = defineStore('holdingsStore', () => {
   const info = ref<RwaInfoResponse | null>(null)
   const isLoading = ref(false)
@@ -136,11 +201,11 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let currentAddress = ''
 
-  // Why the season is closed to us, per the last `/info` or `/register` answer.
-  // Null means open (or only a transient failure, which is not the same thing).
-  // With the API switched off on our side (configs.RWA_REWARDS_API_ENABLED)
-  // nothing below ever asks, so the season starts out, and stays, paused: no
-  // surface may invite a trade that would never be registered.
+  // Why the season is closed to us, per the last `/info` answer. Null means
+  // open (or only a transient failure, which is not the same thing). With the
+  // API switched off on our side (configs.RWA_REWARDS_API_ENABLED) nothing
+  // below ever asks, so the season starts out, and stays, paused: no surface
+  // may invite a trade for a reward the app could never show or claim.
   const accessBlock = ref<RwaAccessBlock | null>(
     configs.RWA_REWARDS_API_ENABLED ? null : 'temporarilyPaused',
   )
@@ -149,6 +214,181 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   // not this wallet. The status stays `notEligible` either way; only the copy
   // shown to the user differs.
   const isRegionBlocked = ref(false)
+
+  /**
+   * The season block, once one is held. It describes the campaign, not the
+   * wallet: dates, rules, availability. Null until a response carries one —
+   * and nothing about the campaign may be shown before then.
+   */
+  const seasonBlock = computed<RwaSeasonInfo | null>(() => {
+    const block = info.value?.info
+    return block && Object.keys(block).length > 0 ? block : null
+  })
+
+  /**------------------------
+   * Server clock. Every deadline (season start and end, an entry's claim
+   * window) is the server's, and a browser clock can be hours off. So the
+   * offset between `info.now` and the browser clock is kept from each response,
+   * and deadlines are compared with the corrected time.
+   *
+   * `clockTick` is only there so a timer can re-run the time checks at a known
+   * moment (the season start) even if no response lands then.
+   -------------------------*/
+  const clockOffsetMs = ref(0)
+  const clockTick = ref(0)
+  const serverNow = () => {
+    void clockTick.value
+    return Date.now() + clockOffsetMs.value
+  }
+  const toMs = (timestamp: string | undefined | null): number | null => {
+    if (!timestamp) return null
+    const ms = new Date(timestamp).getTime()
+    return Number.isNaN(ms) ? null : ms
+  }
+
+  let startTimer: ReturnType<typeof setTimeout> | null = null
+
+  /**
+   * One re-read of `/info` for the moment the season starts, so the campaign
+   * appears without a reload. Set again by whatever that read returns, for as
+   * long as the start is still ahead.
+   */
+  const scheduleStartCheck = () => {
+    if (startTimer) {
+      clearTimeout(startTimer)
+      startTimer = null
+    }
+    const start = toMs(seasonBlock.value?.start)
+    if (start === null) return
+    const wait = start - serverNow()
+    if (wait <= 0) return
+    startTimer = setTimeout(
+      async () => {
+        startTimer = null
+        if (currentAddress) await fetchInfo(currentAddress)
+        else await fetchCampaignInfo()
+        // The read may have failed, or not have been allowed to land. The
+        // start has passed by our own estimate either way.
+        clockTick.value++
+        scheduleStartCheck()
+      },
+      Math.min(Math.max(wait, MIN_START_RECHECK_MS), MAX_TIMER_MS),
+    )
+  }
+
+  /** Bookkeeping for every response that carries a season block. */
+  const onSeasonBlock = (block: RwaSeasonInfo | undefined) => {
+    const now = toMs(block?.now)
+    if (now !== null) clockOffsetMs.value = now - Date.now()
+    scheduleStartCheck()
+  }
+
+  // A wrong season in the URL answers 422 on every poll; one report is enough.
+  let reportedUnknownSeason = false
+  const reportUnknownSeason = (status: number) => {
+    if (status !== UNKNOWN_SEASON_STATUS || reportedUnknownSeason) return
+    reportedUnknownSeason = true
+    reportModuleError({
+      tag: SENTRY_MODULE_TAGS.TRADE,
+      title: 'RWA REWARDS: /info does not know the configured season',
+      error: new Error(`RWA info request failed: ${status}`),
+      extra: { api: BASE },
+    })
+  }
+
+  // The wallet whose refusal already sent us to the season-wide route.
+  let seasonFallbackAddress = ''
+
+  /**
+   * The season block alone, for a wallet the address route refused before any
+   * block was held. `fetchCampaignInfo` stands down once an address owns the
+   * state, so this is its own path: it keeps the wallet's refusal as it is and
+   * only adds what the campaign-wide answer knows — above all `start`, which is
+   * what tells "not started yet" from "budget spent" behind the same 404.
+   *
+   * Asked once per wallet; only a network failure is worth a second try.
+   */
+  const fetchSeasonBlock = async (address: string) => {
+    if (seasonFallbackAddress === address) return
+    seasonFallbackAddress = address
+    try {
+      const res = await fetch(`${BASE}/info`)
+      if (!res.ok) return
+      const data = (await res.json()) as RwaInfoResponse
+      if (address !== currentAddress || seasonBlock.value || !data.info) return
+      info.value = { ...emptyBuckets(), info: data.info }
+      onSeasonBlock(data.info)
+    } catch {
+      if (seasonFallbackAddress === address) seasonFallbackAddress = ''
+    }
+  }
+
+  /**------------------------
+   * Entries the server registered. The client registers nothing: the Fusion
+   * proxy does it when the order fills, and the entry shows up in `pending` a
+   * few seconds later. So "your trade was registered" is something the client
+   * notices, by an entry appearing that was not there the last time it looked.
+   -------------------------*/
+  // The wallet whose entries are known, and the uuids seen for it so far.
+  let entriesKnownFor = ''
+  const knownEntries = new Set<string>()
+
+  const announceRegisteredEntry = (entry: RwaRewardItem) => {
+    useToastStore().addToastMessage({
+      text: i18n.global.t('rwaRewards.register_success', {
+        duration: holdDurationLabel.value,
+      }),
+      type: ToastType.Success,
+    })
+    // The order that bought it: same wallet, chain and token. Orders are kept
+    // newest first, so with two buys of one token the latest unmarked one wins.
+    // Both sides are outside data (a response, and orders read back from
+    // storage), so a missing field means no match, not a crash.
+    const token = entry.contract_address?.toLowerCase()
+    if (!token || !entry.address) return
+    const tradeOrdersStore = useTradeOrdersStore()
+    const order = tradeOrdersStore
+      .getOrdersByAddress(entry.address)
+      .find(
+        o =>
+          !o.rewardRegistered &&
+          o.chainId === entry.chain_id &&
+          o.toTokenAddress?.toLowerCase() === token,
+      )
+    if (order) {
+      tradeOrdersStore.updateOrder(order.fromAddress, order.hash, {
+        rewardRegistered: true,
+      })
+    }
+  }
+
+  /**
+   * Called with every answer about a wallet's entries. The first answer for a
+   * wallet (on load, or after a switch) is the baseline: what it already holds
+   * is not news. After that, a first-round uuid that turns up in `pending`
+   * without having been seen before is a buy the server just registered.
+   */
+  const noteEntries = (address: string, buckets: RwaBuckets) => {
+    const all = [
+      ...buckets.pending,
+      ...buckets.qualified,
+      ...buckets.claimed,
+      ...buckets.disqualified,
+    ]
+    const wallet = address.toLowerCase()
+    const isBaseline = entriesKnownFor !== wallet
+    if (isBaseline) {
+      entriesKnownFor = wallet
+      knownEntries.clear()
+    }
+    const fresh = isBaseline
+      ? []
+      : buckets.pending.filter(
+          r => !knownEntries.has(r.uuid) && !isRoundTwoEntry(r),
+        )
+    all.forEach(r => knownEntries.add(r.uuid))
+    fresh.forEach(announceRegisteredEntry)
+  }
 
   const fetchInfo = async (address: string) => {
     if (!configs.RWA_REWARDS_API_ENABLED) return
@@ -160,6 +400,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       if (!res.ok) {
         const block = mapAccessBlock(res.status)
         const regionBlocked = await isForbiddenByRegion(res)
+        reportUnknownSeason(res.status)
         if (block && address === currentAddress) {
           accessBlock.value = block
           isRegionBlocked.value = regionBlocked
@@ -168,8 +409,12 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
           // block survives: it describes the campaign, not the wallet, and is
           // what the countdown and rules copy read. Nulling it here blanked the
           // "Expires in" text as soon as a wallet with no entries connected.
-          const season = info.value?.info
+          const season = seasonBlock.value
           info.value = season ? { ...emptyBuckets(), info: season } : null
+          // A refusal is an answer about this wallet too: it holds nothing.
+          noteEntries(address, emptyBuckets())
+          if (!season && SEASON_FALLBACK_STATUSES.includes(res.status))
+            await fetchSeasonBlock(address)
         }
         throw new Error(`RWA info request failed: ${res.status}`)
       }
@@ -184,9 +429,12 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         ...data,
         info: { ...info.value?.info, ...data.info },
       }
+      onSeasonBlock(data.info)
       accessBlock.value = null
       isRegionBlocked.value = false
       error.value = null
+      // Last, once the state above is settled: this one only tells the user.
+      noteEntries(address, info.value)
     } catch {
       if (address === currentAddress)
         error.value = 'Failed to fetch RWA rewards'
@@ -219,6 +467,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         // rather than a verdict on any one wallet.
         const block = mapAccessBlock(res.status)
         const regionBlocked = await isForbiddenByRegion(res)
+        reportUnknownSeason(res.status)
         if (block && !currentAddress) {
           accessBlock.value = block
           isRegionBlocked.value = regionBlocked
@@ -231,6 +480,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       // This route answers with the season block only — no buckets, since there
       // is no wallet to scope them to.
       info.value = { ...emptyBuckets(), ...data }
+      onSeasonBlock(data.info)
       accessBlock.value = null
       isRegionBlocked.value = false
       error.value = null
@@ -241,77 +491,6 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         isLoading.value = false
         hadInitialLoad.value = true
       }
-    }
-  }
-
-  const register = async (
-    orderHash: string,
-    chainId: number | string,
-    usdValue?: string,
-  ): Promise<boolean> => {
-    if (!configs.RWA_REWARDS_API_ENABLED) return false
-    const value = new BigNumber(usdValue ?? '')
-    if (value.isNaN()) return false
-
-    // Cheap pre-filter so an obviously non-qualifying trade costs no request.
-    // Only skipped when the threshold is unknown, where the trade can't be
-    // ruled out yet and the refresh below is what settles it.
-    const knownThreshold = new BigNumber(qualificationValue.value ?? '')
-    if (knownThreshold.isGreaterThan(0) && value.lt(knownThreshold))
-      return false
-
-    // `/register` has no budget gate: it queues whatever hash it is given and
-    // answers ok, and the budget is only enforced up to 14 days later, when the
-    // entry tries to reserve its payout. A registration that can't be reserved
-    // promises a reward that will never be paid, so the client is the gate —
-    // and it has to be an authoritative one. Both the threshold and the
-    // availability we hold can be a poll interval old, so re-read `/info`
-    // rather than queueing a hash against a stale answer.
-    const walletStore = useWalletStore()
-    await fetchInfo(currentAddress || walletStore.walletAddress || '')
-
-    // A season that isn't taking entries: the UI already shows it closed, so
-    // there is nothing to tell the user here.
-    if (!canRegisterTrade.value) return false
-
-    // Only trades worth at least the campaign's qualification_value qualify.
-    // Skip silently for anything below the threshold, or when the threshold is
-    // still unknown (the refresh above failed) — registering blind would show a
-    // success toast for an entry that can't qualify.
-    const threshold = new BigNumber(qualificationValue.value ?? '')
-    if (threshold.isNaN() || threshold.lte(0) || value.lt(threshold))
-      return false
-
-    const { addToastMessage } = useToastStore()
-    try {
-      const res = await fetch(
-        `${BASE}/register?hash=${orderHash}&chainId=${chainId}`,
-      )
-      if (!res.ok) {
-        // 423 (kill-switch) and 404 (registration window closed) mean the season
-        // stopped taking entries between our last `/info` and this trade.
-        const block = mapAccessBlock(res.status)
-        const regionBlocked = await isForbiddenByRegion(res)
-        if (block) {
-          accessBlock.value = block
-          isRegionBlocked.value = regionBlocked
-          fetchInfo(currentAddress)
-          addToastMessage({
-            text: i18n.global.t('rwaRewards.register_unavailable'),
-            type: ToastType.Error,
-          })
-          return false
-        }
-        throw new Error(`RWA register request failed: ${res.status}`)
-      }
-      return true
-    } catch {
-      error.value = 'Failed to register RWA trade'
-      addToastMessage({
-        text: i18n.global.t('rwaRewards.register_error'),
-        type: ToastType.Error,
-      })
-      return false
     }
   }
 
@@ -362,11 +541,16 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
           'Content-Type': 'application/json',
           version: configs.APP_VERSION,
         },
-        body: JSON.stringify({ transaction, signature }),
+        // `address` is the signer checked against the entry above. The server
+        // matches it against the one it recovers from the signature.
+        body: JSON.stringify({ address: signer, transaction, signature }),
       })
 
       if (!res.ok) {
-        const errorKey = mapClaimError(res.status)
+        const errorKey =
+          res.status === 409
+            ? await mapClaimConflict(res)
+            : mapClaimError(res.status)
         // These refusals mean our snapshot is stale — already claimed, no
         // longer claimable, the window closed, or claiming was locked — so
         // re-read `/info` rather than leave the card arguing with the server.
@@ -393,6 +577,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         // hide the new round until the next poll.
         round2: data.round2 ?? info.value?.round2,
       }
+      onSeasonBlock(data.info)
       return { success: true, response: data }
     } catch {
       error.value = 'Failed to claim RWA reward'
@@ -453,6 +638,24 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     }
   }
 
+  let fillRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+  /**
+   * Call when one of the wallet's orders fills. The server registers a
+   * qualifying buy at that moment, so one early read of `/info` shows the new
+   * entry without waiting for the next poll. Fills close together share one
+   * read, timed off the last of them.
+   */
+  const refreshAfterFill = () => {
+    if (!configs.RWA_REWARDS_API_ENABLED) return
+    if (!currentAddress) return
+    if (fillRefreshTimer) clearTimeout(fillRefreshTimer)
+    fillRefreshTimer = setTimeout(() => {
+      fillRefreshTimer = null
+      if (currentAddress) fetchInfo(currentAddress)
+    }, FILL_REFRESH_DELAY_MS)
+  }
+
   const notDismissed = (arr: RwaRewardItem[]) =>
     arr.filter(r => !dismissed.value.has(r.uuid))
   const pending = computed<RwaRewardItem[]>(() =>
@@ -477,11 +680,11 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       0,
   )
 
+  // Still inside its claim window, by the server clock. An expired entry stays
+  // in `qualified` with no flag of its own: the deadline is all there is.
   const isClaimable = (r: RwaRewardItem) => {
-    const exp = r.expiration_timestamp
-      ? new Date(r.expiration_timestamp).getTime()
-      : null
-    return exp === null || Date.now() < exp
+    const exp = toMs(r.expiration_timestamp)
+    return exp === null || serverNow() < exp
   }
 
   /**------------------------
@@ -562,18 +765,57 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   })
 
   const isCampaignEnded = computed(() => {
-    const end = info.value?.info?.end
-    if (!end) return false
-    const ms = new Date(end).getTime()
-    return !Number.isNaN(ms) && Date.now() >= ms
+    const end = toMs(seasonBlock.value?.end)
+    return end !== null && serverNow() >= end
   })
+
+  /**
+   * Registration has not opened: a season block is held and its `start` is
+   * still ahead of the server clock. A block with no `start` counts as started.
+   */
+  const isNotStarted = computed(() => {
+    const start = toMs(seasonBlock.value?.start)
+    return start !== null && serverNow() < start
+  })
+
+  /**
+   * Whether any hold campaign surface may show. Three things have to be true:
+   * the switch is on, a season block is held (so the rules on screen are the
+   * server's), and the season has started. Before that the app looks exactly as
+   * it does with the switch off. Stays true after the season ends, because
+   * entries are still claimable then.
+   */
+  const isCampaignVisible = computed(
+    () =>
+      configs.RWA_REWARDS_API_ENABLED &&
+      seasonBlock.value !== null &&
+      !isNotStarted.value,
+  )
+
+  /**
+   * Whether the campaign is listed among the home page's offers, and the modal
+   * that offer opens is mounted. The offer card is static ("Trade & Hold") and
+   * states no rule of the season, so unlike `isCampaignVisible` this needs no
+   * season block: a visitor the season refuses, or whose `info` failed, still
+   * sees the offer, as in season 2, and the modal says where they stand. It
+   * waits for the first answer, so a season the server says has not started is
+   * never listed, not even for the moment before that answer lands.
+   */
+  const isCampaignListed = computed(
+    () =>
+      configs.RWA_REWARDS_API_ENABLED &&
+      hadInitialLoad.value &&
+      !isNotStarted.value,
+  )
 
   // The season's payout budget is spent. A wallet that already has an entry
   // learns this from `is_available`; one that doesn't gets a 404 instead.
+  // Neither means "spent" before the start: both read the same then.
   const isCampaignFull = computed(
     () =>
-      accessBlock.value === 'campaignFull' ||
-      info.value?.info?.is_available === false,
+      !isNotStarted.value &&
+      (accessBlock.value === 'campaignFull' ||
+        info.value?.info?.is_available === false),
   )
 
   // Banned but holding entries: the backend answers 200 and flags it rather than
@@ -581,7 +823,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   const isUnderReview = computed(() => info.value?.info?.under_review === true)
 
   /**
-   * Whether a new trade can still be registered. Every CTA that invites one —
+   * Whether the season still takes new entries. Every CTA that invites one —
    * "Trade now", "Trade again", "Start again", the announcement, the trade
    * confirmation banner — has to check this, not just `status === 'default'`,
    * because a wallet with a finished entry keeps a bucket status after the
@@ -589,6 +831,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
    */
   const canRegisterTrade = computed(
     () =>
+      isCampaignVisible.value &&
       !isCampaignFull.value &&
       !isCampaignEnded.value &&
       !isUnderReview.value &&
@@ -674,6 +917,9 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       return { status: 'expired', reward: expiredRewardR1.value }
     if (disqualifiedR1.value.length)
       return { status: 'lost', reward: disqualifiedR1.value[0] }
+    // Ahead of every season-closed state: before the start the address route
+    // answers 404 and `is_available` is false, exactly as for a spent budget.
+    if (isNotStarted.value) return { status: 'notStarted', reward: null }
     if (isUnderReview.value) return { status: 'underReview', reward: null }
     if (isCampaignEnded.value) return { status: 'campaignEnded', reward: null }
     if (isCampaignFull.value) return { status: 'campaignFull', reward: null }
@@ -693,12 +939,33 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   const isRoundTwoActive = computed(() => activeReward.value?.round === 2)
 
   /**
+   * One reward per wallet. An entry that is holding, has qualified (claimed in
+   * time or not) or has been paid is the wallet's only entry for the season:
+   * the server registers no second buy for it. A disqualified entry is the
+   * exception; that wallet may buy again. Read from the RAW buckets, because
+   * hiding an entry changes what the card shows, not what the server holds.
+   */
+  const isEntryUsed = computed(() => {
+    const { pending = [], qualified = [], claimed = [] } = info.value ?? {}
+    return pending.length + qualified.length + claimed.length > 0
+  })
+
+  /**
+   * Whether a new buy from this wallet can still earn the hold reward: the
+   * season takes entries and the wallet has not used its own. Every surface
+   * that invites a trade for the reward checks this.
+   */
+  const canEarnReward = computed(
+    () => canRegisterTrade.value && !isEntryUsed.value,
+  )
+
+  /**
    * Whether a "try again" CTA may invite a new trade. A finished second round
    * is terminal — no retry, no round 3 — so a lost or expired round 2 must not
    * re-offer even while the season still registers new wallets.
    */
   const canRetryTrade = computed(
-    () => canRegisterTrade.value && !isRoundTwoActive.value,
+    () => canEarnReward.value && !isRoundTwoActive.value,
   )
 
   // The "Hide this offer" button only appears in the terminal claimed/expired
@@ -744,7 +1011,9 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
 
   /**
    * Display-ready threshold for offer copy, e.g. '250' — the `amount` in `${amount}`.
-   * BigNumber normalises the server's string, so '250.00' renders as '250'.
+   * BigNumber normalises the server's string, so '250.00' renders as '250'. A
+   * threshold with cents keeps two decimals ('0.10', as on staging), rounded up
+   * so the copy never names less than the server asks for.
    *
    * `/info` is campaign-wide and fetched on app load, but the offer surfaces render on
    * status (which has a pre-load default), so the copy can paint one frame before the
@@ -753,36 +1022,62 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
    */
   const qualificationAmount = computed<string>(() => {
     const usd = qualificationUsd.value
-    return usd === null
-      ? DEFAULT_QUALIFICATION_USD
-      : new BigNumber(usd).toString()
+    if (usd === null) return DEFAULT_QUALIFICATION_USD
+    const amount = new BigNumber(usd)
+    return amount.isInteger()
+      ? amount.toString()
+      : amount.toFixed(2, BigNumber.ROUND_UP)
   })
 
   /**
-   * Chip count for the hold tracker. Round 2 reads the server's
-   * `days_to_hold`; the round-1 hold length has no server field, so the
-   * campaign constant stays. Countdown copy must keep using
-   * `qualification_timestamp` — on dev the "days" are actually minutes.
+   * How long a buy has to be held, and how long it then stays claimable — both
+   * as the season block states them. Staging runs the same season on minutes,
+   * so nothing may assume the unit is days.
    */
-  const holdTotalDays = computed(() => {
-    if (isRoundTwoActive.value)
-      return info.value?.info?.round2?.days_to_hold ?? ROUND1_HOLD_DAYS
-    return ROUND1_HOLD_DAYS
+  const holdDuration = computed<RwaDuration>(
+    () => parseRwaDuration(seasonBlock.value?.hold) ?? DEFAULT_HOLD,
+  )
+  const claimWindow = computed<RwaDuration>(
+    () =>
+      parseRwaDuration(seasonBlock.value?.claim_window) ?? DEFAULT_CLAIM_WINDOW,
+  )
+  /** The full hold as copy, e.g. "21 days" or "5 minutes". */
+  const holdDurationLabel = computed(() => formatDuration(holdDuration.value))
+  /** The claim window as copy, e.g. "14 days". */
+  const claimWindowLabel = computed(() => formatDuration(claimWindow.value))
+
+  /**
+   * The hold of the round the card is on: the season's `hold` in round 1, the
+   * server's `days_to_hold` in round 2 (always days). The tracker draws one
+   * chip per unit of it. Countdown copy must keep using
+   * `qualification_timestamp`.
+   */
+  const activeHoldDuration = computed<RwaDuration>(() => {
+    const roundTwoDays = info.value?.info?.round2?.days_to_hold
+    if (isRoundTwoActive.value && roundTwoDays)
+      return { amount: roundTwoDays, unit: 'days' }
+    return holdDuration.value
   })
+  /** That hold as copy, e.g. "21 days" or "5 minutes". */
+  const activeHoldDurationLabel = computed(() =>
+    formatDuration(activeHoldDuration.value),
+  )
+  /** Chip count for the hold tracker; in the hold's own unit, days or not. */
+  const holdTotalDays = computed(() => activeHoldDuration.value.amount)
 
   /** Round-2 season configuration; absent on single-round seasons. */
   const round2Config = computed(() => info.value?.info?.round2 ?? null)
   const hasRoundTwo = computed(() => round2Config.value !== null)
 
-  /** Round-1 hold length. No server field exists — see `ROUND1_HOLD_DAYS`. */
-  const round1HoldDays = computed(() => ROUND1_HOLD_DAYS)
+  /** Round-1 hold length: the amount of `hold`, in the season's own unit. */
+  const round1HoldDays = computed(() => holdDuration.value.amount)
   /** Round-2 hold length from the server; null on single-round seasons. */
   const round2HoldDays = computed<number | null>(
     () => round2Config.value?.days_to_hold ?? null,
   )
   /** Both holds back to back, for "you held N days total". */
   const totalHoldDays = computed(
-    () => ROUND1_HOLD_DAYS + (round2HoldDays.value ?? 0),
+    () => holdDuration.value.amount + (round2HoldDays.value ?? 0),
   )
 
   /**
@@ -887,7 +1182,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     isClaiming,
     fetchInfo,
     fetchCampaignInfo,
-    register,
+    refreshAfterFill,
     claim,
     openModal,
     closeModal,
@@ -905,6 +1200,11 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     round2Summary,
     isRoundTwoActive,
     canRetryTrade,
+    holdDuration,
+    holdDurationLabel,
+    claimWindowLabel,
+    activeHoldDuration,
+    activeHoldDurationLabel,
     holdTotalDays,
     hasRoundTwo,
     round1HoldDays,
@@ -917,9 +1217,14 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     dismissOffer,
     isCampaignFull,
     isCampaignEnded,
+    isNotStarted,
+    isCampaignVisible,
+    isCampaignListed,
     isUnderReview,
     isRegionBlocked,
     canRegisterTrade,
+    isEntryUsed,
+    canEarnReward,
     isHoldOfferDismissed,
     seasonEnd,
     qualificationValue,

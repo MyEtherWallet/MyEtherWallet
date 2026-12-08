@@ -41,7 +41,8 @@
                 {{ step.label }}
               </p>
 
-              <!-- Step 1 — the offer: invite the trade, or say why not. -->
+              <!-- Step 1 — the offer: invite the trade, or say why not. A
+                   wallet that has used its one entry gets neither. -->
               <template v-if="step.kind === 'trade' && isOffer">
                 <div
                   v-if="isDisabledCta"
@@ -50,7 +51,7 @@
                   {{ disabledCtaLabel }}
                 </div>
                 <app-base-button
-                  v-else
+                  v-else-if="!isEntryUsed"
                   class="min-w-40 text-s-16 font-semibold tracking-[-0.32px]"
                   data-test="rwa-modal-trade"
                   @click="onTrade"
@@ -86,8 +87,9 @@
                 >
                   {{ $t('rwaRewards.hold_warning') }}
                 </p>
-                <!-- Round 1 can be started over; a finished round 2 is terminal. -->
-                <template v-if="step.state === 'failed' && !isRoundTwoActive">
+                <!-- A broken round-1 hold can be started over; a finished
+                     round 2 is terminal. -->
+                <template v-if="step.state === 'failed' && canOfferRetry">
                   <app-base-button
                     v-if="canRetryTrade"
                     class="min-w-40 text-s-16 font-semibold tracking-[-0.32px]"
@@ -155,7 +157,9 @@
                     :label="$t('rwaRewards.reward_expired')"
                   />
                 </div>
-                <template v-if="step.state === 'failed' && !isRoundTwoActive">
+                <!-- An expired entry still counts as the wallet's one, so in
+                     season 3 this never shows. -->
+                <template v-if="step.state === 'failed' && canOfferRetry">
                   <app-base-button
                     v-if="canRetryTrade"
                     class="min-w-40 text-s-16 font-semibold tracking-[-0.32px]"
@@ -260,6 +264,7 @@ import { useWalletStore } from '@/stores/walletStore'
 import { useAccessStore } from '@/stores/accessStore'
 import { useCountdown } from '@/modules/rwa_rewards/composables/useCountdown'
 import { useRewardSteps } from '@/modules/rwa_rewards/composables/useRewardSteps'
+import { holdChipAt } from '@/modules/rwa_rewards/common/holdChip'
 import RwaHoldTracker from '@/modules/rwa_rewards/RwaHoldTracker.vue'
 import RwaModalStep from '@/modules/rwa_rewards/RwaModalStep.vue'
 import { show as showIntercom } from '@intercom/messenger-js-sdk'
@@ -285,12 +290,14 @@ const {
   isUnderReview,
   isRegionBlocked,
   canRetryTrade,
+  isEntryUsed,
   qualificationAmount,
   isRoundTwoActive,
   round2Status,
   holdTotalDays,
+  holdDurationLabel,
+  activeHoldDuration,
   hasRoundTwo,
-  round1HoldDays,
   round2HoldDays,
   round1RewardAmountLabel,
   round2RewardAmountLabel,
@@ -343,6 +350,13 @@ const isOffer = computed(
     isDisabledCta.value ||
     status.value === 'banned',
 )
+// Whether a failed step leaves room for a retry at all. One reward per wallet:
+// an entry that qualified is the wallet's only one even when its claim window
+// closed, and a finished second round is terminal. A closed season is a
+// different matter: there the retry is replaced by the reason.
+const canOfferRetry = computed(
+  () => !isRoundTwoActive.value && !isEntryUsed.value,
+)
 const showNotice = computed(
   () =>
     status.value === 'notEligible' ||
@@ -390,14 +404,11 @@ const onContactSupport = () => {
   showIntercom()
 }
 
-const holdCurrent = computed(() => {
-  const start = activeReward.value?.start_timestamp
-  if (!start) return 1
-  const elapsed = Math.floor(
-    (Date.now() - new Date(start).getTime()) / 86_400_000,
-  )
-  return Math.min(Math.max(elapsed + 1, 1), holdTotalDays.value)
-})
+// The tracker chip the hold is on. A broken hold carries no time of its own,
+// so its failed chip is placed the same way, from the time left to qualify.
+const holdCurrent = computed(() =>
+  holdChipAt(holdRemaining.value, activeHoldDuration.value),
+)
 
 // Server-driven when the season block has landed; the campaign's advertised
 // round-1 copy otherwise.
@@ -439,7 +450,7 @@ const { steps } = useRewardSteps({
   status,
   isRoundTwoActive,
   hasRoundTwo,
-  round1HoldDays,
+  holdDurationLabel,
   round2HoldDays,
   qualificationAmount,
   qualifyingLabel,

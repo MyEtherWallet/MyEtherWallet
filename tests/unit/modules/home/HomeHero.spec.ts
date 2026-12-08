@@ -3,7 +3,6 @@ import { ref } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import configs from '@/configs'
 
 const i18n = createI18n({
   legacy: false,
@@ -78,6 +77,17 @@ vi.mock('@/modules/home/components/HeroTrendingCard.vue', () => ({
 vi.mock('@/modules/home/components/HeroBanner.vue', () => ({
   default: { template: '<div data-test="hero-banner" />' },
 }))
+// Whether the hold campaign shows at all is the store's call: switched on,
+// season block in, season started.
+const isCampaignVisible = ref(true)
+vi.mock('@/stores/holdingsStore', async () => {
+  const { defineStore } = await import('pinia')
+  return {
+    useHoldingsStore: defineStore('holdingsStore', () => ({
+      isCampaignVisible,
+    })),
+  }
+})
 // The campaign banner reads holdingsStore, which imports walletStore (Ledger
 // SDK) — inert here, it has its own spec.
 vi.mock('@/modules/rwa_rewards/RwaHomeBanner.vue', () => ({
@@ -146,17 +156,19 @@ describe('HomeHero (MEW-2094)', () => {
     watchListedPerps.value = []
     watchlistRows.value = []
     isLoadingWatchlist.value = false
-    configs.RWA_REWARDS_API_ENABLED = true
+    isCampaignVisible.value = true
   })
 
-  it('shows the hold campaign banner while its API is on', () => {
+  it('shows the hold campaign banner while the campaign is visible', () => {
     expect(mountHero().find('[data-test="rwa-home-banner"]').exists()).toBe(
       true,
     )
   })
 
-  it('leaves the hold campaign banner out while its API is switched off', () => {
-    configs.RWA_REWARDS_API_ENABLED = false
+  // Not visible: the campaign is switched off, its season block has not
+  // arrived, or the season has not started.
+  it('leaves the hold campaign banner out while the campaign is not visible', () => {
+    isCampaignVisible.value = false
 
     expect(mountHero().find('[data-test="rwa-home-banner"]').exists()).toBe(
       false,

@@ -8,7 +8,7 @@ import type { RwaRewardItem, RwaStatus } from '@/mew_api/schemaRwaRewards'
 const status = ref<RwaStatus>('default')
 const activeReward = ref<RwaRewardItem | null>(null)
 const isClaiming = ref(false)
-const canRegisterTrade = ref(true)
+const canEarnReward = ref(true)
 const canRetryTrade = ref(true)
 const qualificationAmount = ref('250')
 const isRoundTwoActive = ref(false)
@@ -29,7 +29,7 @@ vi.mock('@/stores/holdingsStore', async () => {
       status,
       activeReward,
       isClaiming,
-      canRegisterTrade,
+      canEarnReward,
       canRetryTrade,
       qualificationAmount,
       isRoundTwoActive,
@@ -126,7 +126,7 @@ describe('RwaHomeBanner', () => {
     status.value = 'default'
     activeReward.value = null
     isClaiming.value = false
-    canRegisterTrade.value = true
+    canEarnReward.value = true
     canRetryTrade.value = true
     isRoundTwoActive.value = false
     hasRoundTwo.value = true
@@ -167,8 +167,9 @@ describe('RwaHomeBanner', () => {
       expect(openModal).toHaveBeenCalledTimes(1)
     })
 
-    it('stays out of the page when the season takes no new trades', () => {
-      canRegisterTrade.value = false
+    // The season is closed to new entries, or this wallet has used its own.
+    it('stays out of the page when a new trade cannot earn the reward', () => {
+      canEarnReward.value = false
       expect(mountBanner().find(BANNER).exists()).toBe(false)
     })
 
@@ -273,12 +274,21 @@ describe('RwaHomeBanner', () => {
       expect(banner.find(SECONDARY).exists()).toBe(false)
     })
 
-    it('offers a fresh trade after an expired round 1', () => {
+    // One reward per wallet: an entry that qualified is the wallet's only one.
+    it('states the expiry without a CTA after an expired entry', () => {
       status.value = 'expired'
+      canRetryTrade.value = false
+      canEarnReward.value = false
       activeReward.value = reward({ is_qualified: true })
       const banner = mountBanner()
       expect(flat(banner)).toContain('Reward expired')
-      expect(banner.get(PRIMARY).text()).toBe('Trade again')
+      // The entry cannot be replaced, so the banner must not say it can.
+      expect(flat(banner)).toContain(
+        'The claim window for this reward has closed.',
+      )
+      expect(flat(banner)).not.toContain('participate again')
+      expect(banner.find(PRIMARY).exists()).toBe(false)
+      expect(banner.find(SECONDARY).exists()).toBe(false)
     })
 
     it('keeps out of the page once a reward is claimed', () => {

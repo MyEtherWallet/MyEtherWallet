@@ -58,6 +58,8 @@ describe('home sections — "Exclusive Offers"', () => {
   beforeEach(() => {
     configs.MEW_REWARDS_API_ENABLED = true
     configs.RWA_REWARDS_API_ENABLED = true
+    configs.HOME_TRADE_OFFER_ENABLED = true
+    configs.HOME_HOLD_OFFER_ENABLED = true
   })
 
   it('is on the home page while the rewards programs are on', async () => {
@@ -93,6 +95,36 @@ describe('home sections — "Exclusive Offers"', () => {
 
     expect(titles(w)).not.toContain(OFFERS_TITLE)
     expect(w.find('[data-test="home-offers"]').exists()).toBe(false)
+  })
+
+  // Each rewards offer has a switch for its card too. A card switched off
+  // counts like a program switched off: one card alone does not make a section.
+  it('stays while one of the two offer cards is switched off', async () => {
+    configs.HOME_TRADE_OFFER_ENABLED = false
+
+    const w = await mountHome()
+
+    expect(titles(w)).toContain(OFFERS_TITLE)
+    expect(w.find('[data-test="home-offers"]').exists()).toBe(true)
+  })
+
+  it('is left out while both offer cards are switched off', async () => {
+    configs.HOME_TRADE_OFFER_ENABLED = false
+    configs.HOME_HOLD_OFFER_ENABLED = false
+
+    const w = await mountHome()
+
+    expect(titles(w)).not.toContain(OFFERS_TITLE)
+    expect(w.find('[data-test="home-offers"]').exists()).toBe(false)
+  })
+
+  it('is left out while the only program still on has its card switched off', async () => {
+    configs.MEW_REWARDS_API_ENABLED = false
+    configs.HOME_HOLD_OFFER_ENABLED = false
+
+    const w = await mountHome()
+
+    expect(titles(w)).not.toContain(OFFERS_TITLE)
   })
 
   it('takes no other section with it', async () => {

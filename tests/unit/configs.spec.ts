@@ -30,3 +30,32 @@ describe('configs BUILD_MODE', () => {
     )
   })
 })
+
+// The two cards have switches so one can be hidden, for a screenshot say. A
+// switch left off would take a live offer off the home page.
+describe('configs home offer cards', () => {
+  it('ships with both rewards offer cards switched on', async () => {
+    vi.resetModules()
+    const { default: configs } = await import('@/configs')
+
+    expect(configs.HOME_TRADE_OFFER_ENABLED).toBe(true)
+    expect(configs.HOME_HOLD_OFFER_ENABLED).toBe(true)
+  })
+})
+
+describe('configs RWA rewards', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  // The hold campaign reads one season. Season 3 is served under the web
+  // platform's own path; the season 2 path had no platform segment.
+  it('points the hold campaign at web season 3', async () => {
+    vi.stubEnv('VITE_MEW_WALLET_API', 'https://wallet-api.test')
+    vi.resetModules()
+    const { default: configs } = await import('@/configs')
+    expect(configs.RWA_REWARDS_API).toBe(
+      'https://wallet-api.test/rwa-rewards/web/season3',
+    )
+  })
+})

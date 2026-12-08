@@ -1,7 +1,9 @@
 <template>
   <!-- Each rewards program has a switch in configs. A card shows only while
-       its program is on; with both off the fees offer would stand here alone,
-       and the portfolio's top card already shows it, so the section goes. -->
+       its program is on (the hold card: while its campaign is visible, which
+       also needs the season to have started); with both off the fees offer
+       would stand here alone, and the portfolio's top card already shows it,
+       so the section goes. -->
   <div
     v-if="configs.MEW_REWARDS_API_ENABLED || configs.RWA_REWARDS_API_ENABLED"
   >
@@ -30,7 +32,7 @@
           @secondary="onTradeInfo"
         />
         <rwa-reward-card
-          v-if="configs.RWA_REWARDS_API_ENABLED"
+          v-if="isCampaignVisible"
           class="flex-1 min-w-[440px] order-1"
           illustration="hold"
           campaign="hold"
@@ -130,12 +132,15 @@ const {
   seasonEnd,
   canRegisterTrade,
   canRetryTrade,
+  canEarnReward,
   isCampaignEnded,
   isUnderReview,
   isClaiming,
   qualificationAmount,
   isRoundTwoActive,
-  holdTotalDays,
+  isCampaignVisible,
+  activeHoldDuration,
+  activeHoldDurationLabel,
   rewardAmountLabel,
   totalRewardAmountLabel,
 } = storeToRefs(holdingsStore)
@@ -218,8 +223,8 @@ const holdCardStatus = computed<
   if (status.value === 'holding') return 'holding'
   if (status.value === 'claimed') return 'claimed'
   // A finished entry keeps its own badge in either round; whether it can be
-  // retried is decided by the CTA (round 1 only, and only while the season
-  // still registers trades).
+  // retried is decided by the CTA (only a broken round-1 hold, and only while
+  // the season still registers trades).
   if (status.value === 'lost') return 'lost'
   if (status.value === 'expired') return 'expired'
   if (status.value === 'temporarilyPaused') return 'paused'
@@ -232,16 +237,12 @@ const holdCardStatus = computed<
   return 'ongoing'
 })
 
-// The title is identical in every state, and only the maxed-out state changes
-// the description: the web budget is gone but the season is still running, so
-// the reward stays earnable on mobile, which draws from its own budget group.
+// The title and the description are identical in every state.
 const holdCardDescription = computed(() =>
-  holdCardStatus.value === 'full'
-    ? t('rwaRewards.maxed_out_description')
-    : t('rwaRewards.hold_description', {
-        amount: qualificationAmount.value,
-        total: totalLabel.value,
-      }),
+  t('rwaRewards.hold_description', {
+    amount: qualificationAmount.value,
+    total: totalLabel.value,
+  }),
 )
 
 // `id` is the stable value reported to analytics; the label is localized and
@@ -260,14 +261,22 @@ const holdCardCta = computed<{ label: string; id: string }>(() => {
       return { label: t('rwaRewards.check_progress'), id: 'check_progress' }
     case 'claimed':
       return { label: '', id: 'claimed' }
-    // Round 1 can be started over; a finished round 2 is terminal.
+    // A broken round-1 hold can be started over. An expired entry still
+    // counts as the wallet's one, and a finished round 2 is terminal.
     case 'lost':
     case 'expired':
       return canRetryTrade.value
         ? { label: t('rwaRewards.trade_again'), id: 'trade_again' }
         : { label: '', id: holdCardStatus.value }
+    // The web budget is spent: nothing to do here but read more.
     case 'full':
-      return { label: t('rwaRewards.continue'), id: 'continue_mew_mobile' }
+      return { label: '', id: 'full' }
+    // The offer, with the season open: no invitation for a wallet that has
+    // used its one entry (it hid that entry, so the card is back here).
+    case 'ongoing':
+      return canEarnReward.value
+        ? { label: t('rwaRewards.trade'), id: 'trade' }
+        : { label: '', id: 'ongoing' }
     default:
       return { label: t('rwaRewards.trade'), id: 'trade' }
   }
@@ -277,7 +286,7 @@ const holdCardCta = computed<{ label: string; id: string }>(() => {
 // is held closed while one is already in flight.
 const holdPrimaryDisabled = computed(
   () =>
-    !['ongoing', 'holding', 'claimable', 'full', 'lost', 'expired'].includes(
+    !['ongoing', 'holding', 'claimable', 'lost', 'expired'].includes(
       holdCardStatus.value,
     ) ||
     (holdCardStatus.value === 'claimable' && isClaiming.value),
@@ -301,21 +310,18 @@ const onHoldPrimary = async () => {
     onMoreInfo()
     return
   }
-  if (holdCardStatus.value === 'full') {
-    window.open(configs.MEW_MOBILE_DOWNLOAD_URL, '_blank', 'noopener')
-    return
-  }
   onTradeCampaign()
 }
 
-// "2 weeks" when the hold is a whole number of weeks, "10 days" otherwise.
+// "3 weeks" when the hold is a whole number of weeks of days; otherwise the
+// hold as the store states it: "10 days", or "5 minutes" on staging.
 const heldForDuration = computed(() => {
-  const days = holdTotalDays.value
-  if (days > 0 && days % 7 === 0) {
-    const weeks = days / 7
+  const { amount, unit } = activeHoldDuration.value
+  if (unit === 'days' && amount % 7 === 0) {
+    const weeks = amount / 7
     return `${weeks} ${t('rwaRewards.unit_week', weeks)}`
   }
-  return `${days} ${t('rwaRewards.unit_day', days)}`
+  return activeHoldDurationLabel.value
 })
 
 const holdCardStatusText = computed(() => {
@@ -338,8 +344,7 @@ const holdCardStatusText = computed(() => {
       return t('rwaRewards.reward_expired')
     case 'paused':
       return t('rwaRewards.temporarily_paused')
-    // Per design, the maxed-out card carries the "Trading period ended" badge —
-    // the web side of the campaign is over even though the season is still running.
+    // Per design, the maxed-out card carries the "Trading period ended" badge.
     case 'full':
     case 'ended':
       return t('rwaRewards.campaign_ended')

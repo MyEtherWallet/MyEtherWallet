@@ -3,7 +3,11 @@ import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import i18n from '@/i18n'
-import type { RwaRewardItem, RwaStatus } from '@/mew_api/schemaRwaRewards'
+import type {
+  RwaDuration,
+  RwaRewardItem,
+  RwaStatus,
+} from '@/mew_api/schemaRwaRewards'
 
 const status = ref<RwaStatus>('default')
 const activeReward = ref<RwaRewardItem | null>(null)
@@ -12,12 +16,15 @@ const seasonEnd = ref<string | null>(
 )
 const canRegisterTrade = ref(true)
 const canRetryTrade = ref(true)
+const canEarnReward = ref(true)
 const isCampaignEnded = ref(false)
 const isUnderReview = ref(false)
 const isClaiming = ref(false)
 const qualificationAmount = ref('250')
 const isRoundTwoActive = ref(false)
-const holdTotalDays = ref(14)
+const activeHoldDuration = ref<RwaDuration>({ amount: 14, unit: 'days' })
+const activeHoldDurationLabel = ref('14 days')
+const isCampaignVisible = ref(true)
 const rewardAmountLabel = ref<string | null>('10 USDC')
 const totalRewardAmountLabel = ref<string | null>('25 USDC')
 const openModal = vi.fn()
@@ -32,12 +39,15 @@ vi.mock('@/stores/holdingsStore', async () => {
       seasonEnd,
       canRegisterTrade,
       canRetryTrade,
+      canEarnReward,
       isCampaignEnded,
       isUnderReview,
       isClaiming,
       qualificationAmount,
       isRoundTwoActive,
-      holdTotalDays,
+      activeHoldDuration,
+      activeHoldDurationLabel,
+      isCampaignVisible,
       rewardAmountLabel,
       totalRewardAmountLabel,
       openModal,
@@ -158,11 +168,14 @@ describe('RwaRewardsSection — hold card', () => {
     activeReward.value = null
     canRegisterTrade.value = true
     canRetryTrade.value = true
+    canEarnReward.value = true
     isCampaignEnded.value = false
     isUnderReview.value = false
     isClaiming.value = false
     isRoundTwoActive.value = false
-    holdTotalDays.value = 14
+    activeHoldDuration.value = { amount: 14, unit: 'days' }
+    activeHoldDurationLabel.value = '14 days'
+    isCampaignVisible.value = true
     rewardAmountLabel.value = '10 USDC'
     totalRewardAmountLabel.value = '25 USDC'
     isWatchOnly.value = false
@@ -229,7 +242,8 @@ describe('RwaRewardsSection — hold card', () => {
   it('reports the longer bonus hold and its own amount', () => {
     status.value = 'earned'
     isRoundTwoActive.value = true
-    holdTotalDays.value = 21
+    activeHoldDuration.value = { amount: 21, unit: 'days' }
+    activeHoldDurationLabel.value = '21 days'
     rewardAmountLabel.value = '15 USDC'
     activeReward.value = reward({ round: 2, is_qualified: true })
     const { text, buttons } = holdCard()
@@ -239,9 +253,50 @@ describe('RwaRewardsSection — hold card', () => {
 
   it('falls back to days when the hold is not whole weeks', () => {
     status.value = 'earned'
-    holdTotalDays.value = 5
+    activeHoldDuration.value = { amount: 5, unit: 'days' }
+    activeHoldDurationLabel.value = '5 days'
     activeReward.value = reward({ is_qualified: true })
     expect(holdCard().text).toContain('Held for 5 days')
+  })
+
+  // Season 3 states the hold with its unit: 21 days in production, 5 minutes
+  // on staging. Only whole weeks of days read as weeks.
+  it.each<[RwaDuration, string, string]>([
+    [{ amount: 21, unit: 'days' }, '21 days', 'Held for 3 weeks'],
+    [{ amount: 5, unit: 'minutes' }, '5 minutes', 'Held for 5 minutes'],
+    // Seven of anything but days is not a week.
+    [{ amount: 7, unit: 'hours' }, '7 hours', 'Held for 7 hours'],
+  ])(
+    'reports a completed hold of %o ("%s") as "%s"',
+    (duration, label, text) => {
+      status.value = 'earned'
+      activeHoldDuration.value = duration
+      activeHoldDurationLabel.value = label
+      activeReward.value = reward({ is_qualified: true })
+      expect(holdCard().text).toContain(text)
+    },
+  )
+
+  // The web budget is spent. The mobile app has no hold reward to send the
+  // user to, so the card only says what happened.
+  it('says a fully claimed season is over and points nowhere else', async () => {
+    status.value = 'campaignFull'
+    canRegisterTrade.value = false
+    canRetryTrade.value = false
+    canEarnReward.value = false
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { card, text, cardStatus, buttons } = holdCard()
+    expect(cardStatus).toBe('full')
+    expect(text).toContain(
+      'Trade at least $250 and hold it to get up to 25 USDC',
+    )
+    expect(text).toContain('Trading period ended')
+    expect(text).not.toMatch(/mobile/i)
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.text()).toBe('More info')
+    await card.trigger('click')
+    expect(open).not.toHaveBeenCalled()
+    open.mockRestore()
   })
 
   it('states the reward is claimed and drops the CTA', () => {
@@ -266,13 +321,28 @@ describe('RwaRewardsSection — hold card', () => {
     expect(openPanel).toHaveBeenCalledWith('trade')
   })
 
-  it('explains a closed claim window and offers a fresh trade', () => {
+  // One reward per wallet: an entry that qualified is the wallet's only one.
+  it('explains a closed claim window and offers no second try', () => {
     status.value = 'expired'
+    canRetryTrade.value = false
+    canEarnReward.value = false
     activeReward.value = reward({ is_qualified: true })
     const { text, cardStatus, buttons } = holdCard()
     expect(cardStatus).toBe('expired')
     expect(text).toContain('Reward expired')
-    expect(buttons[0]!.text()).toContain('Trade again')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.text()).toBe('More info')
+  })
+
+  // The entry was hidden, so the card is back on the offer; the season is
+  // still open to other wallets.
+  it('invites no trade from a wallet that has used its entry', () => {
+    canRetryTrade.value = false
+    canEarnReward.value = false
+    const { cardStatus, buttons } = holdCard()
+    expect(cardStatus).toBe('ongoing')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.text()).toBe('More info')
   })
 
   it('offers no retry once the bonus round is terminal', () => {
@@ -337,6 +407,7 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
     )
     status.value = 'default'
     activeReward.value = null
+    isCampaignVisible.value = true
   })
 
   afterEach(() => {
@@ -360,8 +431,10 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
     expect(cards()).toEqual(['buy_no_fees', 'hold'])
   })
 
-  it('drops the hold card while the hold campaign API is off', () => {
-    configs.RWA_REWARDS_API_ENABLED = false
+  // Not visible: the campaign is switched off, its season block has not
+  // arrived, or the season has not started.
+  it('drops the hold card while the hold campaign is not visible', () => {
+    isCampaignVisible.value = false
 
     expect(cards()).toEqual(['buy_no_fees', 'trade'])
   })
@@ -370,6 +443,7 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
   it('renders nothing at all while both are off', () => {
     configs.MEW_REWARDS_API_ENABLED = false
     configs.RWA_REWARDS_API_ENABLED = false
+    isCampaignVisible.value = false
 
     const section = mountSection()
 

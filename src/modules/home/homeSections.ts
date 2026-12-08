@@ -29,10 +29,12 @@ export const homeSections: HomeSection[] = [
     visibleWhen: 'always',
     titleKey: 'homePage.offers.title',
     subtitleKey: 'homePage.offers.subtitle',
-    // Two of its three offers promote the rewards programs. With both programs
-    // switched off in configs the section goes, rather than show one card.
+    // Two of its three offers promote the rewards programs. With both of them
+    // off in configs, by the program's switch or the card's own, the section
+    // goes, rather than show one card.
     isOn: () =>
-      configs.MEW_REWARDS_API_ENABLED || configs.RWA_REWARDS_API_ENABLED,
+      (configs.MEW_REWARDS_API_ENABLED && configs.HOME_TRADE_OFFER_ENABLED) ||
+      (configs.RWA_REWARDS_API_ENABLED && configs.HOME_HOLD_OFFER_ENABLED),
   },
   {
     id: 'listings',

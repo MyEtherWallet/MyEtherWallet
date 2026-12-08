@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import i18n from '@/i18n'
 import type {
+  RwaDuration,
   RwaInfoResponse,
   RwaRewardItem,
   RwaRound2State,
@@ -23,12 +24,14 @@ const isCampaignEnded = ref(false)
 const isUnderReview = ref(false)
 const isRegionBlocked = ref(false)
 const canRetryTrade = ref(true)
+const isEntryUsed = ref(false)
 const qualificationAmount = ref('250')
 const isRoundTwoActive = ref(false)
 const round2Status = ref<RwaRound2State | null>('NOT_ELIGIBLE')
 const holdTotalDays = ref(14)
 const hasRoundTwo = ref(true)
-const round1HoldDays = ref(14)
+const holdDurationLabel = ref('14 days')
+const activeHoldDuration = ref<RwaDuration>({ amount: 14, unit: 'days' })
 const round2HoldDays = ref<number | null>(21)
 const round1RewardAmountLabel = ref<string | null>('10 USDC')
 const round2RewardAmountLabel = ref<string | null>('15 USDC')
@@ -53,12 +56,14 @@ vi.mock('@/stores/holdingsStore', async () => {
       isUnderReview,
       isRegionBlocked,
       canRetryTrade,
+      isEntryUsed,
       qualificationAmount,
       isRoundTwoActive,
       round2Status,
       holdTotalDays,
       hasRoundTwo,
-      round1HoldDays,
+      holdDurationLabel,
+      activeHoldDuration,
       round2HoldDays,
       round1RewardAmountLabel,
       round2RewardAmountLabel,
@@ -153,9 +158,13 @@ describe('RwaRewardModal', () => {
     isUnderReview.value = false
     isRegionBlocked.value = false
     canRetryTrade.value = true
+    isEntryUsed.value = false
     isRoundTwoActive.value = false
     round2Status.value = 'NOT_ELIGIBLE'
     holdTotalDays.value = 14
+    holdDurationLabel.value = '14 days'
+    activeHoldDuration.value = { amount: 14, unit: 'days' }
+    qualificationAmount.value = '250'
     hasRoundTwo.value = true
     round2HoldDays.value = 21
     round1RewardAmountLabel.value = '10 USDC'
@@ -213,6 +222,19 @@ describe('RwaRewardModal', () => {
       expect(modal.find('[data-test="rwa-modal-trade"]').exists()).toBe(false)
       expect(flat(modal)).toContain('Fully claimed')
     })
+
+    // The entry was hidden, so the modal is back on the offer; the season is
+    // still open to other wallets, so there is no closed-season reason to give.
+    it('invites no trade from a wallet that has used its entry', () => {
+      isEntryUsed.value = true
+      canRetryTrade.value = false
+      const modal = mountModal()
+      expect(stepText(modal, 'trade')).toContain(
+        'Make a qualifying trade of $250 or more',
+      )
+      expect(modal.find('[data-test="rwa-modal-trade"]').exists()).toBe(false)
+      expect(flat(modal)).not.toContain('Not eligible')
+    })
   })
 
   describe('holding', () => {
@@ -239,6 +261,96 @@ describe('RwaRewardModal', () => {
       activeReward.value = reward({ round: 2 })
       expect(flat(mountModal())).toContain(
         'Selling before then forfeits the reward.',
+      )
+    })
+  })
+
+  // Season 3 has one round, and the server states every rule. Staging runs
+  // the same season on cents and minutes.
+  describe('season 3 rules', () => {
+    const DAY = 86_400_000
+    const MINUTE = 60_000
+    const useRules = (rules: 'production' | 'staging') => {
+      const staging = rules === 'staging'
+      hasRoundTwo.value = false
+      round2HoldDays.value = null
+      qualificationAmount.value = staging ? '0.10' : '250'
+      holdDurationLabel.value = staging ? '5 minutes' : '21 days'
+      activeHoldDuration.value = staging
+        ? { amount: 5, unit: 'minutes' }
+        : { amount: 21, unit: 'days' }
+      holdTotalDays.value = activeHoldDuration.value.amount
+      const amount = staging ? '0.1 USDC' : '10 USDC'
+      rewardAmountLabel.value = amount
+      round1RewardAmountLabel.value = amount
+      totalRewardAmountLabel.value = amount
+    }
+    const chips = (modal: ReturnType<typeof mountModal>) =>
+      modal.findAll('[data-test="rwa-step-hold1"] .grid > div')
+    const currentChip = (modal: ReturnType<typeof mountModal>) =>
+      chips(modal).findIndex(chip =>
+        chip.classes().includes('border-border-brand'),
+      ) + 1
+
+    it('lists the production steps: $250, 21 days, 10 USDC', () => {
+      useRules('production')
+      const modal = mountModal()
+      expect(flat(modal)).toContain('Hold and get 10 USDC')
+      expect(stepText(modal, 'trade')).toContain(
+        'Make a qualifying trade of $250 or more',
+      )
+      expect(stepText(modal, 'hold1')).toContain('Hold your trade for 21 days')
+      expect(stepText(modal, 'claim1')).toContain('Claim 10 USDC')
+      expect(modal.get('[data-test="rwa-modal-trade"]').text()).toBe(
+        'Trade $250+',
+      )
+      expect(flat(modal)).not.toContain('14')
+    })
+
+    it('lists the staging steps: $0.10, 5 minutes, 0.1 USDC', () => {
+      useRules('staging')
+      const modal = mountModal()
+      expect(stepText(modal, 'trade')).toContain(
+        'Make a qualifying trade of $0.10 or more',
+      )
+      expect(stepText(modal, 'hold1')).toContain(
+        'Hold your trade for 5 minutes',
+      )
+      expect(stepText(modal, 'claim1')).toContain('Claim 0.1 USDC')
+    })
+
+    it('draws 21 day chips and marks the day the hold is on', () => {
+      useRules('production')
+      status.value = 'holding'
+      // 9.5 days left of 21: eleven days are behind, the twelfth is running.
+      activeReward.value = reward({
+        qualification_timestamp: new Date(Date.now() + 9.5 * DAY).toISOString(),
+      })
+      const modal = mountModal()
+      expect(chips(modal)).toHaveLength(21)
+      expect(currentChip(modal)).toBe(12)
+      expect(stepText(modal, 'hold1')).toContain('10 days left')
+    })
+
+    it('draws 5 minute chips on staging', () => {
+      useRules('staging')
+      status.value = 'holding'
+      activeReward.value = reward({
+        qualification_timestamp: new Date(
+          Date.now() + 2.5 * MINUTE,
+        ).toISOString(),
+      })
+      const modal = mountModal()
+      expect(chips(modal)).toHaveLength(5)
+      expect(currentChip(modal)).toBe(3)
+    })
+
+    it('says the hold is done in the season unit once it is claimable', () => {
+      useRules('staging')
+      status.value = 'earned'
+      activeReward.value = reward({ is_qualified: true })
+      expect(stepText(mountModal(), 'hold1')).toContain(
+        'You held your trade for 5 minutes',
       )
     })
   })
@@ -311,6 +423,32 @@ describe('RwaRewardModal', () => {
       const modal = mountModal()
       expect(stepText(modal, 'claim1')).toContain('Reward expired')
       expect(modal.find('[data-test="rwa-modal-claim"]').exists()).toBe(false)
+    })
+
+    // One reward per wallet: an entry that qualified is the wallet's only one.
+    it('offers no retry after an expired entry', () => {
+      status.value = 'expired'
+      isEntryUsed.value = true
+      canRetryTrade.value = false
+      activeReward.value = reward({ is_qualified: true })
+      const modal = mountModal()
+      expect(stepText(modal, 'claim1')).toContain('Reward expired')
+      expect(modal.find('[data-test="rwa-modal-trade-again"]').exists()).toBe(
+        false,
+      )
+      expect(flat(modal)).not.toContain('Not eligible')
+    })
+
+    it('says why a broken hold cannot be retried once the season is closed', () => {
+      status.value = 'lost'
+      canRetryTrade.value = false
+      isCampaignFull.value = true
+      activeReward.value = reward({ is_disqualified: true })
+      const modal = mountModal()
+      expect(modal.find('[data-test="rwa-modal-trade-again"]').exists()).toBe(
+        false,
+      )
+      expect(stepText(modal, 'hold1')).toContain('Fully claimed')
     })
 
     it('points at the wider programme once both rounds are paid', async () => {
