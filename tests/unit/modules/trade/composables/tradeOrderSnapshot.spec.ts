@@ -37,11 +37,15 @@ vi.mock('@/stores/rewardsStore', () => ({
   }),
 }))
 
+const mockRegisterBuy = vi.fn<
+  (orderHash: string, chainId: number) => Promise<boolean>
+>(async () => true)
 vi.mock('@/stores/holdingsStore', () => ({
   useHoldingsStore: () => ({
     activeReward: null,
     info: null,
     status: undefined,
+    registerBuy: mockRegisterBuy,
   }),
 }))
 
@@ -129,6 +133,7 @@ const makeHarness = async ({ needsApproval = false } = {}) => {
   const currentQuote = ref<typeof ORIGINAL_QUOTE | null>({ ...ORIGINAL_QUOTE })
   const walletAddress = ref<string | null>('0xwallet')
   const needsApprovalRef = ref(needsApproval)
+  const isCashOut = ref(false)
   const execution = useTradeExecution({
     form,
     walletAddress,
@@ -137,6 +142,7 @@ const makeHarness = async ({ needsApproval = false } = {}) => {
     needsApproval: needsApprovalRef,
     isTradingRestrictedInRegion: ref(false),
     isTradingAllowedInRegion: computed(() => true),
+    isCashOut,
   })
   // Mirrors `clearValues` in useTradeModule, which the module runs when the
   // progress modal is dismissed (processing → idle) — possibly while the order
@@ -155,6 +161,7 @@ const makeHarness = async ({ needsApproval = false } = {}) => {
     walletAddress,
     clearForm,
     needsApproval: needsApprovalRef,
+    isCashOut,
   }
 }
 
@@ -369,6 +376,85 @@ const deferred = <T>() => {
 
 const userRejection = () =>
   Object.assign(new Error('User rejected'), { code: 4001 })
+
+// The hold campaign's server watches a buy from the `/register` call and gives
+// its order 15 minutes to fill, so the call goes out with the order still open.
+describe('confirmTrade registers the buy for the hold campaign', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('registers the order hash and chain as soon as the order is submitted', async () => {
+    const { confirmTrade } = await makeHarness()
+    mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+    await confirmTrade()
+
+    expect(mockRegisterBuy).toHaveBeenCalledTimes(1)
+    expect(mockRegisterBuy).toHaveBeenCalledWith('0xorder', 1)
+    // Still open: nothing waited for a fill.
+    expect(mockAddOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: '0xorder', status: 'pending' }),
+    )
+  })
+
+  it("registers a buy of any size: the minimum is the server's to check", async () => {
+    const { confirmTrade, form } = await makeHarness()
+    form.fromAmount.value = '0.10'
+    mockSubmitOrder.mockResolvedValue({ hash: '0xsmall' })
+
+    await confirmTrade()
+
+    expect(mockRegisterBuy).toHaveBeenCalledWith('0xsmall', 1)
+  })
+
+  it('does not register a cash out', async () => {
+    const { confirmTrade, isCashOut } = await makeHarness()
+    isCashOut.value = true
+    mockSubmitOrder.mockResolvedValue({ hash: '0xcashout' })
+
+    await confirmTrade()
+
+    expect(mockAddOrder).toHaveBeenCalledTimes(1)
+    expect(mockRegisterBuy).not.toHaveBeenCalled()
+  })
+
+  it('goes by the trade that was confirmed, not the form as it is when the order lands', async () => {
+    const { confirmTrade, isCashOut } = await makeHarness()
+    const submitting = deferred<{ hash: string }>()
+    mockSubmitOrder.mockReturnValue(submitting.promise)
+
+    const confirming = confirmTrade()
+    await vi.waitFor(() => expect(mockSubmitOrder).toHaveBeenCalledTimes(1))
+    isCashOut.value = true
+    submitting.resolve({ hash: '0xorder' })
+    await confirming
+
+    expect(mockRegisterBuy).toHaveBeenCalledWith('0xorder', 1)
+  })
+
+  it('does not register an order the relayer refused', async () => {
+    const { NativeOrderUnsubmittedError } =
+      await import('@/modules/trade/providers/oneinch_fusion/nativeOrderError')
+    const { confirmTrade } = await makeHarness()
+    mockSubmitOrder.mockRejectedValue(
+      new NativeOrderUnsubmittedError({
+        orderHash: '0xstranded',
+        depositTxHash: '0xdeposit',
+        proxyAddress: '0xproxy',
+        nativeOrder: {} as never,
+        cause: new Error('relayer 500'),
+      }),
+    )
+
+    await confirmTrade()
+
+    expect(mockAddOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: '0xstranded', status: 'unsubmitted' }),
+    )
+    expect(mockRegisterBuy).not.toHaveBeenCalled()
+  })
+})
 
 describe('closing the progress modal while the wallet is pending (MEW-2694)', () => {
   beforeEach(() => {

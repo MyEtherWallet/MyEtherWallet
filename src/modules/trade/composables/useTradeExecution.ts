@@ -78,6 +78,12 @@ interface UseTradeExecutionOptions {
    * than passes.
    */
   isTradingAllowedInRegion: Ref<boolean>
+  /**
+   * The trade sells a tradable asset for a supporting one (USDC and the like).
+   * Every other trade here buys a tradable asset, which is what the hold
+   * campaign counts.
+   */
+  isCashOut: Ref<boolean>
 }
 
 export function useTradeExecution(options: UseTradeExecutionOptions) {
@@ -89,6 +95,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     needsApproval,
     isTradingRestrictedInRegion,
     isTradingAllowedInRegion,
+    isCashOut,
   } = options
   const { fromTokenSelected, toTokenSelected, fromAmount, selectedFromChain } =
     form
@@ -376,6 +383,8 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     chainName: string
     /** Account that signs the order and owns the saved notification. */
     walletAddress: string
+    /** Sells a tradable asset for a supporting one: nothing to register. */
+    isCashOut: boolean
   }
 
   const snapshotTrade = (): TradeSnapshot | null => {
@@ -389,6 +398,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       chainId: parseInt(selectedFromChain.value?.chainID || '1'),
       chainName: selectedFromChain.value?.name || 'ETHEREUM',
       walletAddress: walletAddress.value,
+      isCashOut: isCashOut.value,
     }
   }
 
@@ -607,6 +617,12 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
           depositTxHash: result.depositTxHash,
         }),
       )
+      // A buy enters the hold campaign now, not on its fill: the server gives
+      // the order 15 minutes from this call. Not awaited, the order is
+      // tracked whatever the answer.
+      if (!snapshot.isCashOut) {
+        void holdingsStore.registerBuy(result.hash, chainId)
+      }
       analytics.trackTradeEventStatus(TradeEventStatus.INITIATED, {
         ...analyticsPayload,
         canEarnReward:

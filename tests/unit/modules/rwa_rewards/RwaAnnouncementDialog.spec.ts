@@ -9,7 +9,8 @@ import type { RwaInfoResponse } from '@/mew_api/schemaRwaRewards'
 // ---------------------------------------------------------------------------
 // The dialog is tested against the real holdings store and the real
 // announcement store: what it waits for is their state. Only the edges are
-// doubles: the wallet, the region check, the router and analytics.
+// doubles: the wallet, the region check, the trade rewards rule, the router
+// and analytics.
 // ---------------------------------------------------------------------------
 const { trackHoldRewardsBannerEvent, trackRewardsAndOffersEvent } = vi.hoisted(
   () => ({
@@ -58,6 +59,15 @@ vi.mock('@/stores/globalStore', async () => {
       isTradingAllowedInRegion,
       fetchTradingRestriction,
     })),
+  }
+})
+
+// The weekly trade reward of the trade rewards rule, as the store serves it.
+const rewardAmount = ref('5')
+vi.mock('@/stores/rewardsStore', async () => {
+  const { defineStore } = await import('pinia')
+  return {
+    useRewardsStore: defineStore('rewards', () => ({ rewardAmount })),
   }
 })
 
@@ -184,6 +194,9 @@ const mountDialog = async () => {
 const isShown = (w: ReturnType<typeof mount>) =>
   w.find('[data-test="announcement"]').exists()
 const flat = (w: ReturnType<typeof mount>) => w.text().replace(/\s+/g, ' ')
+/** The announcement's sentences as the English locale file has them today. */
+const copy = (key: string, named: Record<string, string> = {}) =>
+  i18n.global.t(`rwaRewards.${key}`, named).replace(/\s+/g, ' ')
 const shownEvents = () =>
   trackHoldRewardsBannerEvent.mock.calls.filter(
     call => call[0] === 'Hold_Rewards_Banner_Shown',
@@ -197,6 +210,7 @@ describe('RwaAnnouncementDialog', () => {
     configs.RWA_REWARDS_API_ENABLED = true
     isWalletUnlocked.value = false
     isTradingAllowedInRegion.value = true
+    rewardAmount.value = '5'
     route.meta = {}
   })
   afterEach(() => {
@@ -223,21 +237,27 @@ describe('RwaAnnouncementDialog', () => {
       expect(isShown(await mountDialog())).toBe(true)
     })
 
-    it('states the production offer: 21 days, 10 USDC', async () => {
+    it('states the production offer: 10 USDC to hold, 5 a week to trade', async () => {
       await loadSeason()
       const text = flat(await mountDialog())
 
-      expect(text).toContain('Trade, hold and get 10 USDC')
-      expect(text).toContain('Hold that trade for 21 days.')
-      expect(text).toContain('Get a 10 USDC reward!')
+      expect(text).toContain(copy('announcement_title'))
+      expect(text).toContain(
+        copy('announcement_desc', { amount: '10 USDC', tradeAmount: '5' }),
+      )
+      expect(text).toContain('10 USDC')
     })
 
-    it('states the staging offer: 5 minutes, 0.1 USDC', async () => {
+    it('states the amounts the servers send, not fixed ones', async () => {
+      rewardAmount.value = '2'
       await loadSeason(stagingSeason())
       const text = flat(await mountDialog())
 
-      expect(text).toContain('Trade, hold and get 0.1 USDC')
-      expect(text).toContain('Hold that trade for 5 minutes.')
+      expect(text).toContain(
+        copy('announcement_desc', { amount: '0.1 USDC', tradeAmount: '2' }),
+      )
+      expect(text).toContain('0.1 USDC')
+      expect(text).not.toContain('10 USDC')
     })
 
     // The season 2 announcement set this flag for good.

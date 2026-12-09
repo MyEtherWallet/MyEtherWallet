@@ -37,7 +37,12 @@
           </p>
         </div>
       </div>
-      <AppIcon name="chevron-right" variant="filled" size="xxs" />
+      <AppIcon
+        v-if="!qualifies"
+        name="chevron-right"
+        variant="filled"
+        size="xxs"
+      />
     </button>
     <rwa-trade-info-modal v-model:is-open="isTradeInfoOpen" />
   </div>

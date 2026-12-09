@@ -37,6 +37,7 @@ vi.mock('@/stores/holdingsStore', () => ({
     activeReward: null,
     info: null,
     status: undefined,
+    registerBuy: vi.fn(async () => true),
   }),
 }))
 
@@ -150,6 +151,7 @@ const makeExecutionHarness = async (needsApprovalValue = true) => {
     needsApproval: ref(needsApprovalValue),
     isTradingRestrictedInRegion,
     isTradingAllowedInRegion,
+    isCashOut: ref(false),
   })
 }
 

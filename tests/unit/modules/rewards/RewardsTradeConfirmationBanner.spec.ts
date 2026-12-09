@@ -56,6 +56,7 @@ vi.mock('@/analytics', () => ({
 }))
 
 import RewardsTradeConfirmationBanner from '@/modules/rewards/RewardsTradeConfirmationBanner.vue'
+import AppIcon from '@/components/icon/AppIcon.vue'
 
 // Every banner is unmounted after its test. The store doubles are shared, so
 // one left mounted would report an impression when a later test changes them.
@@ -74,6 +75,11 @@ const mountBanner = (tradeAmount: string, isCashout = false) => {
   mounted.push(banner)
   return banner
 }
+
+const hasCaret = (banner: ReturnType<typeof mount>) =>
+  banner
+    .findAllComponents(AppIcon)
+    .some(icon => icon.props('name') === 'chevron-right')
 
 const shownCampaign = () =>
   trackTradeConfirmationBannerEvent.mock.calls.map(call => call[1].campaign)
@@ -100,6 +106,7 @@ describe('RewardsTradeConfirmationBanner', () => {
       const banner = mountBanner('250')
 
       expect(banner.text()).toContain('This trade qualifies for rewards')
+      expect(hasCaret(banner)).toBe(false)
       expect(shownCampaign()).toEqual(['hold'])
 
       await banner.get('button').trigger('click')
@@ -111,6 +118,7 @@ describe('RewardsTradeConfirmationBanner', () => {
 
       expect(banner.text()).toContain("This trade isn't eligible for rewards")
       expect(banner.text()).toContain('Trade $150.00 more to qualify')
+      expect(hasCaret(banner)).toBe(true)
     })
 
     it('says a cash out does not qualify', () => {

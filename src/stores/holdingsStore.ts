@@ -38,9 +38,14 @@ import { useTradeOrdersStore } from './tradeOrdersStore'
 const BASE = configs.RWA_REWARDS_API
 const POLL_INTERVAL = 30_000
 
-// The server registers a buy when its order fills, and the entry shows up in
-// `pending` roughly this long after. The regular poll covers anything slower.
+// A registered buy shows up in `pending` roughly this long after its order
+// fills. The regular poll covers anything slower.
 const FILL_REFRESH_DELAY_MS = 10_000
+
+// Waits before `/register` is asked again when it did not answer. The server
+// gives an order 15 minutes from the call to fill, so a call that lands a few
+// seconds late still counts.
+const REGISTER_RETRY_DELAYS_MS = [2_000, 5_000, 15_000]
 
 // The web wallet always claims from the `web` platform (no device-integrity gating).
 const PLATFORM = 'web'
@@ -355,9 +360,47 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   }
 
   /**------------------------
-   * Entries the server registered. The client registers nothing: the Fusion
-   * proxy does it when the order fills, and the entry shows up in `pending` a
-   * few seconds later. So "your trade was registered" is something the client
+   * Registering a buy. Every buy of a tradable asset is sent to `/register`
+   * the moment its order is submitted, not when it fills: the server watches
+   * the order from that call and gives it 15 minutes to fill. Which buys count
+   * (the minimum, one entry per wallet, the budget) is the server's decision,
+   * so nothing is held back here.
+   -------------------------*/
+  /**
+   * Resolves true when the server took the order. A refusal is its answer and
+   * is not asked again; only a failure to answer (the network, a 5xx) is.
+   */
+  const registerBuy = async (
+    orderHash: string,
+    chainId: number,
+  ): Promise<boolean> => {
+    if (!configs.RWA_REWARDS_API_ENABLED) return false
+    const url = `${BASE}/register?hash=${orderHash}&chainId=${chainId}`
+    let failure = 'network'
+    for (const wait of [0, ...REGISTER_RETRY_DELAYS_MS]) {
+      if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+      try {
+        const res = await fetch(url)
+        if (res.ok) return true
+        if (res.status < 500) return false
+        failure = String(res.status)
+      } catch {
+        failure = 'network'
+      }
+    }
+    reportModuleError({
+      tag: SENTRY_MODULE_TAGS.TRADE,
+      title: 'RWA REWARDS: /register did not answer for a submitted buy',
+      error: new Error(`RWA register request failed: ${failure}`),
+      extra: { api: BASE, orderHash, chainId },
+    })
+    return false
+  }
+
+  /**------------------------
+   * Entries the server holds. A registered buy becomes an entry once its order
+   * fills, and shows up in `pending` a few seconds later. An entry does not
+   * name its order, so "your trade was registered" is something the client
    * notices, by an entry appearing that was not there the last time it looked.
    -------------------------*/
   // The wallet whose entries are known, and the uuids seen for it so far.
@@ -714,10 +757,10 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   }
 
   /**
-   * Call when one of the wallet's orders fills. The server registers a
-   * qualifying buy at that moment, so one early read of `/info` shows the new
-   * entry without waiting for the next poll. Fills close together share one
-   * read, timed off the last of them.
+   * Call when one of the wallet's orders fills. A registered buy that
+   * qualifies becomes an entry at that moment, so one early read of `/info`
+   * shows it without waiting for the next poll. Fills close together share
+   * one read, timed off the last of them.
    */
   const refreshAfterFill = () => {
     if (!configs.RWA_REWARDS_API_ENABLED) return
@@ -1262,6 +1305,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     fetchInfo,
     fetchCampaignInfo,
     refreshAfterFill,
+    registerBuy,
     claim,
     openModal,
     closeModal,

@@ -2,9 +2,7 @@
   <app-modal
     v-model="isOpen"
     :show-close-button="false"
-    :aria-label="
-      $t('rwaRewards.announcement_title', { amount: announcementAmount })
-    "
+    :aria-label="$t('rwaRewards.announcement_title')"
   >
     <div class="flex flex-col overflow-hidden">
       <img
@@ -15,11 +13,7 @@
       <div class="flex flex-col p-6 gap-10">
         <div class="flex flex-col gap-4">
           <h1 class="text-heading-xl text-black text-center">
-            {{
-              $t('rwaRewards.announcement_title', {
-                amount: announcementAmount,
-              })
-            }}
+            {{ $t('rwaRewards.announcement_title') }}
           </h1>
           <p
             class="text-text-base text-text-subtle text-center whitespace-pre-line"
@@ -27,7 +21,7 @@
             {{
               $t('rwaRewards.announcement_desc', {
                 amount: announcementAmount,
-                duration: holdDurationLabel,
+                tradeAmount: rewardAmount,
               })
             }}
           </p>
@@ -53,6 +47,7 @@ import AppModal from '@/components/modal/AppModal.vue'
 import AppBaseButton from '@/components/AppBaseButton.vue'
 import { useWalletStore } from '@/stores/walletStore'
 import { useHoldingsStore } from '@/stores/holdingsStore'
+import { useRewardsStore } from '@/stores/rewardsStore'
 import { useRwaAnnouncementStore } from '@/stores/rwaAnnouncementStore'
 import { useGlobalStore } from '@/stores/globalStore'
 import overlayImg from '@/assets/images/rwa-rewards/tradeAndHoldFullscreenOverlayImg.png'
@@ -66,16 +61,14 @@ const { t } = useI18n()
 const walletStore = useWalletStore()
 const { isWalletUnlocked } = storeToRefs(walletStore)
 const holdingsStore = useHoldingsStore()
-const {
-  info,
-  canEarnReward,
-  isCampaignVisible,
-  holdDurationLabel,
-  round1RewardAmountLabel,
-} = storeToRefs(holdingsStore)
+const { info, canEarnReward, isCampaignVisible, round1RewardAmountLabel } =
+  storeToRefs(holdingsStore)
+// The hold reward, e.g. "10 USDC".
 const announcementAmount = computed(
   () => round1RewardAmountLabel.value ?? t('rwaRewards.reward_amount'),
 )
+// The weekly trade reward, a bare number: "5".
+const { rewardAmount } = storeToRefs(useRewardsStore())
 const announcement = useRwaAnnouncementStore()
 const { seenSeason } = storeToRefs(announcement)
 const globalStore = useGlobalStore()

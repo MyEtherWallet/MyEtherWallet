@@ -3212,6 +3212,81 @@ describe('holdingsStore — campaign API switched on', () => {
   })
 })
 
+// The backend's rule: every buy of a tradable asset is registered right after
+// its order is submitted, on the web path, and has 15 minutes from then to fill.
+describe('holdingsStore — registering a buy', () => {
+  const ORDER = '0xorderhash'
+  const REGISTER_URL = `${configs.RWA_REWARDS_API}/register?hash=${ORDER}&chainId=56`
+
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+    vi.mocked(reportModuleError).mockClear()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('asks the web season route with the order hash and chain, and no platform header', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(ok({ msg: 'ok' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const taken = await useHoldingsStore().registerBuy(ORDER, 56)
+
+    expect(taken).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(REGISTER_URL)
+    expect(REGISTER_URL).toContain('/rwa-rewards/web/season3/register?')
+  })
+
+  it.each([403, 404, 422, 423])(
+    'takes a %i as the answer and does not ask again',
+    async status => {
+      vi.useFakeTimers()
+      const fetchMock = vi.fn().mockResolvedValue(fail(status))
+      vi.stubGlobal('fetch', fetchMock)
+
+      const taken = await useHoldingsStore().registerBuy(ORDER, 56)
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(taken).toBe(false)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(reportModuleError).not.toHaveBeenCalled()
+    },
+  )
+
+  it('asks again when the server did not answer, until it does', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(fail(503))
+      .mockResolvedValue(ok({ msg: 'ok' }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const registering = useHoldingsStore().registerBuy(ORDER, 56)
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(await registering).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(reportModuleError).not.toHaveBeenCalled()
+  })
+
+  it('gives up inside a minute and reports a buy that could not be registered', async () => {
+    vi.useFakeTimers()
+    const fetchMock = vi.fn().mockRejectedValue(new Error('offline'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const registering = useHoldingsStore().registerBuy(ORDER, 56)
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    expect(await registering).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(reportModuleError).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('holdingsStore — campaign API switched off', () => {
   beforeEach(() => {
     configs.RWA_REWARDS_API_ENABLED = false
@@ -3290,6 +3365,13 @@ describe('holdingsStore — campaign API switched off', () => {
 
     expect(vi.getTimerCount()).toBe(timersBefore)
     await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('registers no buy', async () => {
+    const fetchMock = api()
+
+    expect(await useHoldingsStore().registerBuy('0xorderhash', 1)).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
