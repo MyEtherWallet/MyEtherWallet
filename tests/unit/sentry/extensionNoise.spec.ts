@@ -20,6 +20,7 @@ import {
   isLedgerAppNotOpenError,
   isLockedDeviceError,
   isMetaMaskSdkDecryptError,
+  isMetaMaskSdkKeysNotExchangedError,
   isMetaMaskSdkUndefinedProviderError,
   isProviderNotFoundError,
   isProviderProxyRemoveListenerError,
@@ -695,6 +696,47 @@ describe('isMetaMaskSdkUndefinedProviderError', () => {
       ),
     ).toBe(false)
     expect(isMetaMaskSdkUndefinedProviderError({})).toBe(false)
+  })
+})
+
+describe('isMetaMaskSdkKeysNotExchangedError', () => {
+  it.each(['encryptMessage', 'decryptMessage'])(
+    'drops the MetaMask SDK %s "Keys not exchanged" rejection (APP-MEW-WEB-1TP / 136)',
+    fn => {
+      const err = new Error(`${fn}: Keys not exchanged - missing otherPubKey`)
+      err.stack =
+        `Error: ${fn}: Keys not exchanged - missing otherPubKey\n` +
+        `    at V0.${fn} (https://app.myetherwallet.com/assets/metamask-sdk-BJimvDo1.js:1:222670)\n` +
+        '    at https://app.myetherwallet.com/assets/metamask-sdk-BJimvDo1.js:1:228141'
+      expect(isMetaMaskSdkKeysNotExchangedError(err)).toBe(true)
+    },
+  )
+
+  it('ignores the same message from a non-metamask-sdk frame', () => {
+    const err = new Error(
+      'encryptMessage: Keys not exchanged - missing otherPubKey',
+    )
+    err.stack =
+      'Error: encryptMessage: Keys not exchanged - missing otherPubKey\n' +
+      '    at /assets/index-abc123.js:1:100'
+    expect(isMetaMaskSdkKeysNotExchangedError(err)).toBe(false)
+  })
+
+  it('ignores an unrelated metamask-sdk error', () => {
+    const err = new Error('some other failure')
+    err.stack =
+      'Error: some other failure\n    at /assets/metamask-sdk-BJimvDo1.js:1:1'
+    expect(isMetaMaskSdkKeysNotExchangedError(err)).toBe(false)
+  })
+
+  it('handles non-error inputs', () => {
+    expect(isMetaMaskSdkKeysNotExchangedError(null)).toBe(false)
+    expect(
+      isMetaMaskSdkKeysNotExchangedError(
+        'encryptMessage: Keys not exchanged - missing otherPubKey',
+      ),
+    ).toBe(false)
+    expect(isMetaMaskSdkKeysNotExchangedError({})).toBe(false)
   })
 })
 

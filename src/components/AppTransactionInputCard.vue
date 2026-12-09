@@ -42,8 +42,9 @@
           :class="['min-w-0 truncate', infoColorClass]"
           data-testid="transaction-input-card-info"
         >
+          <!-- The text sits in an element: page translators break Vue's bare-text anchors -->
           <AppSpinner v-if="loading" :size="20" />
-          <template v-else>{{ infoText }}</template>
+          <span v-else>{{ infoText }}</span>
         </div>
         <p
           v-if="balance"

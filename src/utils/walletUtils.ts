@@ -109,6 +109,11 @@ export const isInsufficientFundsError = (error: unknown): boolean => {
   )
 }
 
+// Trezor Connect payload errors, lowercased.
+const TREZOR_POPUP_CLOSED_MARKERS = ['popup-closed', 'popup closed']
+const TREZOR_DEVICE_NOT_FOUND_MARKER = 'device not found'
+const TREZOR_TIMEOUT_MARKER = 'aborted by timeout'
+
 /**
  * Map a raw hardware-wallet (Ledger) error message to a friendly, localized
  * string. Hardware SDKs surface low-level messages such as
@@ -162,6 +167,16 @@ export const getLocalizedWalletError = (
   // Transient Trezor connect state (APP-MEW-WEB-P5)
   if (isTransientTrezorError(raw)) {
     return t('common.error.trezor_read_failed')
+  }
+  // Trezor device / user state (APP-MEW-WEB-1TA)
+  if (TREZOR_POPUP_CLOSED_MARKERS.some(marker => message.includes(marker))) {
+    return t('common.error.user_canceled_request')
+  }
+  if (message.includes(TREZOR_DEVICE_NOT_FOUND_MARKER)) {
+    return t('common.error.trezor_not_found')
+  }
+  if (message.includes(TREZOR_TIMEOUT_MARKER)) {
+    return t('common.error.trezor_timeout')
   }
   if (isDeviceInterfaceBusyError(raw)) {
     return t('common.error.ledger_device_busy')
@@ -267,4 +282,20 @@ export const isTransientTrezorError = (error: unknown): boolean => {
     message.includes('the first argument must be one of type string, buffer') ||
     message.includes('cannot convert undefined to a bigint')
   )
+}
+
+/**
+ * Trezor Connect failed because of the device or the user, not the app: the
+ * popup was closed, no device was found, or the device stopped answering.
+ * Already toasted, so callers skip Sentry (APP-MEW-WEB-1TA / 91 / 1GY).
+ */
+export const isTrezorDeviceStateError = (error: unknown): boolean => {
+  const message = (
+    error instanceof Error ? error.message : String(error ?? '')
+  ).toLowerCase()
+  return [
+    ...TREZOR_POPUP_CLOSED_MARKERS,
+    TREZOR_DEVICE_NOT_FOUND_MARKER,
+    TREZOR_TIMEOUT_MARKER,
+  ].some(marker => message.includes(marker))
 }

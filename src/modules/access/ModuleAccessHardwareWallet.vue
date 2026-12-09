@@ -125,6 +125,7 @@ import { useI18n } from 'vue-i18n'
 import {
   getLocalizedWalletError,
   isTransientTrezorError,
+  isTrezorDeviceStateError,
 } from '@/utils/walletUtils'
 import { useDerivationStore } from '@/stores/derivationStore'
 import { storeToRefs } from 'pinia'
@@ -607,7 +608,8 @@ const loadList = async (append = false) => {
     })
     // Skip Sentry for the known transient Trezor connect state (APP-MEW-WEB-P5):
     // the popup returns success with an empty payload and retrying works.
-    if (!isTransientTrezorError(e)) {
+    // Same for device / user state the toast already explains (APP-MEW-WEB-1TA).
+    if (!isTransientTrezorError(e) && !isTrezorDeviceStateError(e)) {
       captureException(e, SENTRY_MODULE_TAGS.ACCESS)
     }
   } finally {
