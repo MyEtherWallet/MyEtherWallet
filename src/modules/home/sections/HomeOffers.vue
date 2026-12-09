@@ -25,13 +25,10 @@ const { minSpendTrade, rewardAmount } = storeToRefs(useRewardsStore())
 // while the store lists the campaign: switched on and not before the season's
 // start. It needs no season rules, the card states none, so it also shows to
 // a visitor the season refuses; the modal it opens tells them why.
-// Each of the two also has its own switch in configs, which hides the card
-// alone and leaves its program running.
 const { isCampaignListed } = storeToRefs(holdingsStore)
 const isOfferOn = ({ id }: HomeOffer) =>
-  (id !== 'trade' ||
-    (configs.HOME_TRADE_OFFER_ENABLED && configs.MEW_REWARDS_API_ENABLED)) &&
-  (id !== 'hold' || (configs.HOME_HOLD_OFFER_ENABLED && isCampaignListed.value))
+  (id !== 'trade' || configs.MEW_REWARDS_API_ENABLED) &&
+  (id !== 'hold' || isCampaignListed.value)
 
 // Reuse the Portfolio "Rewards & offers" popups: the trade offer opens the
 // "Trade and get 5 USDC" learn-more modal (Portfolio's trade card), the hold

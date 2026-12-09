@@ -18,7 +18,6 @@ import {
   type RwaClaimResponse,
   type RwaClaimResult,
   type RwaDuration,
-  type RwaDurationUnit,
   type RwaInfoResponse,
   type RwaRewardDenomination,
   type RwaRewardItem,
@@ -27,6 +26,11 @@ import {
   type RwaSeasonInfo,
   type RwaStatus,
 } from '@/mew_api/schemaRwaRewards'
+import {
+  DURATION_UNIT_KEYS,
+  UNIT_MS,
+  holdChipCount,
+} from '@/modules/rwa_rewards/common/holdChip'
 import { useWalletStore } from './walletStore'
 import { useToastStore } from './toastStore'
 import { useTradeOrdersStore } from './tradeOrdersStore'
@@ -56,12 +60,6 @@ const DEFAULT_QUALIFICATION_USD = '250'
  */
 const DEFAULT_HOLD: RwaDuration = { amount: 21, unit: 'days' }
 const DEFAULT_CLAIM_WINDOW: RwaDuration = { amount: 14, unit: 'days' }
-
-const DURATION_UNIT_KEYS: Record<RwaDurationUnit, string> = {
-  minutes: 'rwaRewards.unit_minute',
-  hours: 'rwaRewards.unit_hour',
-  days: 'rwaRewards.unit_day',
-}
 
 /** "21 days", "5 minutes": the amount and its unit, pluralised per locale. */
 const formatDuration = ({ amount, unit }: RwaDuration) =>
@@ -105,6 +103,13 @@ const mapAccessBlock = (status: number): RwaAccessBlock | null => {
  * Only for these is the season-wide route worth asking.
  */
 const SEASON_FALLBACK_STATUSES = [403, 404, 423]
+
+/**
+ * The one refusal of the address route that says what the wallet holds:
+ * nothing. A 403 or a 423 turns the wallet away without saying, and whatever
+ * it holds is still there once the refusal lifts.
+ */
+const NO_ENTRIES_STATUS = 404
 
 /**
  * Whether a 403 refused the whole region rather than this wallet. `/info`
@@ -247,6 +252,8 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   }
 
   let startTimer: ReturnType<typeof setTimeout> | null = null
+  // How long to wait before asking again when the read at the start fails.
+  let startRetryMs = MIN_START_RECHECK_MS
 
   /**
    * One re-read of `/info` for the moment the season starts, so the campaign
@@ -258,22 +265,39 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       clearTimeout(startTimer)
       startTimer = null
     }
+    startRetryMs = MIN_START_RECHECK_MS
     const start = toMs(seasonBlock.value?.start)
     if (start === null) return
     const wait = start - serverNow()
     if (wait <= 0) return
     startTimer = setTimeout(
-      async () => {
-        startTimer = null
-        if (currentAddress) await fetchInfo(currentAddress)
-        else await fetchCampaignInfo()
-        // The read may have failed, or not have been allowed to land. The
-        // start has passed by our own estimate either way.
-        clockTick.value++
-        scheduleStartCheck()
-      },
+      readAtStart,
       Math.min(Math.max(wait, MIN_START_RECHECK_MS), MAX_TIMER_MS),
     )
+  }
+
+  /**
+   * The read `scheduleStartCheck` sets a timer for. One that fails in passing
+   * is asked again, each wait double the last up to the poll's own interval,
+   * until the server answers: a visitor with no wallet has no poll to fall
+   * back on, and the block held from before the start says the season takes
+   * no entries. Any answer with a season block ends the retries, this read's
+   * or the poll's, through `scheduleStartCheck`.
+   */
+  const readAtStart = async () => {
+    startTimer = null
+    const retryMs = startRetryMs
+    const answered = currentAddress
+      ? await fetchInfo(currentAddress)
+      : await fetchCampaignInfo()
+    // The read may have failed, or not have been allowed to land. The
+    // start has passed by our own estimate either way.
+    clockTick.value++
+    scheduleStartCheck()
+    // A timer set just now means the start is still ahead: that one reads.
+    if (answered || startTimer) return
+    startTimer = setTimeout(readAtStart, retryMs)
+    startRetryMs = Math.min(retryMs * 2, POLL_INTERVAL)
   }
 
   /** Bookkeeping for every response that carries a season block. */
@@ -306,20 +330,27 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
    * only adds what the campaign-wide answer knows — above all `start`, which is
    * what tells "not started yet" from "budget spent" behind the same 404.
    *
-   * Asked once per wallet; only a network failure is worth a second try.
+   * Asked once per wallet. A refusal is final; a failure that will pass (the
+   * network, a 5xx) lets the wallet's next refusal ask again.
    */
   const fetchSeasonBlock = async (address: string) => {
     if (seasonFallbackAddress === address) return
     seasonFallbackAddress = address
+    const askAgainNextTime = () => {
+      if (seasonFallbackAddress === address) seasonFallbackAddress = ''
+    }
     try {
       const res = await fetch(`${BASE}/info`)
-      if (!res.ok) return
+      if (!res.ok) {
+        if (mapAccessBlock(res.status) === null) askAgainNextTime()
+        return
+      }
       const data = (await res.json()) as RwaInfoResponse
       if (address !== currentAddress || seasonBlock.value || !data.info) return
       info.value = { ...emptyBuckets(), info: data.info }
       onSeasonBlock(data.info)
     } catch {
-      if (seasonFallbackAddress === address) seasonFallbackAddress = ''
+      askAgainNextTime()
     }
   }
 
@@ -340,26 +371,29 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       }),
       type: ToastType.Success,
     })
-    // The order that bought it: same wallet, chain and token. Orders are kept
-    // newest first, so with two buys of one token the latest unmarked one wins.
+    // The order that bought it: a filled one with the same wallet, chain and
+    // token. An entry does not name its order, so with two such orders either
+    // could be the one, and marking the newest would be a guess: both are left
+    // unmarked. An order still pending has bought nothing yet.
     // Both sides are outside data (a response, and orders read back from
     // storage), so a missing field means no match, not a crash.
     const token = entry.contract_address?.toLowerCase()
     if (!token || !entry.address) return
     const tradeOrdersStore = useTradeOrdersStore()
-    const order = tradeOrdersStore
+    const candidates = tradeOrdersStore
       .getOrdersByAddress(entry.address)
-      .find(
+      .filter(
         o =>
+          o.status === 'filled' &&
           !o.rewardRegistered &&
           o.chainId === entry.chain_id &&
           o.toTokenAddress?.toLowerCase() === token,
       )
-    if (order) {
-      tradeOrdersStore.updateOrder(order.fromAddress, order.hash, {
-        rewardRegistered: true,
-      })
-    }
+    const [order] = candidates
+    if (!order || candidates.length > 1) return
+    tradeOrdersStore.updateOrder(order.fromAddress, order.hash, {
+      rewardRegistered: true,
+    })
   }
 
   /**
@@ -390,10 +424,27 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     fresh.forEach(announceRegisteredEntry)
   }
 
-  const fetchInfo = async (address: string) => {
-    if (!configs.RWA_REWARDS_API_ENABLED) return
-    if (!address) return
+  // Reads of the address route, numbered as they are issued. Two can be in
+  // flight for one wallet (the poll, the read after a fill, the re-read after
+  // a refused claim) and be answered out of order, so an answer is taken only
+  // while no read issued after it has been answered first. A disconnect makes
+  // every read issued so far stale.
+  let infoReadsIssued = 0
+  let oldestLiveInfoRead = 0
+
+  /**
+   * Resolves false only for a read that failed in passing (the network, a
+   * 5xx) while its answer was still wanted, so the caller may ask again. An
+   * answer from the server, a refusal included, resolves true.
+   */
+  const fetchInfo = async (address: string): Promise<boolean> => {
+    if (!configs.RWA_REWARDS_API_ENABLED) return true
+    if (!address) return true
     currentAddress = address
+    const read = ++infoReadsIssued
+    const isStale = () =>
+      read < oldestLiveInfoRead || address !== currentAddress
+    let answered = false
     isLoading.value = true
     try {
       const res = await fetch(`${BASE}/info?address=${address}`)
@@ -401,7 +452,9 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         const block = mapAccessBlock(res.status)
         const regionBlocked = await isForbiddenByRegion(res)
         reportUnknownSeason(res.status)
-        if (block && address === currentAddress) {
+        answered = block !== null
+        if (block && !isStale()) {
+          oldestLiveInfoRead = read
           accessBlock.value = block
           isRegionBlocked.value = regionBlocked
           // Drop this wallet's buckets — keeping them would leave the offer
@@ -411,15 +464,18 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
           // "Expires in" text as soon as a wallet with no entries connected.
           const season = seasonBlock.value
           info.value = season ? { ...emptyBuckets(), info: season } : null
-          // A refusal is an answer about this wallet too: it holds nothing.
-          noteEntries(address, emptyBuckets())
+          // This refusal is an answer about the wallet too: it holds nothing.
+          if (res.status === NO_ENTRIES_STATUS)
+            noteEntries(address, emptyBuckets())
           if (!season && SEASON_FALLBACK_STATUSES.includes(res.status))
             await fetchSeasonBlock(address)
         }
         throw new Error(`RWA info request failed: ${res.status}`)
       }
       const data = (await res.json()) as RwaInfoResponse
-      if (address !== currentAddress) return
+      answered = true
+      if (isStale()) return true
+      oldestLiveInfoRead = read
       // Merge the season block rather than replacing it (same reason the claim
       // response is merged below): the address-scoped route answers about the
       // wallet, and a response that omits or thins the season block must not
@@ -436,14 +492,14 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       // Last, once the state above is settled: this one only tells the user.
       noteEntries(address, info.value)
     } catch {
-      if (address === currentAddress)
-        error.value = 'Failed to fetch RWA rewards'
+      if (!isStale()) error.value = 'Failed to fetch RWA rewards'
     } finally {
       if (address === currentAddress) {
         isLoading.value = false
         hadInitialLoad.value = true
       }
     }
+    return answered || isStale()
   }
 
   /**
@@ -455,10 +511,14 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
    * fetch takes over it owns the state, because its response carries the same
    * season block *plus* the wallet's own buckets. This one must never overwrite
    * it, however the two responses interleave.
+   *
+   * Resolves as `fetchInfo` does: false only for a failure that will pass,
+   * with no wallet connected in the meantime.
    */
-  const fetchCampaignInfo = async () => {
-    if (!configs.RWA_REWARDS_API_ENABLED) return
-    if (currentAddress) return
+  const fetchCampaignInfo = async (): Promise<boolean> => {
+    if (!configs.RWA_REWARDS_API_ENABLED) return true
+    if (currentAddress) return true
+    let answered = false
     isLoading.value = true
     try {
       const res = await fetch(`${BASE}/info`)
@@ -468,6 +528,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         const block = mapAccessBlock(res.status)
         const regionBlocked = await isForbiddenByRegion(res)
         reportUnknownSeason(res.status)
+        answered = block !== null
         if (block && !currentAddress) {
           accessBlock.value = block
           isRegionBlocked.value = regionBlocked
@@ -476,7 +537,8 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         throw new Error(`RWA campaign info request failed: ${res.status}`)
       }
       const data = (await res.json()) as RwaInfoResponse
-      if (currentAddress) return
+      answered = true
+      if (currentAddress) return true
       // This route answers with the season block only — no buckets, since there
       // is no wallet to scope them to.
       info.value = { ...emptyBuckets(), ...data }
@@ -492,6 +554,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         hadInitialLoad.value = true
       }
     }
+    return answered || currentAddress !== ''
   }
 
   const performClaim = async (
@@ -631,14 +694,24 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     pollTimer = setInterval(() => fetchInfo(currentAddress), POLL_INTERVAL)
   }
 
+  let fillRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+  /**
+   * Called on a disconnect, and before every new poll. Nothing may land for
+   * the wallet that left after this: the read waiting on a fill is dropped
+   * with the poll, and a read already in flight is no longer taken.
+   */
   const stopPolling = () => {
     if (pollTimer) {
       clearInterval(pollTimer)
       pollTimer = null
     }
+    if (fillRefreshTimer) {
+      clearTimeout(fillRefreshTimer)
+      fillRefreshTimer = null
+    }
+    oldestLiveInfoRead = infoReadsIssued + 1
   }
-
-  let fillRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
   /**
    * Call when one of the wallet's orders fills. The server registers a
@@ -1063,7 +1136,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     formatDuration(activeHoldDuration.value),
   )
   /** Chip count for the hold tracker; in the hold's own unit, days or not. */
-  const holdTotalDays = computed(() => activeHoldDuration.value.amount)
+  const holdTotalDays = computed(() => holdChipCount(activeHoldDuration.value))
 
   /** Round-2 season configuration; absent on single-round seasons. */
   const round2Config = computed(() => info.value?.info?.round2 ?? null)
@@ -1075,10 +1148,16 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   const round2HoldDays = computed<number | null>(
     () => round2Config.value?.days_to_hold ?? null,
   )
-  /** Both holds back to back, for "you held N days total". */
-  const totalHoldDays = computed(
-    () => holdDuration.value.amount + (round2HoldDays.value ?? 0),
-  )
+  /**
+   * Both holds back to back, for "you held N days total". Round 2 is always
+   * stated in days; a round-1 hold in another unit is turned into days first,
+   * so staging's 5 minutes do not count as 5 days.
+   */
+  const totalHoldDays = computed(() => {
+    const { amount, unit } = holdDuration.value
+    const roundOneDays = (amount * UNIT_MS[unit]) / UNIT_MS.days
+    return Math.max(1, Math.round(roundOneDays + (round2HoldDays.value ?? 0)))
+  })
 
   /**
    * Resolve one denomination list to a display amount. The payout lands on the

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
@@ -57,8 +57,11 @@ vi.mock('@/analytics', () => ({
 
 import RewardsTradeConfirmationBanner from '@/modules/rewards/RewardsTradeConfirmationBanner.vue'
 
-const mountBanner = (tradeAmount: string, isCashout = false) =>
-  mount(RewardsTradeConfirmationBanner, {
+// Every banner is unmounted after its test. The store doubles are shared, so
+// one left mounted would report an impression when a later test changes them.
+let mounted: ReturnType<typeof mount>[] = []
+const mountBanner = (tradeAmount: string, isCashout = false) => {
+  const banner = mount(RewardsTradeConfirmationBanner, {
     props: { tradeAmount, isCashout },
     global: {
       plugins: [i18n],
@@ -68,6 +71,9 @@ const mountBanner = (tradeAmount: string, isCashout = false) =>
       },
     },
   })
+  mounted.push(banner)
+  return banner
+}
 
 const shownCampaign = () =>
   trackTradeConfirmationBannerEvent.mock.calls.map(call => call[1].campaign)
@@ -82,6 +88,11 @@ describe('RewardsTradeConfirmationBanner', () => {
     isBanned.value = false
     canClaimTradeReward.value = true
     ruleMinSpendUsd.value = 50
+  })
+
+  afterEach(() => {
+    mounted.forEach(banner => banner.unmount())
+    mounted = []
   })
 
   describe('while a trade can earn the hold reward', () => {
@@ -146,6 +157,20 @@ describe('RewardsTradeConfirmationBanner', () => {
       canRetryTrade.value = false
 
       expect(mountBanner('20').text()).toContain('Trade $30.00 more to qualify')
+    })
+
+    // The trade minimum is the served rule's. Until it is known there is no
+    // amount to judge the trade by, and nothing to tell the user.
+    it('shows nothing while the trade minimum is not known', () => {
+      status.value = 'holding'
+      canRetryTrade.value = false
+      canClaimTradeReward.value = true
+      ruleMinSpendUsd.value = null
+
+      const banner = mountBanner('300')
+
+      expect(banner.find('button').exists()).toBe(false)
+      expect(trackTradeConfirmationBannerEvent).not.toHaveBeenCalled()
     })
 
     it('shows nothing when the trade reward is not on offer either', () => {

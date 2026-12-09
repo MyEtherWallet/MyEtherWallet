@@ -65,6 +65,10 @@ import { useAccessStore } from '@/stores/accessStore'
 import { useGlobalStore } from '@/stores/globalStore'
 import { useCountdown } from '@/modules/rwa_rewards/composables/useCountdown'
 import {
+  DURATION_UNIT_KEYS,
+  holdTimeLeft,
+} from '@/modules/rwa_rewards/common/holdChip'
+import {
   analytics,
   HoldRewardsHomeBannerEvent,
   RerwadsAndOffersEvent,
@@ -98,6 +102,7 @@ const {
   hasRoundTwo,
   round2HoldDays,
   totalHoldDays,
+  activeHoldDuration,
   rewardAmountLabel,
   round1RewardAmountLabel,
   round2RewardAmountLabel,
@@ -124,8 +129,9 @@ const totalLabel = computed(
 const { remainingMs: holdRemaining } = useCountdown(
   () => activeReward.value?.qualification_timestamp,
 )
-const daysLeft = computed(() =>
-  Math.max(0, Math.ceil((holdRemaining.value ?? 0) / 86_400_000)),
+// Counted in the hold's own unit, days in production.
+const timeLeft = computed(() =>
+  holdTimeLeft(holdRemaining.value, activeHoldDuration.value),
 )
 
 /**
@@ -158,14 +164,25 @@ const content = computed<BannerContent | null>(() => {
         },
       }
     case 'holding': {
-      const count = daysLeft.value
+      const { amount: count, unit } = timeLeft.value
+      const inDays = unit === 'days'
+      // A hold in minutes or hours (staging) names its unit; "1 more day"
+      // would be said of all five minutes of it.
+      const time = `${count} ${t(DURATION_UNIT_KEYS[unit], count)}`
       return {
-        title: t('rwaRewards.banner_holding_title', { count }, count),
-        description: t(
-          'rwaRewards.banner_holding_desc',
-          { count, amount: rewardLabel.value },
-          count,
-        ),
+        title: inDays
+          ? t('rwaRewards.banner_holding_title', { count }, count)
+          : t('rwaRewards.banner_holding_title_time', { time }),
+        description: inDays
+          ? t(
+              'rwaRewards.banner_holding_desc',
+              { count, amount: rewardLabel.value },
+              count,
+            )
+          : t('rwaRewards.banner_holding_desc_time', {
+              time,
+              amount: rewardLabel.value,
+            }),
         secondary: {
           label: t('rwaRewards.check_progress'),
           id: 'check_progress',

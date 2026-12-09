@@ -343,6 +343,9 @@ describe('RwaRewardModal', () => {
       const modal = mountModal()
       expect(chips(modal)).toHaveLength(5)
       expect(currentChip(modal)).toBe(3)
+      // Counted in days, every moment of this hold would read "1 day left".
+      expect(stepText(modal, 'hold1')).toContain('3 minutes left')
+      expect(stepText(modal, 'hold1')).not.toContain('day left')
     })
 
     it('says the hold is done in the season unit once it is claimable', () => {

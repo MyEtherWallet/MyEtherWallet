@@ -26,7 +26,7 @@
               '2xl:text-s-13 3xl:text-s-14': isOpenSideMenu,
             }"
             >{{
-              t('rewards.trade_and_earn', { amount: `$${rewardAmount}` })
+              t('rewards.trade_and_earn', { amount: `${rewardAmount}` })
             }}</span
           >
           <template v-if="isActive">

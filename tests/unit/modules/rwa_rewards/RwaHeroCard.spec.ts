@@ -510,6 +510,9 @@ describe('RwaHeroCard', () => {
       })
       const card = mountCard()
       expect(flat(card)).toContain('Hold for 5 minutes. Get 0.1 USDC.')
+      // Counted in days, every moment of this hold would read "1 day left".
+      expect(flat(card)).toContain('3 minutes left')
+      expect(flat(card)).not.toContain('day left')
       expect(chips(card)).toHaveLength(5)
       expect(currentChip(card)).toBe(3)
     })

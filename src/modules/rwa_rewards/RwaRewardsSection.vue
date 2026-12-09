@@ -110,12 +110,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
 import { useResizeObserver } from '@vueuse/core'
 import RwaRewardCard from '@/modules/rwa_rewards/RwaRewardCard.vue'
 import RwaTradeInfoModal from '@/modules/rwa_rewards/RwaTradeInfoModal.vue'
+import {
+  DURATION_UNIT_KEYS,
+  holdTimeLeft,
+} from '@/modules/rwa_rewards/common/holdChip'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useHoldingsStore } from '@/stores/holdingsStore'
 import { useRewardsStore } from '@/stores/rewardsStore'
@@ -181,6 +185,10 @@ const scrollPrev = () => {
 
 onMounted(updateScroll)
 useResizeObserver(track, updateScroll)
+// The hold card joins or leaves the row with the season. That changes what
+// there is to scroll without resizing the row itself, so it is measured again
+// once the card is in or out of the DOM.
+watch(isCampaignVisible, updateScroll, { flush: 'post' })
 
 const isTradeInfoOpen = ref(false)
 
@@ -193,11 +201,14 @@ const onTradeInfo = () => {
 
 // Null for a missing or unparseable date, so callers can drop the copy rather
 // than render a countdown of "0 days".
-const daysUntil = (ts?: string | null) => {
+const msUntil = (ts?: string | null) => {
   if (!ts) return null
   const ms = new Date(ts).getTime()
-  if (Number.isNaN(ms)) return null
-  return Math.max(0, Math.ceil((ms - Date.now()) / 86_400_000))
+  return Number.isNaN(ms) ? null : ms - Date.now()
+}
+const daysUntil = (ts?: string | null) => {
+  const ms = msUntil(ts)
+  return ms === null ? null : Math.max(0, Math.ceil(ms / 86_400_000))
 }
 
 const holdCardStatus = computed<
@@ -327,7 +338,17 @@ const heldForDuration = computed(() => {
 const holdCardStatusText = computed(() => {
   switch (holdCardStatus.value) {
     case 'holding': {
-      const count = daysUntil(activeReward.value?.qualification_timestamp) ?? 0
+      // Counted in the hold's own unit: days in production, and staging's
+      // 5-minute hold in minutes rather than as "1 more day" throughout.
+      const { amount: count, unit } = holdTimeLeft(
+        msUntil(activeReward.value?.qualification_timestamp),
+        activeHoldDuration.value,
+      )
+      if (unit !== 'days')
+        return t('rwaRewards.hold_for_more_time', {
+          time: `${count} ${t(DURATION_UNIT_KEYS[unit], count)}`,
+          amount: rewardLabel.value,
+        })
       return t(
         'rwaRewards.hold_for_more_days',
         { count, amount: rewardLabel.value },

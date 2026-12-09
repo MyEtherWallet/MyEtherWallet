@@ -56,9 +56,6 @@ describe('HomeOffers', () => {
     // rule. Both on here; the last block covers them.
     configs.MEW_REWARDS_API_ENABLED = true
     isCampaignListed.value = true
-    // Each of the two also has a switch of its own for its card.
-    configs.HOME_TRADE_OFFER_ENABLED = true
-    configs.HOME_HOLD_OFFER_ENABLED = true
   })
 
   it('renders one AppRewardsCard per offer', () => {
@@ -91,8 +88,6 @@ describe('HomeOffers — a rewards program switched off', () => {
     openModal.mockClear()
     configs.MEW_REWARDS_API_ENABLED = true
     isCampaignListed.value = true
-    configs.HOME_TRADE_OFFER_ENABLED = true
-    configs.HOME_HOLD_OFFER_ENABLED = true
   })
 
   // No messages are loaded, so each card shows its translation keys.
@@ -121,52 +116,11 @@ describe('HomeOffers — a rewards program switched off', () => {
     ])
   })
 
-  // The cards' own switches hide a card and nothing else: the program behind
-  // it stays on.
-  it('drops the trade offer while its card is switched off', () => {
-    configs.HOME_TRADE_OFFER_ENABLED = false
-
-    expect(titles()).toEqual([
-      'homePage.offers.items.buy.title',
-      'homePage.offers.items.hold.title',
-    ])
-  })
-
-  it('drops the hold offer while its card is switched off', () => {
-    configs.HOME_HOLD_OFFER_ENABLED = false
-
-    expect(titles()).toEqual([
-      'homePage.offers.items.trade.title',
-      'homePage.offers.items.buy.title',
-    ])
-  })
-
-  // A card's switch only hides: on, the card still follows its program.
-  it('keeps the trade offer out while the Rewards API is off, whatever its card says', () => {
-    configs.MEW_REWARDS_API_ENABLED = false
-    configs.HOME_TRADE_OFFER_ENABLED = true
-
-    expect(titles()).not.toContain('homePage.offers.items.trade.title')
-  })
-
-  it('keeps the hold offer out while the campaign is not listed, whatever its card says', () => {
-    isCampaignListed.value = false
-    configs.HOME_HOLD_OFFER_ENABLED = true
-
-    expect(titles()).not.toContain('homePage.offers.items.hold.title')
-  })
-
   // Peggy is drawn peeking out from behind the right-hand card.
   const peggy = () => mountIt().find('img[src*="peggy-astronaut"]').exists()
 
   it('shows Peggy behind a full row of offers', () => {
     expect(peggy()).toBe(true)
-  })
-
-  it('drops Peggy once a card is switched off and the row has a gap', () => {
-    configs.HOME_HOLD_OFFER_ENABLED = false
-
-    expect(peggy()).toBe(false)
   })
 
   it('drops Peggy once the Rewards API is off and the row has a gap', () => {

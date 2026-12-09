@@ -31,18 +31,6 @@ describe('configs BUILD_MODE', () => {
   })
 })
 
-// The two cards have switches so one can be hidden, for a screenshot say. A
-// switch left off would take a live offer off the home page.
-describe('configs home offer cards', () => {
-  it('ships with both rewards offer cards switched on', async () => {
-    vi.resetModules()
-    const { default: configs } = await import('@/configs')
-
-    expect(configs.HOME_TRADE_OFFER_ENABLED).toBe(true)
-    expect(configs.HOME_HOLD_OFFER_ENABLED).toBe(true)
-  })
-})
-
 describe('configs RWA rewards', () => {
   afterEach(() => {
     vi.unstubAllEnvs()

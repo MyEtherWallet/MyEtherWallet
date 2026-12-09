@@ -349,7 +349,11 @@ import { useHoldingsStore } from '@/stores/holdingsStore'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useGlobalStore } from '@/stores/globalStore'
 import { useCountdown } from '@/modules/rwa_rewards/composables/useCountdown'
-import { holdChipAt } from '@/modules/rwa_rewards/common/holdChip'
+import {
+  DURATION_UNIT_KEYS,
+  holdChipAt,
+  holdTimeLeft,
+} from '@/modules/rwa_rewards/common/holdChip'
 import RwaHoldTracker from '@/modules/rwa_rewards/RwaHoldTracker.vue'
 import RwaClaimCard from '@/modules/rwa_rewards/RwaClaimCard.vue'
 import RwaModalStep from '@/modules/rwa_rewards/RwaModalStep.vue'
@@ -557,10 +561,15 @@ const { remainingMs: holdRemaining } = useCountdown(
 const holdCurrent = computed(() =>
   holdChipAt(holdRemaining.value, activeHoldDuration.value),
 )
+// Counted in the hold's own unit: "10 days left" in production, "3 minutes
+// left" on staging's 5-minute hold.
 const daysLeftLabel = computed(() => {
-  const days = Math.max(0, Math.ceil((holdRemaining.value ?? 0) / 86_400_000))
+  const { amount, unit } = holdTimeLeft(
+    holdRemaining.value,
+    activeHoldDuration.value,
+  )
   return t('rwaRewards.days_left', {
-    time: `${days} ${t('rwaRewards.unit_day', days)}`,
+    time: `${amount} ${t(DURATION_UNIT_KEYS[unit], amount)}`,
   })
 })
 

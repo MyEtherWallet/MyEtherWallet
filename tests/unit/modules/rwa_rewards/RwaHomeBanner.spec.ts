@@ -3,7 +3,11 @@ import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import i18n from '@/i18n'
-import type { RwaRewardItem, RwaStatus } from '@/mew_api/schemaRwaRewards'
+import type {
+  RwaDuration,
+  RwaRewardItem,
+  RwaStatus,
+} from '@/mew_api/schemaRwaRewards'
 
 const status = ref<RwaStatus>('default')
 const activeReward = ref<RwaRewardItem | null>(null)
@@ -15,6 +19,7 @@ const isRoundTwoActive = ref(false)
 const hasRoundTwo = ref(true)
 const round2HoldDays = ref<number | null>(21)
 const totalHoldDays = ref(35)
+const activeHoldDuration = ref<RwaDuration>({ amount: 21, unit: 'days' })
 const rewardAmountLabel = ref<string | null>('10 USDC')
 const round1RewardAmountLabel = ref<string | null>('10 USDC')
 const round2RewardAmountLabel = ref<string | null>('15 USDC')
@@ -36,6 +41,7 @@ vi.mock('@/stores/holdingsStore', async () => {
       hasRoundTwo,
       round2HoldDays,
       totalHoldDays,
+      activeHoldDuration,
       rewardAmountLabel,
       round1RewardAmountLabel,
       round2RewardAmountLabel,
@@ -132,6 +138,7 @@ describe('RwaHomeBanner', () => {
     hasRoundTwo.value = true
     round2HoldDays.value = 21
     totalHoldDays.value = 35
+    activeHoldDuration.value = { amount: 21, unit: 'days' }
     rewardAmountLabel.value = '10 USDC'
     round1RewardAmountLabel.value = '10 USDC'
     round2RewardAmountLabel.value = '15 USDC'
@@ -205,6 +212,23 @@ describe('RwaHomeBanner', () => {
       const text = flat(mountBanner())
       expect(text).toContain('Hold for 12 more days')
       expect(text).toContain('You are 12 days away from 15 USDC')
+    })
+
+    // Staging holds for 5 minutes. Counted in days, all five of them would
+    // read "Hold for 1 more day".
+    it('counts a hold stated in minutes in minutes', () => {
+      status.value = 'holding'
+      activeHoldDuration.value = { amount: 5, unit: 'minutes' }
+      rewardAmountLabel.value = '0.1 USDC'
+      activeReward.value = reward({
+        qualification_timestamp: new Date(
+          Date.now() + 2.5 * 60_000,
+        ).toISOString(),
+      })
+      const text = flat(mountBanner())
+      expect(text).toContain('Hold for 3 minutes more')
+      expect(text).toContain('You are 3 minutes away from 0.1 USDC')
+      expect(text).not.toContain('day')
     })
 
     it('opens the offer modal from "Check progress"', async () => {

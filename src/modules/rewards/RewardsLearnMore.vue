@@ -81,18 +81,37 @@
       <!-- Divider -->
       <app-divider class="my-5" />
 
-      <rewards-rows
-        v-if="!isBanned"
-        :trade-claimed="tradeClaimed"
-        :trade-no-rewards="tradeNoRewards"
-        :trade-paused="isRewardsPaused"
-        :trade-remaining-pct="tradeRemainingPct"
-        :trade-remaining-count="tradeRemainingCount"
-        :trade-total="tradeTotal"
-        :min-spend-trade="minSpendTrade"
-        class="mt-0"
-        @trade="onNavigate('trade')"
-      />
+      <template v-if="!isBanned">
+        <rewards-rows
+          :trade-claimed="tradeClaimed"
+          :trade-no-rewards="tradeNoRewards"
+          :trade-paused="isRewardsPaused"
+          :trade-remaining-pct="tradeRemainingPct"
+          :trade-remaining-count="tradeRemainingCount"
+          :trade-total="tradeTotal"
+          :min-spend-trade="minSpendTrade"
+          class="mt-0"
+          @trade="onNavigate('trade')"
+        />
+        <app-divider class="my-5" />
+      </template>
+
+      <!-- The row the Trade & Hold modal ends with. That one counts down to
+           its season end on the left; this program has no end date, so the
+           link stands alone. It stays for a banned wallet: the terms are what
+           explain a disqualification. -->
+      <div class="flex items-center justify-end w-full">
+        <a
+          :href="Configs.TERMS_OF_SERVICE_URL"
+          target="_blank"
+          rel="noopener"
+          class="text-s-16 font-semibold tracking-[-0.32px] text-text-brand hover:underline"
+          data-test="rewards-learn-more-terms"
+          @click="onTerms"
+        >
+          {{ t('rwaRewards.terms_and_conditions') }}
+        </a>
+      </div>
     </div>
   </app-modal>
 </template>
@@ -195,6 +214,12 @@ const infoItems = computed(() => [
     text: t('rewards.info_no_sybil'),
   },
 ])
+
+const onTerms = () =>
+  analytics.trackRewardsAndOffersEvent(RerwadsAndOffersEvent.CLICKED_CTA, {
+    campaign: 'trade',
+    cta: 'terms',
+  })
 
 const onNavigate = (panel: 'swap' | 'trade') => {
   if (panel === 'trade') {

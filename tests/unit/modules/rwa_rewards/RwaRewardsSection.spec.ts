@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import i18n from '@/i18n'
@@ -208,6 +208,43 @@ describe('RwaRewardsSection — hold card', () => {
     expect(cardStatus).toBe('holding')
     expect(text).toContain('4 more days for 10 USDC')
     expect(buttons[0]!.text()).toContain('Check progress')
+  })
+
+  // Staging holds for 5 minutes. Counted in days, all five of them would read
+  // "1 more day".
+  it('counts a hold stated in minutes in minutes', () => {
+    status.value = 'holding'
+    activeHoldDuration.value = { amount: 5, unit: 'minutes' }
+    rewardAmountLabel.value = '0.1 USDC'
+    activeReward.value = reward({
+      qualification_timestamp: new Date(
+        Date.now() + 2.5 * 60_000,
+      ).toISOString(),
+    })
+    const { text } = holdCard()
+    expect(text).toContain('3 minutes more for 0.1 USDC')
+    expect(text).not.toContain('more day')
+  })
+
+  // The hold card joins the row when the season starts. The row keeps its
+  // size, so only the card's arrival says there is now more to scroll to.
+  it('measures the row again when the hold card joins it', async () => {
+    isCampaignVisible.value = false
+    const section = mountSection()
+    const track = section.get('.carousel-track').element
+    Object.defineProperty(track, 'clientWidth', { value: 900 })
+    Object.defineProperty(track, 'scrollWidth', {
+      get: () => (section.find(HOLD).exists() ? 1400 : 900),
+    })
+    const next = () =>
+      section.get<HTMLElement>('button[aria-label="Next"]').element
+    expect(next().style.display).toBe('none')
+
+    isCampaignVisible.value = true
+    await nextTick()
+
+    expect(section.find(HOLD).exists()).toBe(true)
+    expect(next().style.display).toBe('')
   })
 
   it('names the bonus reward in the badge during round 2', () => {

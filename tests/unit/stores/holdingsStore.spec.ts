@@ -1263,6 +1263,25 @@ describe('holdingsStore — per-round amounts and hold lengths', () => {
     expect(store.hasRoundTwo).toBe(true)
   })
 
+  // Round 2 is always stated in days. Round 1 is not, on staging.
+  it.each([
+    ['minutes', { amount: 5, unit: 'minutes' }, 5],
+    ['hours', { amount: 48, unit: 'hours' }, 7],
+  ] as const)(
+    'adds the two holds in days when round 1 is stated in %s',
+    async (_unit, hold, total) => {
+      const store = await load(
+        campaignBody({
+          info: seasonTwo({ hold }),
+          metas,
+        } as unknown as Partial<RwaInfoResponse>),
+      )
+
+      expect(store.round2HoldDays).toBe(5)
+      expect(store.totalHoldDays).toBe(total)
+    },
+  )
+
   it('reports a single-round season as having no second round', async () => {
     const store = await load(
       campaignBody({
@@ -1493,6 +1512,7 @@ const stagingSeason = (over: Partial<RwaInfoResponse['info']> = {}) =>
   seasonThree({
     qualification_value: '0.10',
     hold: { amount: 5, unit: 'minutes' },
+    claim_window: { amount: 2, unit: 'hours' },
     rewards: [{ id: USDC_ETH, amount: '0x186a0' }], // 0.1 USDC @ 6 decimals
     ...over,
   })
@@ -1558,12 +1578,12 @@ describe('holdingsStore — season 3 rules from the server', () => {
       expect(store.round1RewardAmountLabel).toBe('10 USDC')
     })
 
-    it('reads the staging rules: 5 minutes to hold', async () => {
+    it('reads the staging rules: 5 minutes to hold, 2 hours to claim', async () => {
       const store = await load(campaignBody({ info: stagingSeason(), metas }))
 
       expect(store.holdDuration).toEqual({ amount: 5, unit: 'minutes' })
       expect(store.holdDurationLabel).toBe('5 minutes')
-      expect(store.claimWindowLabel).toBe('14 days')
+      expect(store.claimWindowLabel).toBe('2 hours')
       // Cents keep both digits: "$0.10", not "$0.1".
       expect(store.qualificationAmount).toBe('0.10')
       expect(store.round1RewardAmountLabel).toBe('0.1 USDC')
@@ -1623,8 +1643,28 @@ describe('holdingsStore — season 3 rules from the server', () => {
 
       expect(store.round1HoldDays).toBe(5)
       expect(store.holdTotalDays).toBe(5)
-      expect(store.totalHoldDays).toBe(5)
     })
+
+    // The tracker repeats a chip this many times, so it has to be a whole
+    // number, and not thousands of them. The label keeps what the server said.
+    it.each([
+      ['a part unit', { amount: 2.5, unit: 'hours' }, 3, '2.5 hours'],
+      [
+        'a week stated in minutes',
+        { amount: 10_080, unit: 'minutes' },
+        63,
+        '10080 minutes',
+      ],
+    ] as const)(
+      'keeps the chip count drawable for %s',
+      async (_label, hold, chips, label) => {
+        const store = await load(campaignBody({ info: seasonThree({ hold }) }))
+
+        expect(store.holdTotalDays).toBe(chips)
+        expect(store.holdDuration).toEqual(hold)
+        expect(store.holdDurationLabel).toBe(label)
+      },
+    )
 
     it('has no second round', async () => {
       const store = await load(campaignBody({ info: seasonThree(), metas }))
@@ -1924,6 +1964,26 @@ describe('holdingsStore — season 3 rules from the server', () => {
       expect(store.status).toBe('notStarted')
     })
 
+    it('asks again after a server error', async () => {
+      let up = false
+      const fetchMock = vi.fn().mockImplementation((url: string) => {
+        if (String(url).includes('address')) return Promise.resolve(fail(404))
+        return Promise.resolve(
+          up ? ok(campaignBody({ info: beforeStart() })) : fail(503),
+        )
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const store = useHoldingsStore()
+      await store.fetchInfo(ADDRESS)
+      expect(store.isCampaignVisible).toBe(false)
+
+      up = true
+      await store.fetchInfo(ADDRESS)
+
+      expect(store.status).toBe('notStarted')
+    })
+
     it('does not ask when a season block is already held', async () => {
       const fetchMock = routes({
         campaign: () => ok(campaignBody({ info: seasonThree() })),
@@ -2052,6 +2112,87 @@ describe('holdingsStore — season 3 rules from the server', () => {
 
       expect(store.isNotStarted).toBe(false)
       expect(store.isCampaignVisible).toBe(true)
+    })
+
+    // A visitor with no wallet has no poll. Without another try, the block
+    // from before the start would stand, and it says the season takes no
+    // entries.
+    describe('and the read at that moment fails', () => {
+      const STARTED = '2026-12-10T13:00:08.000Z'
+      const untilTheStart = async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(NOW)
+        const fetchMock = vi.fn().mockResolvedValueOnce(
+          ok(
+            campaignBody({
+              info: beforeStart({ now: NOW.toISOString() }),
+            }),
+          ),
+        )
+        vi.stubGlobal('fetch', fetchMock)
+        const store = useHoldingsStore()
+        await store.fetchCampaignInfo()
+        fetchMock.mockClear()
+        fetchMock.mockRejectedValue(new Error('offline'))
+        await vi.advanceTimersByTimeAsync(60_000)
+        return { store, fetchMock }
+      }
+      const started = () =>
+        ok(campaignBody({ info: seasonThree({ now: STARTED }) }))
+
+      it('asks again, each wait double the last, until it is answered', async () => {
+        const { store, fetchMock } = await untilTheStart()
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(store.canRegisterTrade).toBe(false)
+
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(fetchMock).toHaveBeenCalledTimes(3)
+
+        fetchMock.mockResolvedValue(started())
+        await vi.advanceTimersByTimeAsync(4_000)
+        expect(fetchMock).toHaveBeenCalledTimes(4)
+        expect(store.canRegisterTrade).toBe(true)
+
+        await vi.advanceTimersByTimeAsync(5 * 60_000)
+        expect(fetchMock).toHaveBeenCalledTimes(4)
+      })
+
+      it('waits no longer between tries than the poll does', async () => {
+        const { fetchMock } = await untilTheStart()
+
+        // Tries 1, 2, 4, 8 and 16 seconds apart.
+        await vi.advanceTimersByTimeAsync(31_000)
+        expect(fetchMock).toHaveBeenCalledTimes(6)
+
+        await vi.advanceTimersByTimeAsync(30_000)
+        expect(fetchMock).toHaveBeenCalledTimes(7)
+        await vi.advanceTimersByTimeAsync(30_000)
+        expect(fetchMock).toHaveBeenCalledTimes(8)
+      })
+
+      it('stops once any other read is answered', async () => {
+        const { store, fetchMock } = await untilTheStart()
+
+        fetchMock.mockResolvedValue(started())
+        await store.fetchCampaignInfo()
+        const reads = fetchMock.mock.calls.length
+        await vi.advanceTimersByTimeAsync(5 * 60_000)
+
+        expect(fetchMock).toHaveBeenCalledTimes(reads)
+      })
+
+      it('takes a refusal for an answer', async () => {
+        const { fetchMock } = await untilTheStart()
+
+        fetchMock.mockResolvedValue(fail(423))
+        await vi.advanceTimersByTimeAsync(1_000)
+        const reads = fetchMock.mock.calls.length
+        await vi.advanceTimersByTimeAsync(5 * 60_000)
+
+        expect(fetchMock).toHaveBeenCalledTimes(reads)
+      })
     })
 
     it('sets one timer for the start, and none once the season has started', async () => {
@@ -2284,6 +2425,122 @@ describe('holdingsStore — a buy the server registered', () => {
     })
   })
 
+  describe('on a disconnect', () => {
+    it('drops the read that was waiting on a fill', async () => {
+      vi.useFakeTimers()
+      const fetchMock = answers(ok(body()))
+      const store = useHoldingsStore()
+      store.startPolling(ADDRESS)
+      await vi.advanceTimersByTimeAsync(0)
+
+      store.refreshAfterFill()
+      store.stopPolling()
+      fetchMock.mockClear()
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('takes no answer that was still on its way', async () => {
+      const late = deferred<ReturnType<typeof ok>>()
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(ok(body()))
+        .mockReturnValueOnce(late.promise)
+      vi.stubGlobal('fetch', fetchMock)
+      const toastSpy = await spyOnToasts()
+      const store = useHoldingsStore()
+      await store.fetchInfo(ADDRESS)
+
+      const read = store.fetchInfo(ADDRESS)
+      store.stopPolling()
+      late.resolve(ok(body([pendingEntry()])))
+      await read
+
+      expect(store.pending).toHaveLength(0)
+      expect(toastSpy).not.toHaveBeenCalled()
+      expect(store.isLoading).toBe(false)
+    })
+
+    it('reads as usual for the wallet that connects next', async () => {
+      answers(ok(body()), ok(body([pendingEntry()])))
+      const store = useHoldingsStore()
+      await store.fetchInfo(ADDRESS)
+      store.stopPolling()
+
+      await store.fetchInfo(ADDRESS)
+
+      expect(store.pending).toHaveLength(1)
+    })
+  })
+
+  // The poll, the read after a fill and the re-read after a refused claim can
+  // all be out for one wallet, and the network does not keep them in order.
+  describe('two reads of one wallet answered out of order', () => {
+    const twoReads = () => {
+      const older = deferred<ReturnType<typeof ok>>()
+      const newer = deferred<ReturnType<typeof ok>>()
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockReturnValueOnce(older.promise)
+          .mockReturnValueOnce(newer.promise),
+      )
+      const store = useHoldingsStore()
+      const first = store.fetchInfo(ADDRESS)
+      const second = store.fetchInfo(ADDRESS)
+      return { store, older, newer, first, second }
+    }
+
+    it('keeps the newer answer when the older one lands after it', async () => {
+      const { store, older, newer, first, second } = twoReads()
+
+      newer.resolve(ok(body([pendingEntry()])))
+      await second
+      older.resolve(ok(body()))
+      await first
+
+      expect(store.pending).toHaveLength(1)
+      expect(store.status).toBe('holding')
+    })
+
+    it('keeps the newer answer when the older read was refused', async () => {
+      const { store, older, newer, first, second } = twoReads()
+
+      newer.resolve(ok(body([pendingEntry()])))
+      await second
+      older.resolve(fail(404))
+      await first
+
+      expect(store.pending).toHaveLength(1)
+      expect(store.status).toBe('holding')
+    })
+
+    it('reports no error for an older read that fails after it', async () => {
+      const { store, older, newer, first, second } = twoReads()
+
+      newer.resolve(ok(body()))
+      await second
+      older.resolve(fail(500))
+      await first
+
+      expect(store.error).toBeNull()
+    })
+
+    it('takes both when they land in the order they were sent', async () => {
+      const { store, older, newer, first, second } = twoReads()
+
+      older.resolve(ok(body()))
+      await first
+      expect(store.pending).toHaveLength(0)
+
+      newer.resolve(ok(body([pendingEntry()])))
+      await second
+      expect(store.pending).toHaveLength(1)
+    })
+  })
+
   describe('the "Trade registered" toast', () => {
     it('shows once for an entry that appears after the first load', async () => {
       answers(ok(body()), ok(body([pendingEntry()])))
@@ -2366,6 +2623,35 @@ describe('holdingsStore — a buy the server registered', () => {
       expect(toastSpy).toHaveBeenCalledTimes(1)
     })
 
+    // A pause or a refused region turns the wallet away without saying what
+    // it holds. Its entries are still there when the refusal lifts, and they
+    // are not news.
+    it.each([
+      ['a pause', 423, {}],
+      ['a refused region', 403, { msg: 'Forbidden' }],
+    ])(
+      'does not take %s for a wallet with no entries',
+      async (_label, status, refusal) => {
+        answers(
+          fail(status, refusal),
+          // The season-wide read that a first refusal sets off.
+          ok(body()),
+          ok(body([pendingEntry()])),
+          ok(body([pendingEntry(), pendingEntry({ uuid: 'entry-newer' })])),
+        )
+        const toastSpy = await spyOnToasts()
+        const store = useHoldingsStore()
+
+        await store.fetchInfo(ADDRESS)
+        await store.fetchInfo(ADDRESS)
+        expect(toastSpy).not.toHaveBeenCalled()
+
+        // What comes after that first answer is still announced.
+        await store.fetchInfo(ADDRESS)
+        expect(toastSpy).toHaveBeenCalledTimes(1)
+      },
+    )
+
     it('waits for a first load that got an answer', async () => {
       answers(fail(500), ok(body([pendingEntry()])))
       const toastSpy = await spyOnToasts()
@@ -2433,6 +2719,44 @@ describe('holdingsStore — a buy the server registered', () => {
       expect(marked).toEqual(['0xmatch'])
     })
 
+    const markedOrders = async (...saved: Record<string, unknown>[]) => {
+      const { useTradeOrdersStore } = await import('@/stores/tradeOrdersStore')
+      const orders = useTradeOrdersStore()
+      saved.forEach(order => orders.addOrder(savedOrder(order)))
+      answers(ok(body()), ok(body([pendingEntry()])))
+      const store = useHoldingsStore()
+
+      await store.fetchInfo(ADDRESS)
+      await store.fetchInfo(ADDRESS)
+
+      return orders
+        .getOrdersByAddress(ADDRESS)
+        .filter(order => order.rewardRegistered)
+        .map(order => order.hash)
+    }
+
+    // An entry does not say which order bought it.
+    it('is left alone when two filled orders could have bought the entry', async () => {
+      expect(
+        await markedOrders({ hash: '0xfirst' }, { hash: '0xsecond' }),
+      ).toEqual([])
+    })
+
+    it('is left alone while it is still pending', async () => {
+      expect(await markedOrders({ hash: '0xopen', status: 'pending' })).toEqual(
+        [],
+      )
+    })
+
+    it('is marked when the only other candidate is marked already', async () => {
+      const marked = await markedOrders(
+        { hash: '0xearlier', rewardRegistered: true },
+        { hash: '0xlater' },
+      )
+
+      expect(marked).toContain('0xlater')
+    })
+
     it('is left alone when no order matches', async () => {
       const { useTradeOrdersStore } = await import('@/stores/tradeOrdersStore')
       const orders = useTradeOrdersStore()
@@ -2453,11 +2777,8 @@ describe('holdingsStore — a buy the server registered', () => {
   // The response is outside data. A thin entry must not stop the state from
   // settling, whatever the toast and the order lookup make of it.
   it('settles the wallet state even for an entry with fields missing', async () => {
-    answers(
-      fail(403, { msg: 'Forbidden' }),
-      fail(403, { msg: 'Forbidden' }),
-      ok(body([{ uuid: 'thin-entry' }])),
-    )
+    // A 404 says the wallet holds nothing, so the thin entry is news.
+    answers(fail(404), fail(404), ok(body([{ uuid: 'thin-entry' }])))
     const toastSpy = await spyOnToasts()
     const store = useHoldingsStore()
 

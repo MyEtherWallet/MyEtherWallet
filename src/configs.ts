@@ -103,16 +103,6 @@ const configs = {
    * the season's start time.
    */
   RWA_REWARDS_API_ENABLED: true,
-  /**
-   * Home page, "Exclusive Offers": a switch for each rewards offer card, the
-   * trade rewards card ("Trade +$2") and the hold campaign card ("Trade &
-   * Hold"). False hides that card and nothing else: its program keeps running
-   * and every other surface stays. True shows the card whenever its program
-   * allows it; it does not force a card whose program is off or not started.
-   * With both cards off the whole section goes, as with both programs off.
-   */
-  HOME_TRADE_OFFER_ENABLED: true,
-  HOME_HOLD_OFFER_ENABLED: true,
   /** Rewards marketing page: the full rewards list. */
   REWARDS_PAGE_URL: 'https://myetherwallet.com/rewards',
   TERMS_OF_SERVICE_URL: 'https://www.myetherwallet.com/terms-of-service',
