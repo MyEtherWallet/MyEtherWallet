@@ -29,6 +29,10 @@ const flatten = (obj: Dict, prefix = '', acc: Record<string, string> = {}) => {
 const placeholders = (value: string) =>
   [...value.matchAll(/\{[a-zA-Z0-9_]+\}/g)].map(m => m[0]).sort()
 
+/** The placeholders a string prints a dollar sign in front of. */
+const dollarAmounts = (value: string) =>
+  [...value.matchAll(/\$\{[a-zA-Z0-9_]+\}/g)].map(m => m[0]).sort()
+
 /** Number of pluralization branches (vue-i18n uses `|` as the separator). */
 const pluralForms = (value: string) => value.split('|').length
 
@@ -68,6 +72,16 @@ describe.each(suites)('$name localization parity', ({ en, es, zh }) => {
       const expected = placeholders(enFlat[key])
       expect(placeholders(esFlat[key]), `es.${key}`).toEqual(expected)
       expect(placeholders(zhFlat[key]), `zh.${key}`).toEqual(expected)
+    }
+  })
+
+  // "$5" is a dollar value and "5 USDC" a token amount. A locale that keeps
+  // the sign English dropped reads "$5 USDC".
+  it('a dollar sign in front of an amount matches English in every locale', () => {
+    for (const key of enKeys) {
+      const expected = dollarAmounts(enFlat[key])
+      expect(dollarAmounts(esFlat[key]), `es.${key}`).toEqual(expected)
+      expect(dollarAmounts(zhFlat[key]), `zh.${key}`).toEqual(expected)
     }
   })
 

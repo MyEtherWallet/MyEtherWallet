@@ -7,7 +7,7 @@
     "reward_on_its_way": "奖励正在发放中",
     "reward_in_wallet": "奖励已到账您的钱包",
     "see_reward_tx": "查看奖励交易",
-    "earn_amount_usdc": "赚取 ${amount} USDC",
+    "earn_amount_usdc": "赚取 {amount} USDC",
     "reward_description": "在接下来 {hours} 小时内，前 {count} 笔超过 ${min} 的兑换，每笔可获得 ${amount} USDC",
     "rewards_left": "剩余 1 份奖励 | 剩余 {count} 份奖励",
     "resets_in": "{time} 后重置",
@@ -31,7 +31,7 @@
     "swap_button": "兑换 {amount}",
     "trade_button": "交易 {amount}",
     "info_make_trade": "进行一笔超过 ${min} 的交易。",
-    "info_earn_per_trade": "每笔交易赚取 ${amount} USDC。",
+    "info_earn_per_trade": "每笔交易赚取 {amount} USDC。",
     "info_no_sybil": "涉嫌通过女巫攻击（创建多个账户以获取更多奖励）或其他操纵手段滥用奖励计划的钱包将被取消资格。",
     "info_no_cashout": "提现交易不符合资格。",
     "coming_soon_title": "奖励即将上线",
@@ -69,7 +69,7 @@
     },
     "info_first_users": "成为每小时前 {count} 名获得奖励的用户之一。",
     "info_one_reward_period": "每个钱包在 {days} 天的活动期间内最多可获得一份奖励，直接发送到您的钱包。",
-    "info_min_rwa_balance": "钱包必须在交易时点之前连续 {duration} 持有至少 ${amount} 的 RWA 资产。",
+    "info_min_rwa_balance": "钱包必须在交易时点之前连续 {duration} 持有至少 ${amount} 的 RWA 资产（在“交易”功能中）。",
     "min_rwa_balance_required": "需要 {duration} 前持有 ${amount} RWA 余额",
     "claim_pending_sync": "奖励申领暂缓"
   }

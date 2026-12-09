@@ -7,7 +7,7 @@
     "reward_on_its_way": "Tu recompensa está en camino",
     "reward_in_wallet": "La recompensa está en tu billetera",
     "see_reward_tx": "Ver tx de la recompensa",
-    "earn_amount_usdc": "Gana ${amount} USDC",
+    "earn_amount_usdc": "Gana {amount} USDC",
     "reward_description": "Los primeros {count} intercambios en las próximas {hours} horas por más de ${min} ganan ${amount} USDC",
     "rewards_left": "Queda 1 recompensa | Quedan {count} recompensas",
     "resets_in": "Se restablece en {time}",
@@ -31,7 +31,7 @@
     "swap_button": "Intercambiar {amount}",
     "trade_button": "Operar {amount}",
     "info_make_trade": "Realiza una operación de más de ${min}.",
-    "info_earn_per_trade": "Gana ${amount} USDC por operación.",
+    "info_earn_per_trade": "Gana {amount} USDC por operación.",
     "info_no_sybil": "Las billeteras sospechosas de explotar el programa de recompensas mediante ataques Sybil (crear múltiples cuentas para reclamar más recompensas) u otras tácticas manipuladoras serán descalificadas.",
     "info_no_cashout": "Las transacciones de retiro no califican.",
     "coming_soon_title": "Recompensas muy pronto",
@@ -69,7 +69,7 @@
     },
     "info_first_users": "Sé uno de los primeros {count} usuarios recompensados por hora.",
     "info_one_reward_period": "Hasta una recompensa por billetera por período de campaña de {days} días, enviada directamente a tu billetera.",
-    "info_min_rwa_balance": "La billetera debe mantener al menos ${amount} en activos RWA de forma continua durante {duration} hasta el momento de la operación.",
+    "info_min_rwa_balance": "La billetera debe mantener al menos ${amount} en activos RWA (en la función Operar) de forma continua durante {duration} hasta el momento de la operación.",
     "min_rwa_balance_required": "Requiere ${amount} en RWA hace {duration}",
     "claim_pending_sync": "Reclamo de recompensa en espera"
   }
