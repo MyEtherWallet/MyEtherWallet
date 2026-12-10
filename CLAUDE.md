@@ -97,7 +97,6 @@ src/
 | `AppTokenLogo.vue`         | Token icon with fallback            |
 | `AppTokenSymbol.vue`       | Formatted token symbol text         |
 | `AppBlockie.vue`           | Ethereum address blockie avatar     |
-| `AppWalletCard.vue`        | Wallet summary card                 |
 | `AppAssetInfoHeader.vue`   | Asset detail header (price, change) |
 | `AppSwapSelectedToken.vue` | Selected token chip for swap UI     |
 

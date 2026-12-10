@@ -109,6 +109,20 @@ describe('AppCell — design-library Cell (MEW-2195)', () => {
     expect(w.text()).not.toContain('Title')
   })
 
+  it('lets a description slot replace the description text', () => {
+    const w = mountCell(
+      {},
+      { description: '<b data-test="custom-description">2 open</b>' },
+    )
+    expect(
+      w
+        .get('[data-testid="cg-description"]')
+        .find('[data-test="custom-description"]')
+        .exists(),
+    ).toBe(true)
+    expect(w.text()).not.toContain('Information')
+  })
+
   it('renders the rightAccessory prop through AppCellRightAccessory', () => {
     const w = mountCell({ rightAccessory: BALANCE })
     const accessory = w.getComponent(AppCellRightAccessory)

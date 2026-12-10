@@ -1,95 +1,58 @@
 <template>
-  <div class="flex flex-col gap-y-5">
-    <!-- Not connected -->
-    <connect-wallet v-if="!isWalletConnected" />
+  <div class="flex flex-col gap-6">
+    <ConnectWallet v-if="!isWalletConnected" />
 
-    <!-- Connected, no balances -->
-    <div
-      v-else-if="!hasTopData"
-      class="grid grid-cols-1 md:grid-cols-[300px_1fr] lg-max:grid-cols-[360px_1fr] gap-5 items-stretch basis-full"
-    >
-      <app-wallet-card />
-      <no-balance />
-    </div>
-
-    <!-- Mobile (< 768): single column, Wallet · History · Hero · Allocation · Overview -->
-    <template v-else-if="isMobile">
-      <app-wallet-card />
-      <portfolio-history />
-      <rwa-hero-card />
-      <portfolio-allocation />
-      <portfolio-overview />
-    </template>
-
-    <!-- Tablet reflow (< 1280, or sidebar open < 1440) -->
-    <template v-else-if="isReflow">
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 items-stretch">
-        <app-wallet-card />
-        <rwa-hero-card class="h-full" />
-      </div>
-      <portfolio-history />
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-        <portfolio-allocation class="h-full" />
-        <portfolio-overview />
-      </div>
-    </template>
-
-    <!-- Wide (>= 1280 sidebar closed, or >= 1440) -->
     <template v-else>
-      <div class="grid grid-cols-1 xl:grid-cols-3 gap-5 items-stretch">
-        <app-wallet-card />
-        <portfolio-history class="xl:col-span-2" />
+      <div
+        class="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-[416px_minmax(0,1fr)]"
+      >
+        <div class="flex flex-col gap-6">
+          <PortfolioBalanceCard class="flex-1" />
+          <PortfolioPerpsCard />
+        </div>
+        <PortfolioValueChart v-if="!isEmpty" />
+        <PortfolioEmptyCard v-else />
       </div>
-      <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-5 lg:mt-3">
-        <portfolio-overview />
-        <portfolio-allocation class="h-full" />
-        <rwa-hero-card class="h-full" />
-      </div>
-    </template>
-    <div v-if="isWalletConnected" class="flex flex-col lg-max:flex-row gap-5">
-      <portfolio-gains-and-losses type="all" />
-      <portfolio-gains-and-losses type="stock" />
-    </div>
 
-    <rwa-rewards-section
-      v-if="isWalletConnected && !isTradingRestrictedInRegion"
-    />
-    <portfolio-balance />
+      <!-- Kept on an empty wallet: its menu is where custom assets get added. -->
+      <PortfolioAssets />
+      <PortfolioBreakdown />
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <PortfolioPerformance v-if="!isEmpty" />
+        <PortfolioActivity :class="{ 'lg:col-span-2': isEmpty }" />
+      </div>
+      <RwaRewardsSection v-if="!isTradingRestrictedInRegion" />
+    </template>
+
     <router-view />
   </div>
 </template>
+
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useWindowSize } from '@vueuse/core'
-import AppWalletCard from '@/components/AppWalletCard.vue'
-import PortfolioOverview from '@/modules/portfolio/PortfolioOverview.vue'
-import PortfolioHistory from '@/modules/portfolio/PortfolioHistory.vue'
-import PortfolioAllocation from '@/modules/portfolio/PortfolioAllocation.vue'
-import PortfolioGainsAndLosses from '@/modules/portfolio/PortfolioGainsAndLosses.vue'
-import PortfolioBalance from '@/modules/portfolio/PortfolioBalance.vue'
-import ConnectWallet from '@/modules/portfolio/components/ConnectWallet.vue'
-import RwaHeroCard from '@/modules/rwa_rewards/RwaHeroCard.vue'
-import RwaRewardsSection from '@/modules/rwa_rewards/RwaRewardsSection.vue'
-import { useWalletMenuStore } from '@/stores/walletMenuStore'
+import { storeToRefs } from 'pinia'
 import { useWalletStore } from '@/stores/walletStore'
 import { useGlobalStore } from '@/stores/globalStore'
-import NoBalance from '@/modules/portfolio/components/NoBalance.vue'
-import { storeToRefs } from 'pinia'
+import ConnectWallet from '@/modules/portfolio/components/ConnectWallet.vue'
+import PortfolioEmptyCard from '@/modules/portfolio/components/PortfolioEmptyCard.vue'
+import PortfolioBalanceCard from '@/modules/portfolio/PortfolioBalanceCard.vue'
+import PortfolioPerpsCard from '@/modules/portfolio/PortfolioPerpsCard.vue'
+import PortfolioValueChart from '@/modules/portfolio/PortfolioValueChart.vue'
+import PortfolioAssets from '@/modules/portfolio/PortfolioAssets.vue'
+import PortfolioBreakdown from '@/modules/portfolio/PortfolioBreakdown.vue'
+import PortfolioPerformance from '@/modules/portfolio/PortfolioPerformance.vue'
+import PortfolioActivity from '@/modules/portfolio/PortfolioActivity.vue'
+import RwaRewardsSection from '@/modules/rwa_rewards/RwaRewardsSection.vue'
+import { usePortfolioHoldings } from '@/modules/portfolio/composables/usePortfolioHoldings'
 
-const walletMenuStore = useWalletMenuStore()
-const { isOpenSideMenu } = storeToRefs(walletMenuStore)
-const walletStore = useWalletStore()
 const { hasBalances, isLoadingBalances, isWalletConnected } =
-  storeToRefs(walletStore)
+  storeToRefs(useWalletStore())
 const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
+const { holdings } = usePortfolioHoldings()
 
-const { width } = useWindowSize()
-
-const hasTopData = computed(() => isLoadingBalances.value || hasBalances.value)
-const isMobile = computed(() => width.value < 768)
-const isReflow = computed(
+// Custom tokens count: a wallet holding only those is not empty.
+const isEmpty = computed(
   () =>
-    !isMobile.value &&
-    (width.value < 1280 || (isOpenSideMenu.value && width.value < 1440)),
+    !isLoadingBalances.value && !hasBalances.value && !holdings.value.length,
 )
 </script>

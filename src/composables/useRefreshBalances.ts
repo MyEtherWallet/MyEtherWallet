@@ -5,11 +5,10 @@ import configs from '@/configs'
 
 /**
  * Re-fetch the connected wallet's balances on demand (the "refresh" affordance
- * on portfolio surfaces). Mirrors the fetch in App.vue / AppWalletCard.
+ * on portfolio surfaces). Mirrors the fetch in App.vue.
  *
- * ponytail: this fetch is currently duplicated across App.vue, AppWalletCard
- * and here — see FOLLOWUPS.md for the consolidation follow-up. Kept a thin
- * standalone composable rather than refactoring those two out of ticket scope.
+ * ponytail: this fetch is currently duplicated between App.vue and here; see
+ * FOLLOWUPS.md for the consolidation follow-up.
  */
 export interface RefreshBalancesOptions {
   /**

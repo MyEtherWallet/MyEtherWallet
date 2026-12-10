@@ -67,11 +67,15 @@ import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { storeToRefs } from 'pinia'
 import TheDepositDialog from '@components/core_layouts/wallet/TheDepositDialog.vue'
 import { ref, computed } from 'vue'
-import { analytics, ClickTokenTradeEvent } from '@/analytics'
+import {
+  analytics,
+  ClickTokenTradeEvent,
+  type ClickTokenTradeLocation,
+} from '@/analytics'
 
 import AppIcon from '@/components/icon/AppIcon.vue'
 const props = defineProps<{
-  source: 'send' | 'swap' | 'bridge' | 'trade'
+  source: ClickTokenTradeLocation
 }>()
 
 const openDepositDialog = ref(false)

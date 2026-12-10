@@ -71,11 +71,10 @@ import { storeToRefs } from 'pinia'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useFetchMewApi } from '@/composables/useFetchMewApi'
 import { useAssetDescription } from '@/composables/useAssetDescription'
-import { type GetWebTokenInfo, type TokenBalanceRaw } from '@/mew_api/types'
+import { type GetWebTokenInfo, type TokenBalance } from '@/mew_api/types'
 import { useWalletStore } from '@/stores/walletStore'
 import TokenInfoBalance from './components/token_info/TokenInfoBalance.vue'
 import { useTokenInfoStore } from '@/stores/tokenInfoStore'
-import type { DisplayToken } from '../portfolio/components/balances/TableTokenBalance.vue'
 import { useInputStore } from '@/stores/inputStore'
 import { useWatchlistStore } from '@/stores/watchlistTableStore'
 import type { Chain, TokenSupportedChain } from '@/mew_api/types'
@@ -310,10 +309,11 @@ const tokenData = computed(() => {
   if (tokenLocalStore.value) {
     return tokenLocalStore.value
   }
+  // Portfolio routes a token without a coin id by its lower-cased symbol.
   const isInStore =
-    tokenInfo.value?.symbol === props.tokenId ||
+    tokenInfo.value?.symbol?.toLowerCase() === props.tokenId.toLowerCase() ||
     tokenInfo.value?.coinId === props.tokenId
-  const _tokenInfo = tokenInfo.value as TokenBalanceRaw & DisplayToken
+  const _tokenInfo = tokenInfo.value as TokenBalance
   const parsedTokenInfo: {
     name: string
     symbol: string

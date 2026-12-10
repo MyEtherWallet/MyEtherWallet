@@ -65,6 +65,13 @@ export type Trend = 'up' | 'down' | 'neutral'
 export const trendOf = (change: number): Trend =>
   change > 0 ? 'up' : change < 0 ? 'down' : 'neutral'
 
+/** Text colour of a change: green up, red down, subtle when flat. */
+export const TREND_TEXT_CLASS: Record<Trend, string> = {
+  up: 'text-text-success',
+  down: 'text-text-error',
+  neutral: 'text-text-subtle',
+}
+
 /** A change as Figma writes it: +2.87%, −2.87% (U+2212), 0.00%. */
 export const formatChange = (change: number): string => {
   const trend = trendOf(change)

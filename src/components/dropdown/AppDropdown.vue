@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, useSlots, watch } from 'vue'
 import { onClickOutside } from '@vueuse/core'
 import AppIcon from '@/components/icon/AppIcon.vue'
 import AppContentGroup from '@/components/content_group/AppContentGroup.vue'
@@ -31,7 +31,9 @@ import {
  * consumer `AppCell size="small" inset` in the default slot (scope `close`),
  * and the consumer updates `title` and the `avatar` slot from its selection.
  * The `title` slot replaces the title text when it needs mixed styles (e.g. a
- * value plus a subtle detail).
+ * value plus a subtle detail). The `trigger` slot replaces the whole trigger
+ * content (e.g. an icon button's look) and `title` then names the trigger; it
+ * opens the S menu.
  * Attrs land on the wrapper.
  *
  * @example
@@ -85,8 +87,12 @@ const search = defineModel<string>('search', { default: '' })
 
 const AVATAR_SIZE = 's' as const // 24px in both sizes
 
-// A bare trigger lays out like S: inline, label title, 240px menu.
-const layout = computed<DropdownSize>(() => (props.bare ? 's' : props.size))
+const slots = useSlots()
+
+// A bare or custom trigger lays out like S: inline, 240px menu.
+const layout = computed<DropdownSize>(() =>
+  props.bare || slots.trigger ? 's' : props.size,
+)
 const menuPositionClass = computed(() =>
   layout.value === 'm'
     ? DROPDOWN_MENU_WIDTH_CLASS.m
@@ -96,9 +102,11 @@ const menuPositionClass = computed(() =>
       ],
 )
 const triggerClass = computed(() =>
-  props.bare
-    ? DROPDOWN_BARE_TRIGGER_CLASS
-    : DROPDOWN_TRIGGER_CLASS[props.size][props.surface],
+  slots.trigger
+    ? 'inline-flex rounded-full'
+    : props.bare
+      ? DROPDOWN_BARE_TRIGGER_CLASS
+      : DROPDOWN_TRIGGER_CLASS[props.size][props.surface],
 )
 
 const root = ref<HTMLElement | null>(null)
@@ -188,6 +196,7 @@ defineExpose({ show, close })
       :aria-haspopup="menuRole"
       :aria-expanded="open"
       :aria-controls="open ? listId : undefined"
+      :aria-label="$slots.trigger ? title : undefined"
       :disabled="disabled"
       class="items-center text-left transition-colors"
       :class="[
@@ -198,41 +207,44 @@ defineExpose({ show, close })
       @click="toggle"
       @keydown.down.prevent="show()"
     >
-      <span v-if="$slots.avatar" class="flex shrink-0">
-        <slot name="avatar" :size="AVATAR_SIZE" />
-      </span>
-      <AppContentGroup
-        v-if="layout === 'm'"
-        :title="title"
-        size="m"
-        no-wrap
-        class="min-w-0 flex-1"
-      >
-        <template v-if="$slots.title" #title>
-          <slot name="title" />
-        </template>
-      </AppContentGroup>
-      <span
-        v-else
-        class="whitespace-nowrap text-label-base text-text-default"
-        :class="{ 'px-2': !bare }"
-      >
-        <slot name="title">{{ title }}</slot>
-      </span>
-      <!-- Figma "Custom content": shares the row with the title, right-aligned. -->
-      <span
-        v-if="layout === 'm' && $slots.suffix"
-        data-testid="dropdown-suffix"
-        class="flex min-w-0 flex-1 items-center justify-end overflow-hidden"
-      >
-        <slot name="suffix" />
-      </span>
-      <AppIcon
-        name="chevron-down"
-        :size="bare ? 'xs' : 's'"
-        class="shrink-0 text-icon-subtle transition-transform motion-reduce:transition-none"
-        :class="{ 'rotate-180': open }"
-      />
+      <slot v-if="$slots.trigger" name="trigger" :open="open" />
+      <template v-else>
+        <span v-if="$slots.avatar" class="flex shrink-0">
+          <slot name="avatar" :size="AVATAR_SIZE" />
+        </span>
+        <AppContentGroup
+          v-if="layout === 'm'"
+          :title="title"
+          size="m"
+          no-wrap
+          class="min-w-0 flex-1"
+        >
+          <template v-if="$slots.title" #title>
+            <slot name="title" />
+          </template>
+        </AppContentGroup>
+        <span
+          v-else
+          class="whitespace-nowrap text-label-base text-text-default"
+          :class="{ 'px-2': !bare }"
+        >
+          <slot name="title">{{ title }}</slot>
+        </span>
+        <!-- Figma "Custom content": shares the row with the title, right-aligned. -->
+        <span
+          v-if="layout === 'm' && $slots.suffix"
+          data-testid="dropdown-suffix"
+          class="flex min-w-0 flex-1 items-center justify-end overflow-hidden"
+        >
+          <slot name="suffix" />
+        </span>
+        <AppIcon
+          name="chevron-down"
+          :size="bare ? 'xs' : 's'"
+          class="shrink-0 text-icon-subtle transition-transform motion-reduce:transition-none"
+          :class="{ 'rotate-180': open }"
+        />
+      </template>
     </button>
 
     <AppMenuList

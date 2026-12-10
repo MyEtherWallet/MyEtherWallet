@@ -217,6 +217,8 @@ export const PerpsEventSource = {
   MAIN_BANNER: 'Perps_Main_Banner',
   MARKET_INFO: 'Perps_Market_Info',
   PORTFOLIO: 'Perps_Portfolio',
+  // The main Portfolio page's Perpetuals account card (PORTFOLIO is the perps page's own).
+  PORTFOLIO_PAGE: 'Perps_Portfolio_Page',
   TRADE: 'Perps_Trade',
 } as const
 export type PerpsEventSource =

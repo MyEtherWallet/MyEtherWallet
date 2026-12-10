@@ -95,7 +95,7 @@ describe('ModuleTokenInfo swap/bridge prefill (APP-MEW-WEB-XR / 12B)', () => {
     responseHook = undefined
     localStorage.clear()
     // Portfolio balance row for a token the token-info API doesn't list:
-    // TableTokenBalance routes by symbol and stashes the row here.
+    // Portfolio routes it by symbol and stashes the row here.
     useTokenInfoStore().setTokenInfo({
       symbol: 'Zepe.io',
       name: 'Zepe.io',
@@ -139,6 +139,19 @@ describe('ModuleTokenInfo swap/bridge prefill (APP-MEW-WEB-XR / 12B)', () => {
         toToken: expect.objectContaining({ address: '0x2222', decimals: 9 }),
       }),
     )
+  })
+
+  it('finds the portfolio row behind its lower-cased symbol route', async () => {
+    const wrapper = shallowMount(ModuleTokenInfo, {
+      props: { tokenId: 'zepe.io' },
+      global: { plugins: [i18n] },
+    })
+    data.value = { message: 'Not Found' }
+    await flushPromises()
+
+    expect(
+      wrapper.findComponent({ name: 'AppAssetInfoHeader' }).props('name'),
+    ).toBe('Zepe.io')
   })
 
   it('drops the bridge prefill once a refetch fails', async () => {
