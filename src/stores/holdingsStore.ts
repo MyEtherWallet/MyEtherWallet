@@ -5,7 +5,7 @@ import { safeLocalStorage } from '@/utils/safeStorage'
 import BigNumber from 'bignumber.js'
 import configs from '@/configs'
 import i18n from '@/i18n'
-import { analytics } from '@/analytics'
+import { analytics, HoldRewardsClaimEvent } from '@/analytics'
 import { ToastType } from '@/types/notification'
 import { reportModuleError } from '@/utils/reportModuleError'
 import { SENTRY_MODULE_TAGS } from '@/sentry/constants'
@@ -1110,6 +1110,19 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     },
     { immediate: true },
   )
+
+  // A claim, as an event: one wallet's status going from claimable to claimed.
+  // Reading the status alone would not do. A wallet that had claimed before
+  // the page loaded arrives at "claimed" from "default", and a switch from a
+  // wallet with a reward to claim to one that has claimed is no claim either.
+  watch(presentation, (now, before) => {
+    if (now.status !== 'claimed' || before.status !== 'earned') return
+    const wallet = now.reward?.address.toLowerCase()
+    if (!wallet || wallet !== before.reward?.address.toLowerCase()) return
+    analytics.trackHoldRewardsClaimEvent(HoldRewardsClaimEvent.CLAIMED, {
+      round: now.reward?.round === 2 ? 2 : 1,
+    })
+  })
 
   const seasonEnd = computed(() => info.value?.info?.end ?? null)
   const qualificationValue = computed(

@@ -20,7 +20,6 @@
     "already_claimed": "Ya reclamada",
     "campaign_ended": "Periodo de negociación finalizado",
     "ends_in_days": "Termina en {count} día | Termina en {count} días",
-    "ends_in": "Termina en {time}",
     "expires_in": "Expira en {time}",
     "hold_for_more_days": "{count} día más para {amount} | {count} días más para {amount}",
     "hold_for_more_time": "{time} más para {amount}",

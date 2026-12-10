@@ -311,11 +311,12 @@ const onPrimary = async () => {
   walletMenuStore.openPanel('trade')
 }
 
-// One impression per banner moment.
+// One impression per banner moment. Keyed on the moment, not on the content:
+// while holding, the countdown rebuilds the content every second.
 watch(
-  banner,
-  (current, previous) => {
-    if (!current || current === previous) return
+  () => (banner.value ? stateKey.value : null),
+  moment => {
+    if (!moment) return
     analytics.trackHoldRewardsHomeBannerEvent(
       HoldRewardsHomeBannerEvent.SHOWN,
       {

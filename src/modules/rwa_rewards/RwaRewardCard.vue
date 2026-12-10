@@ -137,7 +137,6 @@ const {
   isSyncing,
   isBalanceTooLow,
   minRwaBalanceUsd,
-  holdDurationLabel,
   tradeClaimed,
   tradeNoRewards,
   tradeRemainingCount,
@@ -179,7 +178,6 @@ const tradeStatusText = computed(() => {
       return isBalanceTooLow.value
         ? t('rewards.min_rwa_balance_required', {
             amount: minRwaBalanceUsd.value,
-            duration: holdDurationLabel.value,
           })
         : t('rwaRewards.modal_not_eligible_title')
     default: {

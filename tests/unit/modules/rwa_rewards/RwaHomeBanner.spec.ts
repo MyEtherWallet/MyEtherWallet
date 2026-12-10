@@ -389,6 +389,33 @@ describe('RwaHomeBanner', () => {
       )
     })
 
+    it('keeps to that one impression while the hold counts down', async () => {
+      vi.useFakeTimers()
+      try {
+        status.value = 'holding'
+        activeReward.value = reward()
+        const banner = mountBanner()
+        await vi.advanceTimersByTimeAsync(10_000)
+        await banner.vm.$nextTick()
+        expect(trackHoldRewardsHomeBannerEvent).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('reports the next moment when the hold completes', async () => {
+      status.value = 'holding'
+      activeReward.value = reward()
+      const banner = mountBanner()
+      status.value = 'earned'
+      await banner.vm.$nextTick()
+      expect(trackHoldRewardsHomeBannerEvent).toHaveBeenCalledTimes(2)
+      expect(trackHoldRewardsHomeBannerEvent).toHaveBeenLastCalledWith(
+        'Hold_Rewards_Home_Banner_Shown',
+        { status: 'earned', round: 1 },
+      )
+    })
+
     it('reports nothing when there is no banner to show', () => {
       status.value = 'claimed'
       activeReward.value = reward({ status: 'CLAIMED' })

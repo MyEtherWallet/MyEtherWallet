@@ -114,32 +114,42 @@
                   (step.state === 'current' || step.state === 'failed')
                 "
               >
+                <!-- The amount keeps its line whole. Where the button does not
+                     fit beside it (a phone, or the longer "Connect wallet to
+                     claim"), the button wraps to a row of its own and fills
+                     it; beside the amount it stays at its own width, because
+                     the amount takes nearly all the spare room. A label
+                     longer than that row breaks inside the button. -->
                 <div
                   :class="subCard"
-                  class="flex items-center gap-3 w-full"
+                  class="flex flex-wrap items-center gap-3 w-full"
                   data-test="rwa-modal-claim-card"
                 >
-                  <img
-                    :src="usdcIcon"
-                    alt=""
-                    class="w-[42px] h-[42px] shrink-0"
-                  />
-                  <div class="flex flex-col flex-1 min-w-0">
-                    <p :class="titleText">{{ rewardLabel }}</p>
-                    <p
-                      v-if="step.state === 'current' && hasRewardExpiry"
-                      :class="subText"
-                    >
-                      {{
-                        $t('rwaRewards.expires_in', { time: subExpiresText })
-                      }}
-                    </p>
+                  <div
+                    class="flex items-center gap-3 grow-[999] whitespace-nowrap"
+                  >
+                    <img
+                      :src="usdcIcon"
+                      alt=""
+                      class="w-[42px] h-[42px] shrink-0"
+                    />
+                    <div class="flex flex-col">
+                      <p :class="titleText">{{ rewardLabel }}</p>
+                      <p
+                        v-if="step.state === 'current' && hasRewardExpiry"
+                        :class="subText"
+                      >
+                        {{
+                          $t('rwaRewards.expires_in', { time: subExpiresText })
+                        }}
+                      </p>
+                    </div>
                   </div>
                   <app-base-button
                     v-if="step.state === 'current'"
                     size="medium"
                     :is-loading="isClaiming"
-                    class="min-w-[120px] shrink-0 whitespace-nowrap text-s-16 font-semibold tracking-[-0.32px]"
+                    class="grow min-w-[120px] text-s-16 font-semibold tracking-[-0.32px]"
                     data-test="rwa-modal-claim"
                     @click="onClaim"
                   >
@@ -224,14 +234,7 @@
 
         <app-divider class="-my-1" />
 
-        <div class="flex items-center justify-between gap-4 w-full">
-          <!-- A season that has already ended has nothing left to count down
-               to; an empty countdown means `/info` returned no season end. -->
-          <p :class="bodyText">
-            <template v-if="!isCampaignEnded && expiresText">
-              {{ $t('rwaRewards.ends_in', { time: expiresText }) }}
-            </template>
-          </p>
+        <div class="flex justify-end w-full">
           <a
             :href="configs.TERMS_OF_SERVICE_URL"
             target="_blank"
@@ -284,13 +287,11 @@ const { isWatchOnly } = storeToRefs(useWalletStore())
 const { openAccessDialog } = useAccessStore()
 const {
   isModalOpen,
-  seasonEnd,
   status,
   activeReward,
   info,
   isClaiming,
   isCampaignFull,
-  isCampaignEnded,
   isUnderReview,
   isRegionBlocked,
   canRetryTrade,
@@ -310,7 +311,6 @@ const {
 } = storeToRefs(holdingsStore)
 const { t } = useI18n()
 
-const { text: expiresText } = useCountdown(() => seasonEnd.value)
 // Strictly the reward's own claim deadline — never the season end. The two are
 // different deadlines, and `expiration_timestamp` is optional: the store reads
 // its absence as "never expires" (see `isClaimable`), so substituting the

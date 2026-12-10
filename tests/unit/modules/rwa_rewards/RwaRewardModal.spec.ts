@@ -12,15 +12,11 @@ import type {
 } from '@/mew_api/schemaRwaRewards'
 
 const isModalOpen = ref(true)
-const seasonEnd = ref<string | null>(
-  new Date(Date.now() + 8 * 86_400_000).toISOString(),
-)
 const status = ref<RwaStatus>('default')
 const activeReward = ref<RwaRewardItem | null>(null)
 const info = ref<RwaInfoResponse | null>(null)
 const isClaiming = ref(false)
 const isCampaignFull = ref(false)
-const isCampaignEnded = ref(false)
 const isUnderReview = ref(false)
 const isRegionBlocked = ref(false)
 const canRetryTrade = ref(true)
@@ -46,13 +42,11 @@ vi.mock('@/stores/holdingsStore', async () => {
   return {
     useHoldingsStore: defineStore('holdingsStore', () => ({
       isModalOpen,
-      seasonEnd,
       status,
       activeReward,
       info,
       isClaiming,
       isCampaignFull,
-      isCampaignEnded,
       isUnderReview,
       isRegionBlocked,
       canRetryTrade,
@@ -154,7 +148,6 @@ describe('RwaRewardModal', () => {
     info.value = null
     isClaiming.value = false
     isCampaignFull.value = false
-    isCampaignEnded.value = false
     isUnderReview.value = false
     isRegionBlocked.value = false
     canRetryTrade.value = true
@@ -500,25 +493,15 @@ describe('RwaRewardModal', () => {
   })
 
   describe('footer', () => {
-    it('counts down to the season end and links the terms', () => {
+    it('links the terms and shows no season countdown', () => {
       const modal = mountModal()
-      expect(flat(modal)).toContain('Ends in')
+      expect(flat(modal)).not.toContain('Ends in')
       const terms = modal.get('[data-test="rwa-modal-terms"]')
       expect(terms.text()).toBe('Terms & conditions')
       expect(terms.attributes('href')).toBe(
         'https://www.myetherwallet.com/terms-of-service',
       )
       expect(terms.attributes('target')).toBe('_blank')
-    })
-
-    it('drops the countdown once the season has ended', () => {
-      isCampaignEnded.value = true
-      expect(flat(mountModal())).not.toContain('Ends in')
-    })
-
-    it('drops the countdown when the season has no end date', () => {
-      seasonEnd.value = null
-      expect(flat(mountModal())).not.toContain('Ends in')
     })
   })
 

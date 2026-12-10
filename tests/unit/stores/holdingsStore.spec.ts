@@ -1,12 +1,18 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import type { RwaInfoResponse, RwaRewardItem } from '@/mew_api/schemaRwaRewards'
 import configs from '@/configs'
 
-// The store mirrors its status onto the analytics profile; the real module
-// loads Amplitude and the hw-wallet chain, neither of which resolves in jsdom.
+// The store mirrors its status onto the analytics profile and reports a claim
+// as an event; the real module loads Amplitude and the hw-wallet chain, neither
+// of which resolves in jsdom.
 vi.mock('@/analytics', () => ({
-  analytics: { setHoldCampaignStatus: vi.fn() },
+  analytics: {
+    setHoldCampaignStatus: vi.fn(),
+    trackHoldRewardsClaimEvent: vi.fn(),
+  },
+  HoldRewardsClaimEvent: { CLAIMED: 'Hold_Rewards_Claimed' },
 }))
 
 // A 422 from `/info` is reported as a configuration error; the real helper
@@ -2949,6 +2955,76 @@ describe('holdingsStore — the season 3 claim', () => {
     expect(toastSpy.mock.calls[0][0].text).toBe(
       'Reward claimed! Your 10 USDC is on its way.',
     )
+  })
+
+  describe('the claim event', () => {
+    const claimEvents = () =>
+      vi.mocked(analytics.trackHoldRewardsClaimEvent).mock.calls
+
+    beforeEach(() => {
+      vi.mocked(analytics.trackHoldRewardsClaimEvent).mockClear()
+    })
+
+    it('reports the claim when the status turns claimed', async () => {
+      const { store } = await setUp(ok(claimedBody()))
+
+      await store.claim(store.activeReward!)
+      await nextTick()
+
+      expect(store.status).toBe('claimed')
+      expect(claimEvents()).toEqual([['Hold_Rewards_Claimed', { round: 1 }]])
+    })
+
+    it('reports it once, however often the entries are read after', async () => {
+      const { store } = await setUp(ok(claimedBody()))
+      await store.claim(store.activeReward!)
+      await nextTick()
+
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok(claimedBody())))
+      await store.fetchInfo(ENTRY_ADDRESS)
+      await nextTick()
+
+      expect(claimEvents()).toHaveLength(1)
+    })
+
+    it('says nothing for a wallet that had claimed before the page loaded', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok(claimedBody())))
+      await connect(signer())
+      const store = useHoldingsStore()
+
+      await store.fetchInfo(ENTRY_ADDRESS)
+      await nextTick()
+
+      expect(store.status).toBe('claimed')
+      expect(claimEvents()).toEqual([])
+    })
+
+    it('says nothing when the wallet changes to one that has claimed', async () => {
+      const { store } = await setUp(ok(claimedBody()))
+      expect(store.status).toBe('earned')
+
+      const other = '0x2222222222222222222222222222222222222222'
+      const otherClaimed = campaignBody({
+        info: seasonThree(),
+        metas,
+        claimed: [{ ...claimableEntry(), uuid: 'other-entry', address: other }],
+      })
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok(otherClaimed)))
+      await store.fetchInfo(other)
+      await nextTick()
+
+      expect(store.status).toBe('claimed')
+      expect(claimEvents()).toEqual([])
+    })
+
+    it('says nothing when the claim is refused', async () => {
+      const { store } = await setUp(fail(409, { msg: 'Invalid payload' }))
+
+      await store.claim(store.activeReward!)
+      await nextTick()
+
+      expect(claimEvents()).toEqual([])
+    })
   })
 
   describe('a 409', () => {

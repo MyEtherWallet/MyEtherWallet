@@ -70,7 +70,7 @@
     "info_first_users": "成为每小时前 {count} 名获得奖励的用户之一。",
     "info_one_reward_period": "每个钱包在 {days} 天的活动期间内最多可获得一份奖励，直接发送到您的钱包。",
     "info_min_rwa_balance": "钱包必须在交易时点之前连续 {duration} 持有至少 ${amount} 的 RWA 资产（在“交易”功能中）。",
-    "min_rwa_balance_required": "需要 {duration} 前持有 ${amount} RWA 余额",
+    "min_rwa_balance_required": "持有 ${amount}+ RWA 即可符合资格",
     "claim_pending_sync": "奖励申领暂缓"
   }
 }
