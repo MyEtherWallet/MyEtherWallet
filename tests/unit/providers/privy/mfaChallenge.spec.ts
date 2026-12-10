@@ -53,12 +53,12 @@ const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
 const onOutcome = vi.fn()
 const start = async () => {
-  const { answerPasskeyChecks } = await import('@/providers/privy/mfaChallenge')
-  answerPasskeyChecks(onOutcome)
-  return answerPasskeyChecks
+  const { answerWalletChecks } = await import('@/providers/privy/mfaChallenge')
+  answerWalletChecks(onOutcome)
+  return answerWalletChecks
 }
 
-describe('answerPasskeyChecks', () => {
+describe('answerWalletChecks', () => {
   beforeEach(() => {
     vi.resetModules()
     vi.clearAllMocks()
@@ -116,7 +116,7 @@ describe('answerPasskeyChecks', () => {
       'Your passkey could not be checked, so nothing was done. Please try again.',
     )
     expect(failure.message).not.toMatch(/cancell?ed|rejected|denied/i)
-    expect(onOutcome.mock.calls).toEqual([['failed']])
+    expect(onOutcome.mock.calls).toEqual([['failed', 'passkey']])
   })
 
   it('asks for the passkey again when Privy refuses the proof', async () => {
@@ -158,8 +158,8 @@ describe('answerPasskeyChecks', () => {
   })
 
   it('listens once however often it is started', async () => {
-    const answerPasskeyChecks = await start()
-    answerPasskeyChecks(onOutcome)
+    const answerWalletChecks = await start()
+    answerWalletChecks(onOutcome)
 
     privyAsksForTheCheck()
     await settled()
@@ -172,20 +172,235 @@ describe('answerPasskeyChecks', () => {
     await start()
     privyAsksForTheCheck()
     await settled()
-    expect(onOutcome.mock.calls).toEqual([['cancelled']])
+    expect(onOutcome.mock.calls).toEqual([['cancelled', 'passkey']])
 
     privyAsksForTheCheck()
     await settled()
     privyRefusesTheProof()
     await settled()
-    expect(onOutcome.mock.calls).toEqual([['cancelled'], ['failed']])
+    expect(onOutcome.mock.calls).toEqual([
+      ['cancelled', 'passkey'],
+      ['failed', 'passkey'],
+    ])
 
     submitPromise.current?.resolve(undefined)
     await settled()
     expect(onOutcome.mock.calls).toEqual([
-      ['cancelled'],
-      ['failed'],
-      ['passed'],
+      ['cancelled', 'passkey'],
+      ['failed', 'passkey'],
+      ['passed', 'passkey'],
     ])
+  })
+})
+
+describe('a check on an account that has a code check', () => {
+  type Ask = { methods: string[]; refused: boolean }
+  type Answer = { method: 'passkey' } | { method: 'sms' | 'totp'; code: string }
+  /** The app's code prompt: each `ask` waits until the test answers it. */
+  const prompt = {
+    methods: vi.fn((): string[] => ['totp']),
+    asked: [] as Array<Ask & Waiting<Answer>>,
+    ask: vi.fn(),
+    close: vi.fn(),
+  }
+  const startWithPrompt = async () => {
+    const { answerWalletChecks } =
+      await import('@/providers/privy/mfaChallenge')
+    answerWalletChecks(onOutcome, prompt as never)
+  }
+  const lastAsk = () => prompt.asked[prompt.asked.length - 1]
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    fake.handlers.length = 0
+    rootPromise.current = null
+    submitPromise.current = null
+    fake.passkeyAssertion.mockResolvedValue(PROOF)
+    prompt.asked.length = 0
+    prompt.methods.mockReturnValue(['totp'])
+    prompt.ask.mockImplementation(
+      (request: Ask) =>
+        new Promise<Answer>((resolve, reject) => {
+          prompt.asked.push({ ...request, resolve, reject })
+        }),
+    )
+  })
+
+  it('leaves an account whose only check is a passkey to the browser', async () => {
+    prompt.methods.mockReturnValue(['passkey'])
+    await startWithPrompt()
+
+    const held = privyAsksForTheCheck()
+    await settled()
+
+    expect(prompt.ask).not.toHaveBeenCalled()
+    expect(held.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ mfaMethod: 'passkey', mfaCode: PROOF }),
+    )
+  })
+
+  it('asks the user, naming every check the account has', async () => {
+    prompt.methods.mockReturnValue(['passkey', 'totp', 'sms'])
+    await startWithPrompt()
+
+    privyAsksForTheCheck()
+    await settled()
+
+    expect(prompt.ask).toHaveBeenCalledWith({
+      methods: ['passkey', 'totp', 'sms'],
+      refused: false,
+    })
+    expect(fake.passkeyAssertion).not.toHaveBeenCalled()
+  })
+
+  it.each(['totp', 'sms'] as const)(
+    "answers Privy's check with the %s code the user typed",
+    async method => {
+      prompt.methods.mockReturnValue([method])
+      await startWithPrompt()
+      const held = privyAsksForTheCheck()
+      await settled()
+
+      lastAsk().resolve({ method, code: '123456' })
+      await settled()
+
+      expect(held.resolve).toHaveBeenCalledWith({
+        mfaMethod: method,
+        mfaCode: '123456',
+        relyingParty: window.location.origin,
+      })
+    },
+  )
+
+  it('puts the prompt away once Privy accepts the code', async () => {
+    await startWithPrompt()
+    privyAsksForTheCheck()
+    await settled()
+    lastAsk().resolve({ method: 'totp', code: '123456' })
+    await settled()
+    expect(prompt.close).not.toHaveBeenCalled()
+
+    submitPromise.current?.resolve(undefined)
+    await settled()
+
+    expect(prompt.close).toHaveBeenCalledTimes(1)
+    expect(onOutcome.mock.calls).toEqual([['passed', 'totp']])
+  })
+
+  it('asks again, saying the code was refused, when Privy refuses it', async () => {
+    await startWithPrompt()
+    privyAsksForTheCheck()
+    await settled()
+    lastAsk().resolve({ method: 'totp', code: '000000' })
+    await settled()
+
+    const heldAgain = privyRefusesTheProof()
+    await settled()
+
+    expect(prompt.ask).toHaveBeenCalledTimes(2)
+    expect(lastAsk().refused).toBe(true)
+    expect(prompt.close).not.toHaveBeenCalled()
+    expect(onOutcome.mock.calls).toEqual([['failed', 'totp']])
+
+    lastAsk().resolve({ method: 'totp', code: '123456' })
+    await settled()
+    expect(heldAgain.resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ mfaMethod: 'totp', mfaCode: '123456' }),
+    )
+  })
+
+  it('fails the held wallet action at once when the user closes the prompt', async () => {
+    await startWithPrompt()
+    const held = privyAsksForTheCheck()
+    await settled()
+
+    lastAsk().reject(new Error('closed'))
+    await settled()
+
+    expect(held.resolve).not.toHaveBeenCalled()
+    expect(held.reject.mock.calls[0][0]).toMatchObject({ code: 'mfa_canceled' })
+    expect(prompt.close).toHaveBeenCalledTimes(1)
+    expect(onOutcome.mock.calls).toEqual([['cancelled', null]])
+  })
+
+  it('puts the prompt away when Privy gives up while it is open', async () => {
+    await startWithPrompt()
+    const held = privyAsksForTheCheck()
+    await settled()
+
+    // Five minutes without an answer: the SDK fails the action by itself.
+    submitPromise.current?.reject({ type: 'mfa_timeout' })
+    await settled()
+
+    expect(prompt.close).toHaveBeenCalledTimes(1)
+    expect(held.resolve).not.toHaveBeenCalled()
+    expect(onOutcome.mock.calls).toEqual([['failed', null]])
+  })
+
+  it('puts the prompt away when Privy gives up after a refused code', async () => {
+    await startWithPrompt()
+    privyAsksForTheCheck()
+    await settled()
+    lastAsk().resolve({ method: 'totp', code: '000000' })
+    await settled()
+
+    submitPromise.current?.reject({
+      type: 'mfa_verification_max_attempts_reached',
+    })
+    await settled()
+
+    expect(prompt.ask).toHaveBeenCalledTimes(1)
+    expect(prompt.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('answers with a passkey when the user picks it over a code', async () => {
+    prompt.methods.mockReturnValue(['passkey', 'totp'])
+    await startWithPrompt()
+    const held = privyAsksForTheCheck()
+    await settled()
+
+    lastAsk().resolve({ method: 'passkey' })
+    await settled()
+
+    expect(held.resolve).toHaveBeenCalledWith({
+      mfaMethod: 'passkey',
+      mfaCode: PROOF,
+      relyingParty: window.location.origin,
+    })
+  })
+
+  it("goes back to the prompt when the user dismisses the browser's passkey prompt", async () => {
+    prompt.methods.mockReturnValue(['passkey', 'totp'])
+    fake.passkeyAssertion.mockRejectedValue(new PasskeyCancelledError())
+    await startWithPrompt()
+    const held = privyAsksForTheCheck()
+    await settled()
+
+    lastAsk().resolve({ method: 'passkey' })
+    await settled()
+
+    // The user may still answer with a code: nothing has failed.
+    expect(prompt.ask).toHaveBeenCalledTimes(2)
+    expect(lastAsk().refused).toBe(false)
+    expect(held.reject).not.toHaveBeenCalled()
+    expect(prompt.close).not.toHaveBeenCalled()
+  })
+
+  it('fails the held wallet action when the passkey cannot be checked at all', async () => {
+    prompt.methods.mockReturnValue(['passkey', 'totp'])
+    fake.passkeyAssertion.mockRejectedValue(new Error('Failed to fetch'))
+    await startWithPrompt()
+    const held = privyAsksForTheCheck()
+    await settled()
+
+    lastAsk().resolve({ method: 'passkey' })
+    await settled()
+
+    expect(held.reject.mock.calls[0][0]).toMatchObject({
+      code: 'invalid_passkey_response',
+    })
+    expect(prompt.close).toHaveBeenCalledTimes(1)
+    expect(onOutcome.mock.calls).toEqual([['failed', 'passkey']])
   })
 })

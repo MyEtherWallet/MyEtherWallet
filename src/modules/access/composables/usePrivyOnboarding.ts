@@ -20,9 +20,10 @@ import { ToastType } from '@/types/notification'
 import { navigateTo } from '@/utils/navigateTo'
 
 /**
- * State machine for the Google / email login screens (MEW-2289). The state is
- * shared: the connect modal reads it for its header, the screens render from
- * it, and the OAuth callback route drives it after the Google redirect.
+ * State machine for the Google / email / passkey login screens (MEW-2289).
+ * The state is shared: the connect modal reads it for its header, the screens
+ * render from it, and the OAuth callback route drives it after the Google
+ * redirect.
  *
  * `run` identifies the current pass through the flow. Anything that awaits
  * compares its token afterwards, so closing the modal stops what was pending.
@@ -49,6 +50,7 @@ let resendTimer: ReturnType<typeof setInterval> | undefined
 const LOGGED_IN_WITHOUT_WALLET: OnboardingState[] = [
   'google.connected',
   'email.code.success',
+  'passkey.connected',
 ]
 const IDLE_STATES: OnboardingState[] = ['entry', 'existing_login', 'done']
 const CODE_ENTRY_STATES: OnboardingState[] = ['email.code', 'email.code.error']
@@ -210,7 +212,7 @@ export const usePrivyOnboarding = () => {
    *   wallet, from the wallet chooser's "Don't have a wallet? Sign Up". The
    *   user is past "Continue as" by then and asked to sign up, so a login
    *   still valid in the tab is not offered again. It is left as it is: the
-   *   next login ends it before it starts (see the auth store).
+   *   next login ends it as it is completed (see the auth store).
    */
   const enter = async ({
     offerExistingLogin = true,
@@ -407,6 +409,45 @@ export const usePrivyOnboarding = () => {
       startResendCooldown()
     })
 
+  /**
+   * Log in with a passkey. The browser asks for one, and Privy logs in the
+   * account it was added to. A passkey Privy does not know is an error:
+   * nothing here signs anyone up. Dismissing the browser's prompt leads back
+   * to the entry screen, and no login is ended by it.
+   */
+  const choosePasskey = (): Promise<void> =>
+    exclusive(async () => {
+      const token = run
+      track(OnboardingEvent.METHOD_SELECTED, { method: 'passkey' })
+      state.value = 'passkey.verifying'
+      let outcome: 'logged_in' | 'cancelled'
+      try {
+        // A proof given after this screen was left is not to be used.
+        outcome = await auth.loginWithPasskey(() => token === run)
+      } catch {
+        if (token !== run) return
+        track(OnboardingEvent.PASSKEY_FAILED, {
+          reason: auth.error ?? 'unknown',
+        })
+        fail('passkey')
+        return
+      }
+      if (token !== run) {
+        if (outcome === 'logged_in') dropStaleLogin()
+        return
+      }
+      if (outcome === 'cancelled') {
+        state.value = 'entry'
+        return
+      }
+      track(OnboardingEvent.LOGIN_SUCCEEDED, {
+        method: 'passkey',
+        isNew: auth.isNew,
+      })
+      state.value = 'passkey.connected'
+      await afterLogin(token, wait(CONNECTED_HOLD_MS))
+    })
+
   const chooseOptIn = (value: boolean): void => {
     auth.setOptIn(value)
     finish()
@@ -495,6 +536,7 @@ export const usePrivyOnboarding = () => {
     chooseEmail,
     submitCode,
     resendCode,
+    choosePasskey,
     chooseOptIn,
     back,
     retry,

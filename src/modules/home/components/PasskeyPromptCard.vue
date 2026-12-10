@@ -4,12 +4,21 @@
     :title="$t('homePage.passkeyPrompt.title')"
     @close="onDismiss"
   >
-    <div
-      class="flex items-center gap-3 rounded-12 bg-background-contrast-hover p-3"
-    >
-      <AppIcon name="shield-check" size="s" class="shrink-0" />
-      <p class="text-label-sm">{{ $t('homePage.passkeyPrompt.benefit') }}</p>
-    </div>
+    <!-- Figma 1963:166285: one box, two lines. -->
+    <ul class="flex flex-col gap-3 rounded-12 bg-background-contrast-hover p-3">
+      <li class="flex items-center gap-3">
+        <AppIcon name="face-id" size="s" class="shrink-0" />
+        <span class="text-label-sm">
+          {{ $t('homePage.passkeyPrompt.benefit_login') }}
+        </span>
+      </li>
+      <li class="flex items-center gap-3">
+        <AppIcon name="shield-check" size="s" class="shrink-0" />
+        <span class="text-label-sm">
+          {{ $t('homePage.passkeyPrompt.benefit') }}
+        </span>
+      </li>
+    </ul>
 
     <p v-if="failed" role="alert" class="text-center text-text-sm">
       {{ $t('homePage.passkeyPrompt.error') }}
@@ -33,8 +42,9 @@ import PasskeyFloatingCard from './PasskeyFloatingCard.vue'
 
 /**
  * Home's invitation to add a passkey, shown to a Privy account once its
- * wallet holds funds. A passkey guards the wallet's actions; it does not log
- * the user in, so the card promises no login.
+ * wallet holds funds. A passkey guards the wallet's actions and logs in to
+ * the account. It cannot make an account, so where the frame reads
+ * "Log in/Sign Up" the card says "Log in".
  */
 const authStore = useAuthStore()
 const { isVisible, awaitsActivation, dismiss } = usePasskeyPrompt()

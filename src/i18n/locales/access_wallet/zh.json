@@ -55,6 +55,7 @@
       "email_label": "电子邮箱",
       "email_placeholder": "you{'@'}email.com",
       "continue": "继续",
+      "passkey": "使用通行密钥登录",
       "protected_by": "安全保障：",
       "download_official": "下载 MEW 官方钱包",
       "ios_android": "iOS 和 Android",
@@ -126,6 +127,12 @@
         "connected_title": "已连接到 Google",
         "connected_description": "一切就绪！"
       },
+      "passkey": {
+        "verifying_title": "使用通行密钥登录",
+        "verifying_description": "请按照浏览器的提示，使用面容、指纹或设备 PIN 码。",
+        "connected_title": "已使用通行密钥登录",
+        "connected_description": "一切就绪！"
+      },
       "code": {
         "title": "输入确认码",
         "description": "请查看 {email} 中来自 Privy 的确认码",
@@ -155,11 +162,13 @@
       },
       "error": {
         "google_title": "无法连接到 Google",
+        "passkey_title": "无法使用此通行密钥登录",
         "timeout_title": "耗时比预期更长",
         "wallet_title": "无法设置你的钱包",
         "storage_title": "请启用 Cookie/存储以登录",
         "generic_title": "出了点问题",
         "description": "请重试，或改用钱包继续。",
+        "passkey_description": "请使用您已添加到账户的通行密钥。如需创建账户，请使用 Google 或电子邮箱注册。",
         "try_again": "重试",
         "use_wallet": "使用钱包继续",
         "send_code": "无法向该地址发送确认码",

@@ -101,6 +101,31 @@
         "label": "最高优先级",
         "description": "最有可能快速被确认"
       }
-    }
+    },
+    "code_checks": "验证码",
+    "code_checks_about": "添加验证码，在钱包签名或显示助记词之前进行验证。",
+    "code_check": {
+      "totp": "身份验证器应用",
+      "sms": "短信"
+    },
+    "code_check_on": "已开启",
+    "code_check_off": "未设置",
+    "set_up_code_check": "设置",
+    "remove_code_check": "移除{check}",
+    "remove_last_check": "这是您钱包唯一的验证方式。移除后将关闭验证。",
+    "code_check_error": "出了点问题，请重试。",
+    "code_check_not_started": "无法开始设置，请重试。",
+    "authenticator_scan": "使用身份验证器应用扫描此二维码，或手动输入设置密钥。",
+    "authenticator_key": "设置密钥",
+    "copy_authenticator_key": "复制设置密钥",
+    "authenticator_enter_code": "输入应用显示的 6 位验证码。",
+    "phone_number": "手机号码",
+    "phone_number_hint": "请包含国家/地区代码，例如 +1 415 555 2671。",
+    "send_code": "发送验证码",
+    "send_new_code": "发送新的验证码",
+    "sms_enter_code": "输入我们发送至 {phone} 的 6 位验证码。",
+    "sms_not_sent": "无法向此号码发送验证码。请检查后重试。",
+    "verification_code": "验证码",
+    "code_incorrect": "验证码不正确，请重试。"
   }
 }

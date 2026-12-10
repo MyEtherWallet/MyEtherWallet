@@ -101,6 +101,31 @@
         "label": "Máxima prioridad",
         "description": "La mayor probabilidad de confirmarse rápidamente"
       }
-    }
+    },
+    "code_checks": "Códigos de verificación",
+    "code_checks_about": "Añade un código como verificación antes de que tu billetera firme o muestre su frase de recuperación.",
+    "code_check": {
+      "totp": "Aplicación de autenticación",
+      "sms": "Mensaje de texto"
+    },
+    "code_check_on": "Activado",
+    "code_check_off": "Sin configurar",
+    "set_up_code_check": "Configurar",
+    "remove_code_check": "Quitar {check}",
+    "remove_last_check": "Esta es la única verificación de tu billetera. Al quitarla se desactiva la verificación.",
+    "code_check_error": "Algo salió mal. Inténtalo de nuevo.",
+    "code_check_not_started": "No pudimos iniciar la configuración. Inténtalo de nuevo.",
+    "authenticator_scan": "Escanea este código QR con tu aplicación de autenticación o introduce la clave de configuración a mano.",
+    "authenticator_key": "Clave de configuración",
+    "copy_authenticator_key": "Copiar clave de configuración",
+    "authenticator_enter_code": "Introduce el código de 6 dígitos que muestra tu aplicación.",
+    "phone_number": "Número de teléfono",
+    "phone_number_hint": "Incluye el código de tu país, por ejemplo +1 415 555 2671.",
+    "send_code": "Enviar código",
+    "send_new_code": "Enviar un código nuevo",
+    "sms_enter_code": "Introduce el código de 6 dígitos que enviamos al {phone}.",
+    "sms_not_sent": "No pudimos enviar un código a este número. Revísalo e inténtalo de nuevo.",
+    "verification_code": "Código de verificación",
+    "code_incorrect": "Código incorrecto. Inténtalo de nuevo."
   }
 }

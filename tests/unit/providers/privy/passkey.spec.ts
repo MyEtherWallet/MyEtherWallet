@@ -8,6 +8,10 @@ const fake = vi.hoisted(() => ({
       passkey: {
         generateRegistrationOptions: vi.fn(),
         linkWithPasskey: vi.fn(),
+        generateAuthenticationOptions: vi.fn(),
+        generateSignupOptions: vi.fn(),
+        loginWithPasskey: vi.fn(),
+        signupWithPasskey: vi.fn(),
       },
     },
     mfa: {
@@ -31,6 +35,7 @@ import {
   linkPasskey,
   PasskeyCancelledError,
   passkeyAssertion,
+  passkeyLoginProof,
   unlinkPasskey,
 } from '@/providers/privy/passkey'
 
@@ -222,5 +227,60 @@ describe('passkeyAssertion', () => {
     await expect(passkeyAssertion()).rejects.toBeInstanceOf(
       PasskeyCancelledError,
     )
+  })
+})
+
+describe('passkeyLoginProof', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    // No list of passkeys: nobody is logged in yet, so the browser offers
+    // whichever passkeys it holds for the site.
+    fake.privy.auth.passkey.generateAuthenticationOptions.mockResolvedValue({
+      options: {
+        challenge: 'bG9naW4',
+        rp_id: 'localhost',
+        timeout: 60000,
+        user_verification: 'required',
+      },
+      relying_party: 'https://localhost:8080',
+    })
+    fake.startAuthentication.mockResolvedValue(BROWSER_ASSERTION)
+  })
+
+  it("asks the browser for a passkey with Privy's login challenge, in the shape the browser takes", async () => {
+    await passkeyLoginProof()
+
+    expect(fake.startAuthentication).toHaveBeenCalledWith({
+      optionsJSON: {
+        challenge: 'bG9naW4',
+        rpId: 'localhost',
+        timeout: 60000,
+        userVerification: 'required',
+      },
+    })
+  })
+
+  it("returns the browser's answer as it is, with what Privy wants back beside it", async () => {
+    expect(await passkeyLoginProof()).toEqual({
+      assertion: BROWSER_ASSERTION,
+      challenge: 'bG9naW4',
+      relyingParty: 'https://localhost:8080',
+    })
+  })
+
+  it('reports a dismissed prompt as a cancellation', async () => {
+    fake.startAuthentication.mockRejectedValue(dismissed())
+
+    await expect(passkeyLoginProof()).rejects.toBeInstanceOf(
+      PasskeyCancelledError,
+    )
+  })
+
+  it('logs nobody in by itself, and never starts a sign-up', async () => {
+    await passkeyLoginProof()
+
+    expect(fake.privy.auth.passkey.loginWithPasskey).not.toHaveBeenCalled()
+    expect(fake.privy.auth.passkey.generateSignupOptions).not.toHaveBeenCalled()
+    expect(fake.privy.auth.passkey.signupWithPasskey).not.toHaveBeenCalled()
   })
 })

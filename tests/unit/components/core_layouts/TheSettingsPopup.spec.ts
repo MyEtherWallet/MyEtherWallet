@@ -133,6 +133,8 @@ const open = () =>
         AppTooltip: { template: '<span><slot /></span>' },
         // Reads the auth store's passkeys; it has its own spec.
         SettingsPasskeys: true,
+        // Reads the auth store's code checks; it has its own spec.
+        SettingsCodeChecks: true,
       },
     },
   })

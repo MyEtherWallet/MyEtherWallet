@@ -38,6 +38,7 @@
     </section>
 
     <settings-passkeys />
+    <settings-code-checks />
   </div>
 </template>
 
@@ -45,12 +46,13 @@
 import AppBtnIcon from '@/components/AppBtnIcon.vue'
 import AppCell from '@/components/cell/AppCell.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
+import SettingsCodeChecks from '@/components/core_layouts/settings/SettingsCodeChecks.vue'
 import SettingsPasskeys from '@/components/core_layouts/settings/SettingsPasskeys.vue'
 import type { LoginMethod } from '@/stores/authStore'
 
 /**
  * Settings › Login methods: how the connected Privy account logs in, and the
- * passkeys that guard its wallet.
+ * passkeys and code checks that guard its wallet.
  */
 defineProps<{
   /** How the account logged in; null while it is not known. */

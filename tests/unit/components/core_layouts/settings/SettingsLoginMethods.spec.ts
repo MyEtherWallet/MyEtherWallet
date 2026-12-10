@@ -18,7 +18,7 @@ const render = (props: {
     // The Passkeys section reads the auth store; it has its own spec.
     global: {
       mocks: { $t: (key: string) => key },
-      stubs: { SettingsPasskeys: true },
+      stubs: { SettingsPasskeys: true, SettingsCodeChecks: true },
     },
   })
 
@@ -59,5 +59,6 @@ describe('SettingsLoginMethods', () => {
     const w = render({ method: 'google', email: EMAIL })
 
     expect(w.findComponent({ name: 'SettingsPasskeys' }).exists()).toBe(true)
+    expect(w.findComponent({ name: 'SettingsCodeChecks' }).exists()).toBe(true)
   })
 })

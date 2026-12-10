@@ -76,6 +76,32 @@
     </template>
   </PrivyScreen>
 
+  <!-- Provisional: design has not drawn the passkey login yet. -->
+  <PrivyScreen
+    v-else-if="state === 'passkey.verifying' || state === 'passkey.connected'"
+    :title="
+      t(
+        state === 'passkey.connected'
+          ? 'access_wallet.social.passkey.connected_title'
+          : 'access_wallet.social.passkey.verifying_title',
+      )
+    "
+    :description="
+      t(
+        state === 'passkey.connected'
+          ? 'access_wallet.social.passkey.connected_description'
+          : 'access_wallet.social.passkey.verifying_description',
+      )
+    "
+  >
+    <template #icon>
+      <AppIconContainer
+        :icon="state === 'passkey.connected' ? 'check-circle' : 'face-id'"
+        :tone="state === 'passkey.connected' ? 'success' : 'info'"
+      />
+    </template>
+  </PrivyScreen>
+
   <PrivyEmailCode
     v-else-if="codeStatus"
     :email="email"
@@ -127,7 +153,13 @@
   <PrivyScreen
     v-else-if="state === 'error'"
     :title="t(ERROR_TITLE[errorKind ?? 'generic'])"
-    :description="t('access_wallet.social.error.description')"
+    :description="
+      t(
+        errorKind === 'passkey'
+          ? 'access_wallet.social.error.passkey_description'
+          : 'access_wallet.social.error.description',
+      )
+    "
   >
     <template #icon>
       <AppIconContainer icon="exclamation-circle" tone="error" />
@@ -154,9 +186,9 @@
 </template>
 
 <script setup lang="ts">
-// The Google / email login flow inside the connect modal's sign-up view
-// (MEW-2289). One screen per state of usePrivyOnboarding; the entry screen is
-// the existing AccessSignUp.
+// The Google / email / passkey login flow inside the connect modal's sign-up
+// view (MEW-2289). One screen per state of usePrivyOnboarding; the entry
+// screen is the existing AccessSignUp.
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -196,6 +228,7 @@ const {
   useDifferentAccount,
   chooseGoogle,
   chooseEmail,
+  choosePasskey,
   submitCode,
   resendCode,
   chooseOptIn,
@@ -224,6 +257,7 @@ const returnTo = (): string => {
 
 const onSignUp = (payload: SignUpPayload): void => {
   if (payload.method === 'google') void chooseGoogle(returnTo())
+  else if (payload.method === 'passkey') void choosePasskey()
   else void chooseEmail(payload.email)
 }
 
@@ -238,6 +272,7 @@ const codeStatus = computed(
 
 const ERROR_TITLE: Record<OnboardingError, string> = {
   google: 'access_wallet.social.error.google_title',
+  passkey: 'access_wallet.social.error.passkey_title',
   timeout: 'access_wallet.social.error.timeout_title',
   wallet: 'access_wallet.social.error.wallet_title',
   storage: 'access_wallet.social.error.storage_title',

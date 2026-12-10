@@ -70,9 +70,10 @@
       {{ $t('settings.passkey_error') }}
     </p>
 
+    <!-- 20px under the list (Figma 1963:158876): the section's 8px gap and 12 more. -->
     <app-base-button
       v-if="canAdd"
-      class="w-full"
+      class="mt-3 w-full"
       :is-loading="adding"
       :disabled="busy"
       @click="add"

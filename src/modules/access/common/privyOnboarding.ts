@@ -1,9 +1,9 @@
 /**
- * Shared values for the Google / email login flow (MEW-2289). Timings live
- * here in one place so design can tune them.
+ * Shared values for the Google / email / passkey login flow (MEW-2289).
+ * Timings live here in one place so design can tune them.
  */
 
-/** How long "Connected to Google" / "Success!" stays up before advancing. */
+/** How long "Connected to Google" / "Success!" / "Logged in" stays up before advancing. */
 export const CONNECTED_HOLD_MS = 1200
 /** Minimum time "Setting up your wallet…" shows, so it never flashes. */
 export const WALLET_SETUP_MIN_MS = 800
@@ -28,6 +28,8 @@ export type OnboardingState =
   | 'email.code'
   | 'email.code.error'
   | 'email.code.success'
+  | 'passkey.verifying'
+  | 'passkey.connected'
   | 'wallet.setup'
   | 'account.ready'
   | 'done'
@@ -35,4 +37,4 @@ export type OnboardingState =
 
 /** What went wrong, for the generic error screen. */
 export type OnboardingError =
-  'google' | 'timeout' | 'wallet' | 'storage' | 'generic'
+  'google' | 'passkey' | 'timeout' | 'wallet' | 'storage' | 'generic'

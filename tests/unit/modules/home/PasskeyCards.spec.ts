@@ -74,14 +74,16 @@ describe('PasskeyPromptCard', () => {
     expect(h.track).not.toHaveBeenCalled()
   })
 
-  it('asks the user to add a passkey, without promising a way to log in', () => {
+  // Figma 1963:166285 draws both lines. The first reads "Log in/Sign Up" in
+  // the frame; a passkey logs in and cannot sign up, so the string says so.
+  it('asks the user to add a passkey, for logging in and for safety', () => {
     h.isVisible.value = true
     const w = render()
 
     expect(w.text()).toContain('homePage.passkeyPrompt.title')
+    expect(w.text()).toContain('homePage.passkeyPrompt.benefit_login')
     expect(w.text()).toContain('homePage.passkeyPrompt.benefit')
     expect(button(w, 'homePage.passkeyPrompt.add')).toBeDefined()
-    expect(w.text().toLowerCase()).not.toContain('log in')
   })
 
   it('reports that it was shown, once', async () => {

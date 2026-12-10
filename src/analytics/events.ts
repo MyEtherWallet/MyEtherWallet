@@ -983,6 +983,7 @@ export const OnboardingEvent = {
   EMAIL_CODE_SENT: 'Onboarding_Email_Code_Sent',
   EMAIL_CODE_RESENT: 'Onboarding_Email_Code_Resent',
   EMAIL_CODE_FAILED: 'Onboarding_Email_Code_Failed',
+  PASSKEY_FAILED: 'Onboarding_Passkey_Failed',
   LOGIN_SUCCEEDED: 'Onboarding_Login_Succeeded',
   WALLET_PROVISIONED: 'Onboarding_Wallet_Provisioned',
   OPT_IN: 'Onboarding_Opt_In',
@@ -1005,6 +1006,14 @@ export const AccountSecurityEvent = {
   PASSKEY_CHECK_PASSED: 'Passkey_Check_Passed',
   PASSKEY_CHECK_FAILED: 'Passkey_Check_Failed',
   PASSKEY_CHECK_CANCELLED: 'Passkey_Check_Cancelled',
+  /** A text message or authenticator app check: `method` says which. */
+  CODE_CHECK_ADD_STARTED: 'Code_Check_Add_Started',
+  CODE_CHECK_ADD_SUCCEEDED: 'Code_Check_Add_Succeeded',
+  CODE_CHECK_ADD_FAILED: 'Code_Check_Add_Failed',
+  CODE_CHECK_REMOVED: 'Code_Check_Removed',
+  CODE_CHECK_PASSED: 'Code_Check_Passed',
+  CODE_CHECK_FAILED: 'Code_Check_Failed',
+  CODE_CHECK_CANCELLED: 'Code_Check_Cancelled',
   RECOVERY_PHRASE_OPENED: 'Recovery_Phrase_Opened',
   /** The user left Settings for the wallet export page. What happens there is not tracked. */
   RECOVERY_PHRASE_EXPORT_OPENED: 'Recovery_Phrase_Export_Opened',
@@ -1016,17 +1025,20 @@ export type AccountSecurityEvent =
 export type PasskeySource = 'settings' | 'home_prompt'
 
 /**
- * Never an email, address, Privy id, credential id or any part of a recovery
- * phrase (not even its length): none of those may reach analytics.
+ * Never an email, address, phone number, code, authenticator key, Privy id,
+ * credential id or any part of a recovery phrase (not even its length): none
+ * of those may reach analytics.
  */
 export type AccountSecurityPayload = {
   source?: PasskeySource
+  /** Which code check: a text message, or an authenticator app. */
+  method?: 'sms' | 'totp'
   reason?: string
 }
 
 /** Never an email, address or Privy id: none of those may reach analytics. */
 export type OnboardingPayload = {
-  method?: 'google' | 'email' | 'wallet'
+  method?: 'google' | 'email' | 'passkey' | 'wallet'
   reason?: string
   attempt?: number
   isNew?: boolean

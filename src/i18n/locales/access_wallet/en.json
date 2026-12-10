@@ -55,6 +55,7 @@
       "email_label": "Email",
       "email_placeholder": "you{'@'}email.com",
       "continue": "Continue",
+      "passkey": "Log in with a passkey",
       "protected_by": "Protected by",
       "download_official": "Download MEW Official wallets",
       "ios_android": "iOS & Android",
@@ -126,6 +127,12 @@
         "connected_title": "Connected to Google",
         "connected_description": "You're good to go!"
       },
+      "passkey": {
+        "verifying_title": "Log in with your passkey",
+        "verifying_description": "Follow your browser's prompt to use your face, fingerprint or device PIN.",
+        "connected_title": "Logged in with your passkey",
+        "connected_description": "You're good to go!"
+      },
       "code": {
         "title": "Enter confirmation code",
         "description": "Please check {email} for a code from Privy",
@@ -155,11 +162,13 @@
       },
       "error": {
         "google_title": "Couldn't connect to Google",
+        "passkey_title": "Couldn't log in with this passkey",
         "timeout_title": "Taking longer than expected",
         "wallet_title": "We couldn't set up your wallet",
         "storage_title": "Enable cookies/storage to sign in",
         "generic_title": "Something went wrong",
         "description": "Please try again, or continue with a wallet instead.",
+        "passkey_description": "Use a passkey you added to your account. To create an account, sign up with Google or email.",
         "try_again": "Try again",
         "use_wallet": "Continue with a wallet",
         "send_code": "We couldn't send a code to this address",

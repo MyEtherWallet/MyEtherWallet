@@ -33,7 +33,7 @@ vi.mock('@/providers/privy/passkey', () => ({
   PasskeyCancelledError: class extends Error {},
 }))
 vi.mock('@/providers/privy/mfaChallenge', () => ({
-  answerPasskeyChecks: () => {},
+  answerWalletChecks: () => {},
 }))
 vi.mock('@/modules/trade/composables', () => ({
   useMarketStatus: () => ({ isTradingRestrictedInRegion: { value: false } }),

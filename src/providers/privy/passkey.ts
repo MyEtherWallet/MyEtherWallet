@@ -10,9 +10,10 @@ import { privy } from './client'
 import type { PrivyUser } from './user'
 
 /**
- * Passkeys of a Privy account. A passkey here is wallet MFA: once enrolled,
- * Privy asks for it before the wallet signs or is exported. It is not a way
- * to log in.
+ * Passkeys of a Privy account. A passkey is wallet MFA: once enrolled, Privy
+ * asks for it before the wallet signs or is exported. It also logs in to the
+ * account it was added to. It never creates an account: there is no sign-up
+ * with a passkey here.
  *
  * Privy's SDK leaves the browser's passkey prompt to the app and speaks
  * snake_case, where the browser speaks camelCase; this module is the
@@ -32,6 +33,14 @@ type CredentialDescriptor = NonNullable<
 
 /** A passkey proof in the shape Privy's MFA check takes. */
 export type PasskeyProof = Exclude<MfaSubmitArgs['mfaCode'], string>
+
+/** A passkey proof to log in with, and what Privy wants back with it. */
+export type PasskeyLoginProof = {
+  /** The browser's answer as it is: the SDK converts it for a login itself. */
+  assertion: AuthenticationResponseJSON
+  challenge: string
+  relyingParty: string | undefined
+}
 
 /** The user dismissed the browser's passkey prompt, or left it unanswered. */
 export class PasskeyCancelledError extends Error {
@@ -171,4 +180,20 @@ export const passkeyAssertion = async (): Promise<PasskeyProof> => {
     startAuthentication({ optionsJSON: toRequestOptions(options) }),
   )
   return toProof(assertion)
+}
+
+/**
+ * Have the user prove a passkey of theirs, to log in with. Nobody is logged
+ * in yet, so the browser offers whichever passkeys it holds for the site.
+ * This logs nobody in: the proof goes to `privy.auth.passkey.loginWithPasskey`.
+ *
+ * @throws {PasskeyCancelledError} when the user dismisses the prompt
+ */
+export const passkeyLoginProof = async (): Promise<PasskeyLoginProof> => {
+  const { options, relying_party: relyingParty } =
+    await privy.auth.passkey.generateAuthenticationOptions()
+  const assertion = await prompted(() =>
+    startAuthentication({ optionsJSON: toRequestOptions(options) }),
+  )
+  return { assertion, challenge: options.challenge, relyingParty }
 }

@@ -101,6 +101,31 @@
         "label": "Highest priority",
         "description": "Highest chance of going through quickly"
       }
-    }
+    },
+    "code_checks": "Verification codes",
+    "code_checks_about": "Add a code as a check before your wallet signs or shows its recovery phrase.",
+    "code_check": {
+      "totp": "Authenticator app",
+      "sms": "Text message"
+    },
+    "code_check_on": "On",
+    "code_check_off": "Not set up",
+    "set_up_code_check": "Set up",
+    "remove_code_check": "Remove {check}",
+    "remove_last_check": "This is the only check on your wallet. Removing it turns the check off.",
+    "code_check_error": "Something went wrong. Please try again.",
+    "code_check_not_started": "We couldn't start the setup. Please try again.",
+    "authenticator_scan": "Scan this QR code with your authenticator app, or enter the setup key by hand.",
+    "authenticator_key": "Setup key",
+    "copy_authenticator_key": "Copy setup key",
+    "authenticator_enter_code": "Enter the 6-digit code your app shows.",
+    "phone_number": "Phone number",
+    "phone_number_hint": "Include your country code, for example +1 415 555 2671.",
+    "send_code": "Send code",
+    "send_new_code": "Send a new code",
+    "sms_enter_code": "Enter the 6-digit code we texted to {phone}.",
+    "sms_not_sent": "We couldn't send a code to this number. Check it and try again.",
+    "verification_code": "Verification code",
+    "code_incorrect": "Incorrect code. Try again."
   }
 }

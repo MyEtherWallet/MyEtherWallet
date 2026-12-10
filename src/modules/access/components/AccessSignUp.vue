@@ -55,6 +55,21 @@
             </AppBaseButton>
           </template>
         </AppInput>
+        <!-- Provisional: design has not drawn a passkey login on this screen
+             yet. A passkey logs in to an account that has one and cannot
+             make an account, so the create-a-wallet form does not offer it. -->
+        <AppBaseButton
+          v-if="offersPasskeyLogin"
+          data-testid="passkey"
+          type="secondary"
+          class="w-full"
+          @click="emit('sign-up', { method: 'passkey' })"
+        >
+          <span class="flex items-center justify-center gap-2">
+            <AppIcon name="face-id" size="s" />
+            {{ t('access_wallet.sign_up.passkey') }}
+          </span>
+        </AppBaseButton>
         <i18n-t
           keypath="access_wallet.social.terms"
           tag="p"
@@ -95,7 +110,9 @@
 
 <script lang="ts">
 export type SignUpPayload =
-  { method: 'google' } | { method: 'email'; email: string }
+  | { method: 'google' }
+  | { method: 'email'; email: string }
+  | { method: 'passkey' }
 </script>
 
 <script setup lang="ts">
@@ -111,18 +128,23 @@ import AccessDownloadWallets from './AccessDownloadWallets.vue'
 import SignUpWalletRow from './SignUpWalletRow.vue'
 import PrivyProtectedBy from './privy/PrivyProtectedBy.vue'
 import configs from '@/configs'
-import { privyWalletOffered } from '@/providers/privy/accountOffer'
+import {
+  passkeyLoginOffered,
+  privyWalletOffered,
+} from '@/providers/privy/accountOffer'
+import { passkeySupported } from '@/providers/privy/passkeySupport'
 import { useAccessStore } from '@/stores/accessStore'
 
 /**
- * Entry screen of the Google / email login (Figma Onboarding, Variant A). It
- * only reports what the user chose; PrivyFlow runs the login.
+ * Entry screen of the Google / email login (Figma Onboarding, Variant A),
+ * with logging in by passkey beside them. It only reports what the user
+ * chose; PrivyFlow runs the login.
  *
  * It has two forms. The one the dialog starts on has the wallet row. The one
  * opened from the chooser's "Don't have a wallet?" (`createWallet`, Figma
  * 3225:41509) offers the two MEW wallets to download in its place.
  */
-defineProps<{
+const props = defineProps<{
   /** Why the code could not be sent, shown under the email field. */
   emailError?: string
   /** Opened from "Don't have a wallet?": downloads instead of the wallet row. */
@@ -138,6 +160,16 @@ const accessStore = useAccessStore()
 const offersSocialLogin = computed(
   () =>
     !accessStore.selectedChain || privyWalletOffered(accessStore.selectedChain),
+)
+// A passkey belongs to an account made with Google or email, so it is offered
+// where they are, in a browser that has passkeys. Not to someone who came to
+// create a wallet: a passkey cannot sign up.
+const offersPasskeyLogin = computed(
+  () =>
+    !props.createWallet &&
+    offersSocialLogin.value &&
+    passkeyLoginOffered() &&
+    passkeySupported(),
 )
 
 const email = ref('')

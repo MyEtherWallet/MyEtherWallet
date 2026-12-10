@@ -23,6 +23,15 @@ const access = reactive({
 vi.mock('@/stores/accessStore', () => ({
   useAccessStore: () => access,
 }))
+// What the browser can do and what the app has switched on, as the test says.
+const passkey = reactive({ supported: true, loginOffered: true })
+vi.mock('@/providers/privy/passkeySupport', () => ({
+  passkeySupported: () => passkey.supported,
+}))
+vi.mock('@/providers/privy/accountOffer', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/providers/privy/accountOffer')>()),
+  passkeyLoginOffered: () => passkey.loginOffered,
+}))
 // The wallet row has its own spec; here it only needs to be present.
 vi.mock('@/modules/access/components/SignUpWalletRow.vue', () => ({
   default: {
@@ -59,6 +68,8 @@ const mountSignUp = (props: Record<string, unknown> = {}) => {
 }
 beforeEach(() => {
   access.selectedChain = { type: 'EVM' }
+  passkey.supported = true
+  passkey.loginOffered = true
 })
 afterEach(() => wrapper?.unmount())
 
@@ -108,6 +119,43 @@ describe('AccessSignUp', () => {
     const w = mountSignUp({ emailError: 'We could not send a code' })
 
     expect(w.text()).toContain('We could not send a code')
+  })
+
+  describe('logging in with a passkey', () => {
+    const passkeyBtn = (w: VueWrapper) => w.find('[data-testid="passkey"]')
+
+    it('is offered beside Google and email, and reports the choice', async () => {
+      const w = mountSignUp()
+
+      await passkeyBtn(w).trigger('click')
+
+      expect(w.emitted('sign-up')?.[0]).toEqual([{ method: 'passkey' }])
+    })
+
+    // A passkey logs in to an account that has one; it cannot make an account.
+    it('is not offered to someone who came to create a wallet', () => {
+      const w = mountSignUp({ createWallet: true })
+
+      expect(passkeyBtn(w).exists()).toBe(false)
+    })
+
+    it('is not offered in a browser that has no passkeys', () => {
+      passkey.supported = false
+
+      expect(passkeyBtn(mountSignUp()).exists()).toBe(false)
+    })
+
+    it('is not offered while passkey login is switched off', () => {
+      passkey.loginOffered = false
+
+      expect(passkeyBtn(mountSignUp()).exists()).toBe(false)
+    })
+
+    it('is not offered on a network the account has no wallet on', () => {
+      access.selectedChain = { type: 'SOLANA', name: 'SOLANA' }
+
+      expect(passkeyBtn(mountSignUp()).exists()).toBe(false)
+    })
   })
 
   it('offers the wallet row next to the Google/email login', () => {

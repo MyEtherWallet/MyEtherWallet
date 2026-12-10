@@ -10,6 +10,7 @@ const fake = vi.hoisted(() => ({
       logout: vi.fn(),
       email: { sendCode: vi.fn(), loginWithCode: vi.fn() },
       oauth: { generateURL: vi.fn(), loginWithCode: vi.fn() },
+      passkey: { loginWithPasskey: vi.fn() },
     },
     embeddedWallet: { create: vi.fn(), getEthereumProvider: vi.fn() },
     mfa: { clearMfa: vi.fn() },
@@ -29,9 +30,15 @@ const fake = vi.hoisted(() => ({
   trackOnboardingEvent: vi.fn(),
   trackAccountSecurityEvent: vi.fn(),
   linkPasskey: vi.fn(),
+  passkeyLoginProof: vi.fn(),
   enrollPasskeys: vi.fn(),
   unlinkPasskey: vi.fn(),
-  answerPasskeyChecks: vi.fn(),
+  answerWalletChecks: vi.fn(),
+  beginSmsCheck: vi.fn(),
+  confirmSmsCheck: vi.fn(),
+  beginAuthenticatorCheck: vi.fn(),
+  confirmAuthenticatorCheck: vi.fn(),
+  removeCodeCheck: vi.fn(),
   createBitcoinWallet: vi.fn(),
   bitcoinHashSigner: vi.fn(),
   subscribeToEmailUpdates: vi.fn(),
@@ -95,12 +102,21 @@ vi.mock('@/providers/bitcoin/privyBitcoinWallet', () => ({
 }))
 vi.mock('@/providers/privy/passkey', () => ({
   linkPasskey: fake.linkPasskey,
+  passkeyLoginProof: fake.passkeyLoginProof,
   enrollPasskeys: fake.enrollPasskeys,
   unlinkPasskey: fake.unlinkPasskey,
   PasskeyCancelledError,
 }))
 vi.mock('@/providers/privy/mfaChallenge', () => ({
-  answerPasskeyChecks: fake.answerPasskeyChecks,
+  answerWalletChecks: fake.answerWalletChecks,
+}))
+vi.mock('@/providers/privy/codeChecks', () => ({
+  beginSmsCheck: fake.beginSmsCheck,
+  confirmSmsCheck: fake.confirmSmsCheck,
+  beginAuthenticatorCheck: fake.beginAuthenticatorCheck,
+  confirmAuthenticatorCheck: fake.confirmAuthenticatorCheck,
+  removeCodeCheck: fake.removeCodeCheck,
+  sendSmsCheckCode: vi.fn(),
 }))
 // The requests to MEW's email service; they have their own spec.
 vi.mock('@/utils/emailUpdates', () => ({
@@ -120,6 +136,7 @@ vi.mock('@/modules/access/common/walletConfigs', () => ({
   WalletConfigType: { SOFTWARE: 'software' },
 }))
 
+import { useWalletCheckStore } from '@/stores/walletCheckStore'
 import { useAuthStore } from '@/stores/authStore'
 import PrivyWallet from '@/providers/ethereum/privyWallet'
 
@@ -433,6 +450,128 @@ describe('authStore', () => {
       ).rejects.toThrow('Invalid code')
 
       expect(store.error).toBe('invalid_credentials')
+    })
+  })
+
+  describe('passkey login', () => {
+    /** What the passkey module hands over once the user has proven a passkey. */
+    const PROOF = {
+      assertion: { id: 'bmV3', rawId: 'bmV3', type: 'public-key' },
+      challenge: 'bG9naW4',
+      relyingParty: 'https://localhost:8080',
+    }
+    const userWithPasskey = userWith([
+      emailAccount,
+      walletAccount,
+      passkeyAccount('cred-a', true),
+    ])
+
+    beforeEach(() => {
+      fake.passkeyLoginProof.mockReset().mockResolvedValue(PROOF)
+      fake.privy.auth.passkey.loginWithPasskey.mockResolvedValue({
+        user: userWithPasskey,
+        is_new_user: false,
+      })
+    })
+
+    it('logs in to the account the passkey belongs to, without creating a wallet at login', async () => {
+      const store = useAuthStore()
+
+      const outcome = await store.loginWithPasskey()
+
+      expect(fake.privy.auth.passkey.loginWithPasskey).toHaveBeenCalledWith(
+        PROOF.assertion,
+        PROOF.challenge,
+        PROOF.relyingParty,
+        NO_WALLET_AT_LOGIN,
+      )
+      expect(outcome).toBe('logged_in')
+      expect(store.status).toBe('authenticated')
+      expect(store.hasWallet).toBe(true)
+      expect(store.email).toBe('ada@example.com')
+    })
+
+    // The passkey is listed with the account's passkeys; "how you log in" in
+    // Settings stays the email or Google login the account was made with.
+    it('keeps naming the email login as how the account logs in', async () => {
+      const store = useAuthStore()
+
+      await store.loginWithPasskey()
+
+      expect(store.loginMethod).toBe('email')
+    })
+
+    it('logs nobody in when the user dismisses the browser prompt', async () => {
+      fake.passkeyLoginProof.mockRejectedValue(new PasskeyCancelledError())
+      const store = useAuthStore()
+
+      const outcome = await store.loginWithPasskey()
+
+      expect(outcome).toBe('cancelled')
+      expect(fake.privy.auth.passkey.loginWithPasskey).not.toHaveBeenCalled()
+      expect(store.status).toBe('anonymous')
+      expect(store.error).toBeNull()
+    })
+
+    it('leaves a login still valid in the tab alone when the prompt is dismissed', async () => {
+      holdLogin(userWithWallet)
+      fake.passkeyLoginProof.mockRejectedValue(new PasskeyCancelledError())
+
+      await useAuthStore().loginWithPasskey()
+
+      expect(fake.privy.auth.logout).not.toHaveBeenCalled()
+    })
+
+    it('logs out a login still valid in the tab once the passkey is proven, before it logs in', async () => {
+      holdLogin(userWithWallet)
+
+      await useAuthStore().loginWithPasskey()
+
+      expect(fake.privy.auth.logout).toHaveBeenCalledTimes(1)
+      const loggedOut = fake.privy.auth.logout.mock.invocationCallOrder[0]
+      expect(fake.passkeyLoginProof.mock.invocationCallOrder[0]).toBeLessThan(
+        loggedOut,
+      )
+      expect(loggedOut).toBeLessThan(
+        fake.privy.auth.passkey.loginWithPasskey.mock.invocationCallOrder[0],
+      )
+    })
+
+    // The screen that asked was left while the browser's prompt was up.
+    it('does nothing with a proof that is no longer wanted', async () => {
+      holdLogin(userWithWallet)
+      const store = useAuthStore()
+
+      const outcome = await store.loginWithPasskey(() => false)
+
+      expect(outcome).toBe('cancelled')
+      expect(fake.privy.auth.logout).not.toHaveBeenCalled()
+      expect(fake.privy.auth.passkey.loginWithPasskey).not.toHaveBeenCalled()
+    })
+
+    it('records the error code when Privy refuses the passkey', async () => {
+      fake.privy.auth.passkey.loginWithPasskey.mockRejectedValue(
+        Object.assign(new Error('Unknown passkey'), {
+          code: 'invalid_credentials',
+        }),
+      )
+      const store = useAuthStore()
+
+      await expect(store.loginWithPasskey()).rejects.toThrow('Unknown passkey')
+
+      expect(store.error).toBe('invalid_credentials')
+      expect(store.status).toBe('anonymous')
+    })
+
+    it('records the error code when the prompt itself fails', async () => {
+      fake.passkeyLoginProof.mockRejectedValue(
+        Object.assign(new Error('offline'), { code: 'network_error' }),
+      )
+      const store = useAuthStore()
+
+      await expect(store.loginWithPasskey()).rejects.toThrow('offline')
+
+      expect(store.error).toBe('network_error')
     })
   })
 
@@ -1223,7 +1362,7 @@ describe('authStore', () => {
     it("starts answering Privy's passkey checks as soon as the SDK is loaded", async () => {
       await loggedInStore(userWithWallet)
 
-      expect(fake.answerPasskeyChecks).toHaveBeenCalled()
+      expect(fake.answerWalletChecks).toHaveBeenCalled()
     })
 
     it("lists the account's passkeys, and whether each one is in use as the check", async () => {
@@ -1434,6 +1573,234 @@ describe('authStore', () => {
           { source: 'home_prompt', reason: 'failed_to_create_passkey' },
         ],
       ])
+    })
+  })
+
+  describe('code checks (text message and authenticator app)', () => {
+    const withChecks = (...types: string[]) => ({
+      ...userWithWallet,
+      mfa_methods: types.map(type => ({ type, verified_at: 1 })),
+    })
+    const SETUP = { authUrl: 'otpauth://totp/MEW?secret=ABC', secret: 'ABC' }
+    /** Everything sent to analytics, as one string to search. */
+    const tracked = () =>
+      JSON.stringify(fake.trackAccountSecurityEvent.mock.calls)
+
+    beforeEach(() => {
+      fake.beginSmsCheck.mockResolvedValue(undefined)
+      fake.confirmSmsCheck.mockResolvedValue(undefined)
+      fake.beginAuthenticatorCheck.mockResolvedValue(SETUP)
+      fake.confirmAuthenticatorCheck.mockResolvedValue(undefined)
+      fake.removeCodeCheck.mockResolvedValue(undefined)
+    })
+
+    it("lists the account's checks", async () => {
+      const store = await loggedInStore(withChecks('sms', 'totp'))
+
+      expect(store.walletChecks).toEqual(['totp', 'sms'])
+    })
+
+    it('has a code sent to the number typed, as Privy takes it', async () => {
+      const store = await loggedInStore(userWithWallet)
+
+      await store.beginSmsCheck('+1 (415) 555-2671')
+
+      expect(fake.beginSmsCheck).toHaveBeenCalledWith('+14155552671')
+    })
+
+    it('sends nothing for what is not a phone number', async () => {
+      const store = await loggedInStore(userWithWallet)
+
+      await expect(store.beginSmsCheck('415 555')).rejects.toMatchObject({
+        code: 'invalid_phone_number',
+      })
+
+      expect(fake.beginSmsCheck).not.toHaveBeenCalled()
+      expect(store.error).toBe('invalid_phone_number')
+    })
+
+    it('adds the number with its code and shows the account with the check', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.privy.user.get.mockResolvedValue({ user: withChecks('sms') })
+
+      await store.confirmCodeCheck({
+        method: 'sms',
+        phoneNumber: '+1 415 555 2671',
+        code: '123456',
+      })
+
+      expect(fake.confirmSmsCheck).toHaveBeenCalledWith(
+        '+14155552671',
+        '123456',
+      )
+      expect(store.walletChecks).toEqual(['sms'])
+      expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
+        'Code_Check_Add_Succeeded',
+        { method: 'sms' },
+      )
+    })
+
+    it('never sends the phone number or a code to analytics', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.privy.user.get.mockResolvedValue({ user: withChecks('sms') })
+
+      await store.beginSmsCheck('+1 415 555 2671')
+      await store.confirmCodeCheck({
+        method: 'sms',
+        phoneNumber: '+1 415 555 2671',
+        code: '123456',
+      })
+
+      expect(tracked()).not.toMatch(/415|2671|123456/)
+    })
+
+    it('gets what the authenticator app is set up with', async () => {
+      const store = await loggedInStore(userWithWallet)
+
+      await expect(store.beginAuthenticatorCheck()).resolves.toEqual(SETUP)
+
+      expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
+        'Code_Check_Add_Started',
+        { method: 'totp' },
+      )
+      expect(tracked()).not.toContain('ABC')
+    })
+
+    it('adds the authenticator app with a code it shows', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.privy.user.get.mockResolvedValue({ user: withChecks('totp') })
+
+      await store.confirmCodeCheck({ method: 'totp', code: '654321' })
+
+      expect(fake.confirmAuthenticatorCheck).toHaveBeenCalledWith('654321')
+      expect(store.walletChecks).toEqual(['totp'])
+    })
+
+    it('adds nothing, and says why to analytics, when Privy refuses the code', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.confirmAuthenticatorCheck.mockRejectedValue(
+        Object.assign(new Error('wrong'), { code: 'invalid_mfa_code' }),
+      )
+
+      await expect(
+        store.confirmCodeCheck({ method: 'totp', code: '000000' }),
+      ).rejects.toThrow('wrong')
+
+      expect(store.walletChecks).toEqual([])
+      expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
+        'Code_Check_Add_Failed',
+        { method: 'totp', reason: 'invalid_mfa_code' },
+      )
+    })
+
+    it('removes a check and shows the account without it', async () => {
+      const store = await loggedInStore(withChecks('totp', 'sms'))
+      fake.privy.user.get.mockResolvedValue({ user: withChecks('sms') })
+
+      await store.removeCodeCheck('totp')
+
+      expect(fake.removeCodeCheck).toHaveBeenCalledWith('totp')
+      expect(store.walletChecks).toEqual(['sms'])
+      expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
+        'Code_Check_Removed',
+        { method: 'totp' },
+      )
+    })
+
+    it('does not bring a login back when a check is added after it ended', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.privy.user.get.mockResolvedValue({ user: withChecks('totp') })
+      let finish: () => void = () => undefined
+      fake.confirmAuthenticatorCheck.mockImplementation(
+        () => new Promise<void>(resolve => (finish = resolve)),
+      )
+      const adding = store.confirmCodeCheck({ method: 'totp', code: '654321' })
+      await vi.waitFor(() =>
+        expect(fake.confirmAuthenticatorCheck).toHaveBeenCalled(),
+      )
+
+      await store.useDifferentAccount()
+      finish()
+      await expect(adding).rejects.toThrow()
+
+      expect(store.status).toBe('anonymous')
+      expect(store.user).toBeNull()
+      expect(tracked()).not.toContain('Code_Check_Add_Succeeded')
+    })
+
+    describe("answering Privy's check", () => {
+      type Prompt = {
+        methods: () => string[]
+        ask: (request: {
+          methods: string[]
+          refused: boolean
+        }) => Promise<unknown>
+        close: () => void
+      }
+      const handedToPrivy = () =>
+        fake.answerWalletChecks.mock.calls[0] as [
+          (outcome: string, method: string | null) => void,
+          Prompt,
+        ]
+
+      it("names the logged-in account's checks when Privy asks", async () => {
+        await loggedInStore(withChecks('passkey', 'sms'))
+
+        expect(handedToPrivy()[1].methods()).toEqual(['passkey', 'sms'])
+      })
+
+      it("asks through the app's prompt, and puts it away after", async () => {
+        await loggedInStore(withChecks('totp'))
+        const [, prompt] = handedToPrivy()
+        const prompted = useWalletCheckStore()
+
+        void prompt.ask({ methods: ['totp'], refused: false }).catch(() => {})
+        expect(prompted.isOpen).toBe(true)
+
+        prompt.close()
+        expect(prompted.isOpen).toBe(false)
+      })
+
+      it.each([
+        ['passed', 'Code_Check_Passed'],
+        ['failed', 'Code_Check_Failed'],
+        ['cancelled', 'Code_Check_Cancelled'],
+      ])(
+        'counts a code check that %s, with its kind',
+        async (outcome, event) => {
+          await loggedInStore(withChecks('totp'))
+
+          handedToPrivy()[0](outcome, 'totp')
+
+          expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
+            event,
+            {
+              method: 'totp',
+            },
+          )
+        },
+      )
+
+      it('counts a prompt closed before any answer as a cancelled code check', async () => {
+        await loggedInStore(withChecks('totp'))
+
+        handedToPrivy()[0]('cancelled', null)
+
+        expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
+          'Code_Check_Cancelled',
+          undefined,
+        )
+      })
+
+      it('still counts a passkey check as one', async () => {
+        await loggedInStore(withChecks('passkey'))
+
+        handedToPrivy()[0]('passed', 'passkey')
+
+        expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
+          'Passkey_Check_Passed',
+        )
+      })
     })
   })
 

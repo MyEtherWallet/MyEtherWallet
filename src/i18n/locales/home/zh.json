@@ -2,6 +2,7 @@
   "homePage": {
     "passkeyPrompt": {
       "title": "添加通行密钥以保护您的账户",
+      "benefit_login": "使用面容或指纹登录",
       "benefit": "没有会丢失或泄露的密码",
       "add": "添加通行密钥",
       "error": "出了点问题，请重试。"

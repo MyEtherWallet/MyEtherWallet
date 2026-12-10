@@ -228,6 +228,24 @@
     "code_input": {
       "label": "Confirmation code",
       "digit_label": "Digit {index} of {total}"
+    },
+    "wallet_check": {
+      "title": "Confirm it's you",
+      "choose": "Choose how to confirm.",
+      "method": {
+        "passkey": "Passkey",
+        "totp": "Authenticator app",
+        "sms": "Text message"
+      },
+      "passkey_description": "Follow your browser's prompt to use your passkey.",
+      "totp_description": "Enter the 6-digit code from your authenticator app.",
+      "sms_description": "Enter the 6-digit code we texted to your phone.",
+      "sms_not_sent": "We couldn't send your code. Try sending a new one.",
+      "send_new_code": "Send a new code",
+      "incorrect": "Incorrect code. Try again.",
+      "refused": "That didn't work. Try again.",
+      "another": "Use another method",
+      "code_label": "Verification code"
     }
   },
   "deposit": "Deposit",

@@ -228,6 +228,24 @@
     "code_input": {
       "label": "确认码",
       "digit_label": "第 {index} 位，共 {total} 位"
+    },
+    "wallet_check": {
+      "title": "确认是您本人",
+      "choose": "请选择确认方式。",
+      "method": {
+        "passkey": "通行密钥",
+        "totp": "身份验证器应用",
+        "sms": "短信"
+      },
+      "passkey_description": "请按照浏览器的提示使用通行密钥。",
+      "totp_description": "输入身份验证器应用中的 6 位验证码。",
+      "sms_description": "输入我们发送到您手机的 6 位验证码。",
+      "sms_not_sent": "无法发送验证码。请尝试发送新的验证码。",
+      "send_new_code": "发送新的验证码",
+      "incorrect": "验证码不正确，请重试。",
+      "refused": "未成功，请重试。",
+      "another": "使用其他方式",
+      "code_label": "验证码"
     }
   },
   "deposit": "充值",

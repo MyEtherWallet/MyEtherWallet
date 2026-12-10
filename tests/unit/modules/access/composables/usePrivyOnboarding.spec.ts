@@ -77,6 +77,7 @@ describe('usePrivyOnboarding', () => {
       completeOAuth: vi.fn(async () => undefined),
       sendEmailCode: vi.fn(async () => undefined),
       loginWithEmailCode: vi.fn(async () => undefined),
+      loginWithPasskey: vi.fn(async () => 'cancelled'),
       provisionWallet: vi.fn(async () => undefined),
       setOptIn: vi.fn(),
     })
@@ -570,6 +571,171 @@ describe('usePrivyOnboarding', () => {
       flow.back()
 
       expect(flow.state.value).toBe('entry')
+    })
+  })
+
+  describe('passkey', () => {
+    /** The passkey is proven and Privy logs its account in. */
+    const passkeyLogsIn = (hasWallet = true) => {
+      mocked('loginWithPasskey').mockImplementation(async () => {
+        fake.auth.status = 'authenticated'
+        fake.auth.hasWallet = hasWallet
+        fake.auth.isNew = false
+        return 'logged_in'
+      })
+    }
+    /** The store's question to the flow: is this login still wanted? */
+    const stillWanted = (): boolean =>
+      (mocked('loginWithPasskey').mock.calls[0][0] as () => boolean)()
+
+    it('shows the passkey screen while the browser asks for the passkey', async () => {
+      mocked('loginWithPasskey').mockReturnValue(new Promise(() => undefined))
+
+      void flow.choosePasskey()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(flow.state.value).toBe('passkey.verifying')
+      expect(flow.busy.value).toBe(true)
+    })
+
+    it('connects the wallet of the account the passkey logs in to, and finishes', async () => {
+      passkeyLogsIn()
+
+      const pending = flow.choosePasskey()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(flow.state.value).toBe('passkey.connected')
+      await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+      await pending
+
+      expect(fake.auth.provisionWallet).toHaveBeenCalledTimes(1)
+      expect(flow.state.value).toBe('done')
+      expect(fake.access.closeAccessDialog).toHaveBeenCalledTimes(1)
+    })
+
+    it('counts the choice and the login as a passkey one', async () => {
+      passkeyLogsIn()
+
+      const pending = flow.choosePasskey()
+      await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+      await pending
+
+      expect(fake.track).toHaveBeenCalledWith('Onboarding_Method_Selected', {
+        method: 'passkey',
+      })
+      expect(fake.track).toHaveBeenCalledWith('Onboarding_Login_Succeeded', {
+        method: 'passkey',
+        isNew: false,
+      })
+    })
+
+    it('goes back to the entry screen when the user dismisses the prompt', async () => {
+      await flow.choosePasskey()
+
+      expect(flow.state.value).toBe('entry')
+      expect(flow.errorKind.value).toBeNull()
+      expect(events()).not.toContain('Onboarding_Login_Succeeded')
+      expect(events()).not.toContain('Onboarding_Passkey_Failed')
+      expect(fake.auth.provisionWallet).not.toHaveBeenCalled()
+    })
+
+    it('ends no login when the user dismisses the prompt', async () => {
+      await flow.choosePasskey()
+
+      expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+    })
+
+    it('shows the passkey error when Privy does not know the passkey', async () => {
+      mocked('loginWithPasskey').mockImplementation(async () => {
+        fake.auth.error = 'invalid_credentials'
+        throw coded('invalid_credentials')
+      })
+
+      await flow.choosePasskey()
+
+      expect(flow.state.value).toBe('error')
+      expect(flow.errorKind.value).toBe('passkey')
+      expect(fake.track).toHaveBeenCalledWith('Onboarding_Passkey_Failed', {
+        reason: 'invalid_credentials',
+      })
+    })
+
+    it('starts over from the entry screen on "Try again"', async () => {
+      mocked('loginWithPasskey').mockRejectedValue(coded('invalid_credentials'))
+      await flow.choosePasskey()
+
+      await flow.retry()
+
+      expect(flow.state.value).toBe('entry')
+    })
+
+    it('has no back arrow on its screens', async () => {
+      mocked('loginWithPasskey').mockReturnValue(new Promise(() => undefined))
+
+      void flow.choosePasskey()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(flow.backTarget.value).toBeNull()
+    })
+
+    describe('when the modal is closed', () => {
+      it('tells the store the passkey is no longer wanted while the prompt is up', async () => {
+        const proving = deferred<'logged_in' | 'cancelled'>()
+        mocked('loginWithPasskey').mockReturnValue(proving.promise)
+        const pending = flow.choosePasskey()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(stillWanted()).toBe(true)
+
+        await flow.cancel()
+
+        expect(stillWanted()).toBe(false)
+        proving.resolve('cancelled')
+        await pending
+        expect(flow.state.value).toBe('entry')
+        expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+      })
+
+      it('drops a login that was made all the same', async () => {
+        const proving = deferred<'logged_in' | 'cancelled'>()
+        mocked('loginWithPasskey').mockReturnValue(proving.promise)
+        const pending = flow.choosePasskey()
+        await vi.advanceTimersByTimeAsync(0)
+        await flow.cancel()
+
+        proving.resolve('logged_in')
+        await pending
+
+        expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
+        expect(fake.auth.provisionWallet).not.toHaveBeenCalled()
+        expect(flow.state.value).toBe('entry')
+      })
+
+      it('drops a passkey login whose wallet was never connected', async () => {
+        passkeyLogsIn()
+        const pending = flow.choosePasskey()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(flow.state.value).toBe('passkey.connected')
+
+        await flow.cancel()
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+        await pending
+
+        expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
+        expect(flow.state.value).toBe('entry')
+      })
+
+      it('says nothing of a failure that comes after', async () => {
+        const proving = deferred<'logged_in' | 'cancelled'>()
+        mocked('loginWithPasskey').mockReturnValue(proving.promise)
+        const pending = flow.choosePasskey()
+        await vi.advanceTimersByTimeAsync(0)
+        await flow.cancel()
+
+        proving.reject(coded('network_error'))
+        await pending
+
+        expect(flow.state.value).toBe('entry')
+        expect(events()).not.toContain('Onboarding_Passkey_Failed')
+      })
     })
   })
 

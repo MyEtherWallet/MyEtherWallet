@@ -12,6 +12,9 @@
     <module-toast />
     <module-access-wallet v-if="isLoadingComplete" :aria-selected="true" />
     <module-create-wallet v-if="isLoadingComplete" :aria-selected="true" />
+    <!-- Asks a Privy account for its check (a code, or a passkey) over
+         whatever started the wallet request. -->
+    <wallet-check-dialog v-if="isLoadingComplete" />
     <the-gdpr-banner v-if="isLoadingComplete" :aria-hidden="isAreaHidden" />
     <app-mew-wallet-banner v-if="false" />
   </div>
@@ -20,6 +23,7 @@
 <script setup lang="ts">
 import TheAppLayout from '@components/core_layouts/TheAppLayout.vue'
 import TheGdprBanner from '@components/core_layouts/TheGdprBanner.vue'
+import WalletCheckDialog from '@components/core_layouts/WalletCheckDialog.vue'
 import ModuleToast from './modules/toast/ModuleToast.vue'
 import { useFetchMewApi } from '@/composables/useFetchMewApi'
 import { type ChainsRaw, type TokenBalancesRaw } from '@/mew_api/types'

@@ -14,12 +14,25 @@ import {
   privyWalletOffered,
   type PrivyNetwork,
 } from '@/providers/privy/accountOffer'
+import type { AuthenticatorSetup } from '@/providers/privy/codeChecks'
+import type {
+  WalletCheckOutcome,
+  WalletCheckPrompt,
+} from '@/providers/privy/mfaChallenge'
+import type { PasskeyLoginProof } from '@/providers/privy/passkey'
 import { passkeysOf } from '@/providers/privy/passkeyList'
+import { phoneNumberOf } from '@/providers/privy/phoneNumber'
 import { tabHoldsPrivyData } from '@/providers/privy/tabStorage'
 import type { PrivySession, PrivyUser } from '@/providers/privy/user'
+import {
+  walletChecksOf,
+  type CodeCheckMethod,
+  type WalletCheckMethod,
+} from '@/providers/privy/walletCheckList'
 import { WalletType, type HexPrefixedString } from '@/providers/types'
 import { ROUTES_AUTH } from '@/router/routeNames'
 import { useChainsStore } from '@/stores/chainsStore'
+import { useWalletCheckStore } from '@/stores/walletCheckStore'
 import { useWalletStore } from '@/stores/walletStore'
 import {
   isSubscribedToEmailUpdates,
@@ -49,14 +62,16 @@ const NO_WALLET_AT_LOGIN = {
  * out of the startup bundle, and initialized before it is handed out.
  */
 const importPrivy = async () => {
-  const [client, users, bitcoin, iframe, passkey, mfa] = await Promise.all([
-    import('@/providers/privy/client'),
-    import('@/providers/privy/user'),
-    import('@/providers/privy/bitcoinWallet'),
-    import('@/providers/privy/walletIframe'),
-    import('@/providers/privy/passkey'),
-    import('@/providers/privy/mfaChallenge'),
-  ])
+  const [client, users, bitcoin, iframe, passkey, mfa, codes] =
+    await Promise.all([
+      import('@/providers/privy/client'),
+      import('@/providers/privy/user'),
+      import('@/providers/privy/bitcoinWallet'),
+      import('@/providers/privy/walletIframe'),
+      import('@/providers/privy/passkey'),
+      import('@/providers/privy/mfaChallenge'),
+      import('@/providers/privy/codeChecks'),
+    ])
   return {
     privy: client.privy,
     ready: client.privyReady,
@@ -65,6 +80,7 @@ const importPrivy = async () => {
     ...iframe,
     ...passkey,
     ...mfa,
+    ...codes,
   }
 }
 type PrivyModules = Awaited<ReturnType<typeof importPrivy>>
@@ -74,17 +90,50 @@ let loadedModules: PrivyModules | undefined
 const loadPrivy = async (): Promise<PrivyModules> => {
   loadedModules = await importPrivy()
   await loadedModules.ready()
-  // From here on Privy may hold a wallet request until the user proves a
-  // passkey; without an answer that request waits out a five minute timeout.
-  loadedModules.answerPasskeyChecks(outcome => {
-    const event = {
-      passed: AccountSecurityEvent.PASSKEY_CHECK_PASSED,
-      failed: AccountSecurityEvent.PASSKEY_CHECK_FAILED,
-      cancelled: AccountSecurityEvent.PASSKEY_CHECK_CANCELLED,
-    }[outcome]
-    void analytics.trackAccountSecurityEvent(event)
-  })
+  // From here on Privy may hold a wallet request until the user passes their
+  // check (a passkey, or a code); without an answer that request waits out a
+  // five minute timeout.
+  loadedModules.answerWalletChecks(countWalletCheck, WALLET_CHECK_PROMPT)
   return loadedModules
+}
+
+/**
+ * Count how a wallet check ended. A check that ended before the user gave
+ * any answer was the app's code prompt, so it counts as a code check.
+ */
+const countWalletCheck = (
+  outcome: WalletCheckOutcome,
+  method: WalletCheckMethod | null,
+): void => {
+  if (method === 'passkey') {
+    void analytics.trackAccountSecurityEvent(
+      {
+        passed: AccountSecurityEvent.PASSKEY_CHECK_PASSED,
+        failed: AccountSecurityEvent.PASSKEY_CHECK_FAILED,
+        cancelled: AccountSecurityEvent.PASSKEY_CHECK_CANCELLED,
+      }[outcome],
+    )
+    return
+  }
+  void analytics.trackAccountSecurityEvent(
+    {
+      passed: AccountSecurityEvent.CODE_CHECK_PASSED,
+      failed: AccountSecurityEvent.CODE_CHECK_FAILED,
+      cancelled: AccountSecurityEvent.CODE_CHECK_CANCELLED,
+    }[outcome],
+    method ? { method } : undefined,
+  )
+}
+
+/**
+ * The app's prompt for a check a code can answer, as Privy's check handler
+ * takes it. The stores are looked up when a check comes, not when the SDK
+ * loads.
+ */
+const WALLET_CHECK_PROMPT: WalletCheckPrompt = {
+  methods: () => walletChecksOf(useAuthStore().user),
+  ask: request => useWalletCheckStore().ask(request),
+  close: () => useWalletCheckStore().close(),
 }
 
 /**
@@ -128,7 +177,8 @@ const errorCode = (error: unknown): string => {
 }
 
 /**
- * Google / email login through Privy (MEW-2289).
+ * Google / email login through Privy (MEW-2289), and logging in to such an
+ * account with a passkey added to it.
  *
  * The login behaves like every other wallet connection: there is no separate
  * logout (the Privy wallet's `disconnect()` ends it), and after a reload the
@@ -172,9 +222,15 @@ export const useAuthStore = defineStore('authStore', () => {
   const error = ref<string | null>(null)
   /**
    * The account's passkeys. A passkey is the second check Privy asks for
-   * before the wallet signs or is exported; it does not log the user in.
+   * before the wallet signs or is exported. It also logs in to the account
+   * (see `loginWithPasskey`).
    */
   const passkeys = computed(() => passkeysOf(user.value))
+  /**
+   * The checks Privy asks this account for before its wallet is used: a
+   * passkey, a code from an authenticator app, a code sent by text message.
+   */
+  const walletChecks = computed(() => walletChecksOf(user.value))
   /** A passkey was just added and the user has not been told yet. */
   const passkeyAdded = ref(false)
   /**
@@ -383,7 +439,7 @@ export const useAuthStore = defineStore('authStore', () => {
 
   const applySession = (
     session: PrivySession,
-    method: LoginMethod,
+    method: LoginMethod | null,
     loaded: PrivyModules,
   ): void => {
     applyUser(session.user, loaded)
@@ -440,6 +496,45 @@ export const useAuthStore = defineStore('authStore', () => {
         NO_WALLET_AT_LOGIN,
       )
       applySession(session, 'email', loaded)
+    })
+
+  /**
+   * Log in with a passkey, to the account it was added to. A passkey never
+   * creates an account: one that Privy does not know is refused.
+   *
+   * The browser's prompt comes first and changes nothing. Dismissing it
+   * resolves `'cancelled'`, and a login still valid in the tab is kept. That
+   * login is ended only once a passkey has been proven, right before the new
+   * one is made.
+   *
+   * How the account logs in stays its email or Google login: the passkey is
+   * listed with the account's passkeys.
+   *
+   * @param stillWanted asked once the user has answered the prompt; when the
+   *   screen that asked is gone by then, nothing is done with the proof
+   */
+  const loginWithPasskey = (
+    stillWanted: () => boolean = () => true,
+  ): Promise<'logged_in' | 'cancelled'> =>
+    attempt(async () => {
+      const loaded = await loadPrivy()
+      let proof: PasskeyLoginProof
+      try {
+        proof = await loaded.passkeyLoginProof()
+      } catch (e) {
+        if (e instanceof loaded.PasskeyCancelledError) return 'cancelled'
+        throw e
+      }
+      if (!stillWanted()) return 'cancelled'
+      await dropExistingLogin()
+      const session = await loaded.privy.auth.passkey.loginWithPasskey(
+        proof.assertion,
+        proof.challenge,
+        proof.relyingParty,
+        NO_WALLET_AT_LOGIN,
+      )
+      applySession(session, loaded.loginMethodOf(session.user), loaded)
+      return 'logged_in'
     })
 
   /**
@@ -790,6 +885,107 @@ export const useAuthStore = defineStore('authStore', () => {
       )
     })
 
+  /** Run the first or second half of adding a code check, counting a failure. */
+  const addingCodeCheck = <T>(
+    method: CodeCheckMethod,
+    step: () => Promise<T>,
+  ): Promise<T> =>
+    attempt(async () => {
+      try {
+        return await step()
+      } catch (e) {
+        void analytics.trackAccountSecurityEvent(
+          AccountSecurityEvent.CODE_CHECK_ADD_FAILED,
+          { method, reason: errorCode(e) },
+        )
+        throw e
+      }
+    })
+
+  /** What was typed as the phone number, as Privy takes it. */
+  const phoneNumberTyped = (typed: string): string => {
+    const phoneNumber = phoneNumberOf(typed)
+    if (phoneNumber) return phoneNumber
+    throw Object.assign(new Error('Not a phone number with a country code'), {
+      code: 'invalid_phone_number',
+    })
+  }
+
+  /**
+   * Start adding a phone number as a check: Privy texts a code to it. An
+   * account that has a check already is asked for it first.
+   *
+   * @param typed the number with its country code, however it is spaced
+   */
+  const beginSmsCheck = (typed: string): Promise<void> =>
+    addingCodeCheck('sms', async () => {
+      void analytics.trackAccountSecurityEvent(
+        AccountSecurityEvent.CODE_CHECK_ADD_STARTED,
+        { method: 'sms' },
+      )
+      const phoneNumber = phoneNumberTyped(typed)
+      const loaded = await loadPrivy()
+      if (!user.value) throw new Error('No Privy login to add a check to')
+      await loaded.beginSmsCheck(phoneNumber)
+    })
+
+  /**
+   * Start adding an authenticator app as a check: Privy makes a key for the
+   * app to be set up with. The key is a secret: it is handed to the screen
+   * that shows it and kept nowhere else.
+   */
+  const beginAuthenticatorCheck = (): Promise<AuthenticatorSetup> =>
+    addingCodeCheck('totp', async () => {
+      void analytics.trackAccountSecurityEvent(
+        AccountSecurityEvent.CODE_CHECK_ADD_STARTED,
+        { method: 'totp' },
+      )
+      const loaded = await loadPrivy()
+      if (!user.value) throw new Error('No Privy login to add a check to')
+      return loaded.beginAuthenticatorCheck()
+    })
+
+  /**
+   * Finish adding a code check, with the code the user got: by text message
+   * at the number being added, or from the authenticator app just set up.
+   */
+  const confirmCodeCheck = (
+    check:
+      | { method: 'sms'; phoneNumber: string; code: string }
+      | { method: 'totp'; code: string },
+  ): Promise<void> =>
+    addingCodeCheck(check.method, async () => {
+      const epoch = loginEpoch
+      const loaded = await loadPrivy()
+      if (check.method === 'sms') {
+        await loaded.confirmSmsCheck(
+          phoneNumberTyped(check.phoneNumber),
+          check.code,
+        )
+      } else {
+        await loaded.confirmAuthenticatorCheck(check.code)
+      }
+      if (epoch !== loginEpoch) throw new Error('The Privy login ended')
+      await refreshUser(loaded, epoch)
+      void analytics.trackAccountSecurityEvent(
+        AccountSecurityEvent.CODE_CHECK_ADD_SUCCEEDED,
+        { method: check.method },
+      )
+    })
+
+  /** Remove a code check from the account. Privy asks for a check first. */
+  const removeCodeCheck = (method: CodeCheckMethod): Promise<void> =>
+    attempt(async () => {
+      const epoch = loginEpoch
+      const loaded = await loadPrivy()
+      await loaded.removeCodeCheck(method)
+      await refreshUser(loaded, epoch)
+      void analytics.trackAccountSecurityEvent(
+        AccountSecurityEvent.CODE_CHECK_REMOVED,
+        { method },
+      )
+    })
+
   const acknowledgePasskeyAdded = (): void => {
     passkeyAdded.value = false
   }
@@ -865,10 +1061,16 @@ export const useAuthStore = defineStore('authStore', () => {
     activatePasskeys,
     removePasskey,
     acknowledgePasskeyAdded,
+    walletChecks,
+    beginSmsCheck,
+    beginAuthenticatorCheck,
+    confirmCodeCheck,
+    removeCodeCheck,
     startGoogleLogin,
     completeOAuth,
     sendEmailCode,
     loginWithEmailCode,
+    loginWithPasskey,
     provisionWallet,
     findExistingLogin,
     continueWithExistingLogin,

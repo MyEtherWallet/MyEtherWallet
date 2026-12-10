@@ -2,6 +2,7 @@
   "homePage": {
     "passkeyPrompt": {
       "title": "Añade una llave de acceso para proteger tu cuenta",
+      "benefit_login": "Inicia sesión con tu rostro o tu huella",
       "benefit": "Sin contraseña que perder o filtrar",
       "add": "Añadir una llave de acceso",
       "error": "Algo salió mal. Inténtalo de nuevo."

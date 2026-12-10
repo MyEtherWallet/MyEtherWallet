@@ -55,6 +55,7 @@
       "email_label": "Correo electrónico",
       "email_placeholder": "you{'@'}email.com",
       "continue": "Continuar",
+      "passkey": "Iniciar sesión con una llave de acceso",
       "protected_by": "Protegido por",
       "download_official": "Descarga las wallets oficiales de MEW",
       "ios_android": "iOS y Android",
@@ -126,6 +127,12 @@
         "connected_title": "Conectado con Google",
         "connected_description": "¡Todo listo!"
       },
+      "passkey": {
+        "verifying_title": "Inicia sesión con tu llave de acceso",
+        "verifying_description": "Sigue las indicaciones de tu navegador para usar tu rostro, tu huella o el PIN del dispositivo.",
+        "connected_title": "Sesión iniciada con tu llave de acceso",
+        "connected_description": "¡Todo listo!"
+      },
       "code": {
         "title": "Introduce el código de confirmación",
         "description": "Revisa {email} para ver el código de Privy",
@@ -155,11 +162,13 @@
       },
       "error": {
         "google_title": "No se pudo conectar con Google",
+        "passkey_title": "No se pudo iniciar sesión con esta llave de acceso",
         "timeout_title": "Está tardando más de lo esperado",
         "wallet_title": "No pudimos configurar tu billetera",
         "storage_title": "Activa las cookies o el almacenamiento para iniciar sesión",
         "generic_title": "Algo salió mal",
         "description": "Inténtalo de nuevo o continúa con una billetera.",
+        "passkey_description": "Usa una llave de acceso que hayas añadido a tu cuenta. Para crear una cuenta, regístrate con Google o con tu correo electrónico.",
         "try_again": "Reintentar",
         "use_wallet": "Continuar con una billetera",
         "send_code": "No pudimos enviar un código a esta dirección",

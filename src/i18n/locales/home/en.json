@@ -2,6 +2,7 @@
   "homePage": {
     "passkeyPrompt": {
       "title": "Add passkey to secure your account",
+      "benefit_login": "Log in with your face or fingerprint",
       "benefit": "No password to lose or leak",
       "add": "Add a passkey",
       "error": "Something went wrong. Please try again."

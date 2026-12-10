@@ -17,6 +17,7 @@ const flow = vi.hoisted(() => ({
   useDifferentAccount: vi.fn(),
   chooseGoogle: vi.fn(),
   chooseEmail: vi.fn(),
+  choosePasskey: vi.fn(),
   submitCode: vi.fn(),
   resendCode: vi.fn(),
   chooseOptIn: vi.fn(),
@@ -149,6 +150,44 @@ describe('PrivyFlow', () => {
     expect(flow.chooseEmail).toHaveBeenCalledWith('ada@example.com')
   })
 
+  it('starts a passkey login when the entry screen asks for one', () => {
+    const w = mountFlow('entry')
+
+    w.getComponent({ name: 'AccessSignUp' }).vm.$emit('sign-up', {
+      method: 'passkey',
+    })
+
+    expect(flow.choosePasskey).toHaveBeenCalledTimes(1)
+    expect(flow.chooseEmail).not.toHaveBeenCalled()
+    expect(flow.chooseGoogle).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['passkey.verifying', 'access_wallet.social.passkey.verifying_title'],
+    ['passkey.connected', 'access_wallet.social.passkey.connected_title'],
+  ])('shows the passkey screen for %s', (state, title) => {
+    expect(mountFlow(state).get('h2').text()).toBe(title)
+  })
+
+  // A passkey that logs nobody in has its own way out: the account it was
+  // added to, or signing up another way.
+  it('says what to do when a passkey logs nobody in', () => {
+    flow.errorKind = ref('passkey')
+
+    const w = mountFlow('error')
+
+    expect(w.text()).toContain('access_wallet.social.error.passkey_description')
+    expect(w.text()).not.toContain('access_wallet.social.error.description')
+  })
+
+  it('keeps the usual advice for every other error', () => {
+    flow.errorKind = ref('google')
+
+    const w = mountFlow('error')
+
+    expect(w.text()).toContain('access_wallet.social.error.description')
+  })
+
   it('passes a failed send to the entry screen as a field error', () => {
     flow.emailError = ref('access_wallet.social.error.send_code')
 
@@ -263,6 +302,7 @@ describe('PrivyFlow', () => {
 
   it.each([
     ['google', 'access_wallet.social.error.google_title'],
+    ['passkey', 'access_wallet.social.error.passkey_title'],
     ['timeout', 'access_wallet.social.error.timeout_title'],
     ['wallet', 'access_wallet.social.error.wallet_title'],
     ['storage', 'access_wallet.social.error.storage_title'],
