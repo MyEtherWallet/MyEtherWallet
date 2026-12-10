@@ -17,6 +17,7 @@ import {
   BTN_ICON_VARIANT_CLASS,
 } from '@/components/btnIconTypes'
 import type { TableColumn, TableSort } from '@/components/table/types'
+import { trendOf } from '@/components/cell/cellSizes'
 import { useWalletStore } from '@/stores/walletStore'
 import { useChainsStore } from '@/stores/chainsStore'
 import { useCurrency } from '@/composables/useCurrency'
@@ -28,7 +29,6 @@ import { usePortfolioHoldings } from './composables/usePortfolioHoldings'
 import { usePortfolioTableSize } from './composables/usePortfolioTableSize'
 import { useTokenActions } from './composables/useTokenActions'
 import { avatarTypeOf, tokenRouteOf, type Holding } from './helpers/holdings'
-import { mockPnl } from './mocks/pnl'
 
 const { t } = useI18n()
 const { formatFiat, formatFiatChange } = useCurrency()
@@ -56,7 +56,11 @@ const columns = computed<TableColumn[]>(() => [
     sortable: true,
     primary: true,
   },
-  { key: 'pnl', label: t('portfolio.assets.pnl'), sortable: true },
+  {
+    key: 'gainLoss',
+    label: t('portfolio.assets.gain_loss'),
+    sortable: true,
+  },
   { key: 'price', label: t('portfolio.assets.price'), sortable: true },
   {
     key: 'change',
@@ -73,9 +77,9 @@ interface AssetRow {
   symbol: string
   /** Sort values: NaN (no price) always sorts last. */
   balance: number
-  pnl: number
-  pnlFiat?: BigNumber
-  pnlPercent?: number
+  gainLoss: number
+  /** Fiat the holding moved over 24h, as the old Gains & losses card showed it. */
+  gainLossFiat?: BigNumber
   price: number
   change: number
 }
@@ -89,14 +93,13 @@ const rows = computed<AssetRow[]>(() =>
     )
     .map(holding => {
       const priced = Boolean(holding.price)
-      const pnl = priced ? mockPnl(holding.symbol, holding.fiat) : undefined
+      const gainLossFiat = priced ? holding.change24h : undefined
       return {
         holding,
         symbol: holding.symbol,
         balance: priced ? holding.fiat.toNumber() : NaN,
-        pnl: pnl ? pnl.fiat.toNumber() : NaN,
-        pnlFiat: pnl?.fiat,
-        pnlPercent: pnl?.percent,
+        gainLoss: gainLossFiat?.toNumber() ?? NaN,
+        gainLossFiat,
         price: holding.price || NaN,
         change: holding.price_change_percentage_24h ?? NaN,
       }
@@ -195,7 +198,7 @@ const canSwap = (holding: Holding) =>
       @show-more="shownCount += PAGE_SIZE"
     >
       <AppTableRow
-        v-for="{ holding, pnlFiat, pnlPercent } in shown"
+        v-for="{ holding, gainLossFiat } in shown"
         :key="holding.contract || holding.symbol"
         :title="holding.symbol"
         :description="holding.name"
@@ -212,9 +215,9 @@ const canSwap = (holding: Holding) =>
         </template>
         <HoldingBalanceCell :holding="holding" />
         <AppTableCell
-          column="pnl"
-          :value="pnlFiat ? formatFiatChange(pnlFiat) : '-'"
-          :change="pnlPercent"
+          column="gainLoss"
+          :value="gainLossFiat ? formatFiatChange(gainLossFiat) : '-'"
+          :tone="gainLossFiat && trendOf(gainLossFiat.toNumber())"
         />
         <!-- At M the 24h change column drops: its % rides under the price. -->
         <AppTableCell

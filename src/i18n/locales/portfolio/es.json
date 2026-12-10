@@ -28,7 +28,7 @@
       "all": "Todos",
       "asset_name": "Activo",
       "balance": "Balance",
-      "pnl": "G/P",
+      "gain_loss": "Ganancia / Pérdida",
       "price": "Precio",
       "change_24h": "Cambio 24h",
       "custom_assets_menu": "Opciones de activos personalizados",

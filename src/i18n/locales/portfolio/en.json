@@ -28,7 +28,7 @@
       "all": "All",
       "asset_name": "Asset name",
       "balance": "Balance",
-      "pnl": "P/L",
+      "gain_loss": "Gain / Loss",
       "price": "Price",
       "change_24h": "24h change",
       "custom_assets_menu": "Custom assets options",

@@ -60,6 +60,7 @@ vi.mock(
 )
 
 import PortfolioAssets from '@/modules/portfolio/PortfolioAssets.vue'
+import AppTableCell from '@/components/table/AppTableCell.vue'
 
 const i18n = createI18n({
   legacy: false,
@@ -80,6 +81,7 @@ const i18n = createI18n({
           hidden_tokens: '{count} hidden token | {count} hidden tokens',
           manage_custom_assets: 'Manage custom assets',
           empty_stocks: 'No stocks yet.',
+          gain_loss: 'Gain / Loss',
         },
       },
     },
@@ -177,6 +179,53 @@ describe('PortfolioAssets', () => {
     expect(wrapper.getComponent({ name: 'CustomAssets' }).props('view')).toBe(
       'list',
     )
+  })
+
+  it('shows the 24h gain or loss in fiat, coloured by direction', () => {
+    holdings.value = [
+      // $110 now after +10%: was $100, so +$10.
+      toHolding(
+        token({
+          symbol: 'UP',
+          contract: '0x1',
+          price: 110,
+          price_change_percentage_24h: 10,
+        }),
+      ),
+      // $75 now after -25%: was $100, so -$25.
+      toHolding(
+        token({
+          symbol: 'DOWN',
+          contract: '0x2',
+          price: 75,
+          price_change_percentage_24h: -25,
+        }),
+      ),
+      toHolding(token({ symbol: 'FLAT', contract: '0x3', price: 5 })),
+      toHolding(
+        token({
+          symbol: 'PNDA',
+          contract: '0x4',
+          price: undefined,
+          price_change_percentage_24h: 3,
+        }),
+        true,
+      ),
+    ]
+    const wrapper = mountAssets()
+
+    expect(wrapper.find('[role="columnheader"]:nth-child(3)').text()).toContain(
+      'Gain / Loss',
+    )
+    const cells = wrapper
+      .findAllComponents(AppTableCell)
+      .filter(cell => cell.props('column') === 'gainLoss')
+    expect(cells.map(cell => [cell.text(), cell.props('tone')])).toEqual([
+      ['+$10.00', 'up'],
+      ['−$25.00', 'down'],
+      ['-', undefined],
+      ['-', undefined],
+    ])
   })
 
   it('says so when a tab has nothing', async () => {

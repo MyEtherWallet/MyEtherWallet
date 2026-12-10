@@ -28,7 +28,7 @@
       "all": "全部",
       "asset_name": "资产名称",
       "balance": "余额",
-      "pnl": "盈亏",
+      "gain_loss": "盈利 / 亏损",
       "price": "价格",
       "change_24h": "24小时涨跌",
       "custom_assets_menu": "自定义资产选项",
