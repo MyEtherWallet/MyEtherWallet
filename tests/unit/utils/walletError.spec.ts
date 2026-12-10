@@ -4,6 +4,7 @@ import {
   getLocalizedWalletConnectError,
   getLocalizedWalletError,
   isTransientTrezorError,
+  isTrezorDeviceStateError,
   toReportableWalletError,
 } from '@/utils/walletUtils'
 
@@ -139,6 +140,61 @@ describe('isTransientTrezorError (MEW-2080)', () => {
     expect(isTransientTrezorError('some unrelated rpc error')).toBe(false)
     expect(isTransientTrezorError(undefined)).toBe(false)
     expect(isTransientTrezorError(null)).toBe(false)
+  })
+})
+
+// APP-MEW-WEB-1TA / 91 / 1GY — Trezor Connect answers `success: false` and
+// the payload text is rethrown as a plain Error.
+describe('Trezor device state errors (APP-MEW-WEB-1TA)', () => {
+  beforeEach(() => {
+    i18n.global.locale.value = 'en'
+  })
+
+  const deviceStateMessages = [
+    'Aborted by timeout',
+    'Device not found',
+    'device not found',
+    'popup-closed',
+    'Popup closed',
+  ]
+
+  it('flags them so the flow skips Sentry', () => {
+    for (const message of deviceStateMessages) {
+      expect(isTrezorDeviceStateError(new Error(message))).toBe(true)
+    }
+    expect(isTrezorDeviceStateError('popup-closed')).toBe(true)
+  })
+
+  it('keeps reporting everything else', () => {
+    expect(
+      isTrezorDeviceStateError(
+        new Error('Initialize failed: other call in progress'),
+      ),
+    ).toBe(false)
+    expect(isTrezorDeviceStateError(new Error('No Ledger device found'))).toBe(
+      false,
+    )
+    expect(isTrezorDeviceStateError(undefined)).toBe(false)
+    expect(isTrezorDeviceStateError(null)).toBe(false)
+  })
+
+  it('maps them to localized messages', () => {
+    expect(getLocalizedWalletError('Aborted by timeout')).toBe(
+      "Your Trezor didn't respond in time. Reconnect the device and try again.",
+    )
+    expect(getLocalizedWalletError('Device not found')).toBe(
+      'No Trezor was detected. Connect and unlock your device, then try again.',
+    )
+    expect(getLocalizedWalletError('popup-closed')).toBe(
+      'User canceled the request',
+    )
+    expect(getLocalizedWalletError('Popup closed')).toBe(
+      'User canceled the request',
+    )
+    // The Ledger picker timeout keeps its own message.
+    expect(getLocalizedWalletError('No Ledger device found')).toBe(
+      'No Ledger was detected. Connect and unlock your device, then try again.',
+    )
   })
 })
 

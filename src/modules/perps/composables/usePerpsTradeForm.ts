@@ -224,6 +224,11 @@ export function usePerpsTradeForm() {
     const match = markets.value.find(m => m.pair.base === displaySymbol.value)
     return match?.market || activeMarket.value
   })
+  // Before contracts load, fullMarketName can be a Trade symbol perps doesn't
+  // list (e.g. `BITAon`), which the API 400s on, so the fetchers skip it.
+  const isListedMarket = computed(() =>
+    markets.value.some(m => m.market === fullMarketName.value),
+  )
 
   const marketMaxLeverage = computed(() => {
     const match = markets.value.find(m => m.market === fullMarketName.value)
@@ -1219,7 +1224,7 @@ export function usePerpsTradeForm() {
 
   // ── API fetchers ───────────────────────────────────────────
   async function fetchLeverage() {
-    if (!token.value || !markets.value.length) {
+    if (!token.value || !isListedMarket.value) {
       isFetchingLeverage.value = false
       return
     }
@@ -1242,7 +1247,7 @@ export function usePerpsTradeForm() {
   }
 
   async function fetchMaxOrderSize() {
-    if (!token.value || !markets.value.length) return
+    if (!token.value || !isListedMarket.value) return
     try {
       const res = await perpsClient.getMaxOrderSize(fullMarketName.value)
       if (res.success) {
