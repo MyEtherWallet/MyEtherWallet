@@ -28,6 +28,7 @@ interface Opts {
   isRoundTwoActive?: boolean
   hasRoundTwo?: boolean
   round2HoldDays?: number | null
+  holdDurationLabel?: string
 }
 
 const setup = (opts: Opts = {}) => {
@@ -40,7 +41,7 @@ const setup = (opts: Opts = {}) => {
       status,
       isRoundTwoActive,
       hasRoundTwo,
-      round1HoldDays: ref(14),
+      holdDurationLabel: ref(opts.holdDurationLabel ?? '14 days'),
       round2HoldDays,
       qualificationAmount: ref('250'),
       qualifyingLabel: ref('0.57 NFLXon'),
@@ -188,5 +189,24 @@ describe('useRewardSteps', () => {
   it('uses the singular branch for a one-day hold', () => {
     const { steps } = setup({ round2HoldDays: 1 })
     expect(steps.value[3]!.label).toBe('Hold your trade for 1 more day')
+  })
+
+  // Season 3: the first hold is the season's own, stated in its own unit.
+  it.each([
+    ['production', '21 days'],
+    ['staging', '5 minutes'],
+  ])('states the first hold with the %s rules', (_label, holdDurationLabel) => {
+    const offer = setup({ holdDurationLabel, hasRoundTwo: false })
+    expect(offer.steps.value[1]!.label).toBe(
+      `Hold your trade for ${holdDurationLabel}`,
+    )
+    const held = setup({
+      status: 'earned',
+      holdDurationLabel,
+      hasRoundTwo: false,
+    })
+    expect(held.steps.value[1]!.label).toBe(
+      `You held your trade for ${holdDurationLabel}`,
+    )
   })
 })

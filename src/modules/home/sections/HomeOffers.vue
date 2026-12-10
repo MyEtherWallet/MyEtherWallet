@@ -21,8 +21,8 @@
           v-if="isOfferOn(o)"
           :category="t(o.categoryKey)"
           :icon="o.icon"
-          :title="t(o.titleKey)"
-          :highlight="t(o.highlightKey)"
+          :title="t(o.titleKey, { min: minSpendTrade })"
+          :highlight="t(o.highlightKey, { amount: rewardAmount })"
           :gradient="o.gradient"
           @click="onOfferClick(o)"
         />
@@ -40,6 +40,8 @@ import RwaTradeInfoModal from '@/modules/rwa_rewards/RwaTradeInfoModal.vue'
 import { useHomeOffers, type HomeOffer } from '../composables/useHomeOffers'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useHoldingsStore } from '@/stores/holdingsStore'
+import { useRewardsStore } from '@/stores/rewardsStore'
+import { storeToRefs } from 'pinia'
 import configs from '@/configs'
 import peggyAstronaut from '@/assets/images/home/offers/peggy-astronaut.svg'
 
@@ -47,12 +49,20 @@ const { t } = useI18n()
 const { offers } = useHomeOffers()
 const walletMenu = useWalletMenuStore()
 const holdingsStore = useHoldingsStore()
+// The trade offer's headline carries the campaign minimum and its highlight
+// the reward amount; both come from the rewards store (the served rule, with
+// the config fallback) so they move with the terms dialog and banner.
+const { minSpendTrade, rewardAmount } = storeToRefs(useRewardsStore())
 
-// The trade and hold offers promote the two rewards programs; each one shows
-// only while its program is switched on in configs.
+// The trade and hold offers promote the two rewards programs. The trade offer
+// shows while its program is switched on in configs. The hold offer shows
+// while the store lists the campaign: switched on and not before the season's
+// start. It needs no season rules, the card states none, so it also shows to
+// a visitor the season refuses; the modal it opens tells them why.
+const { isCampaignListed } = storeToRefs(holdingsStore)
 const isOfferOn = ({ id }: HomeOffer) =>
   (id !== 'trade' || configs.MEW_REWARDS_API_ENABLED) &&
-  (id !== 'hold' || configs.RWA_REWARDS_API_ENABLED)
+  (id !== 'hold' || isCampaignListed.value)
 
 // Reuse the Portfolio "Rewards & offers" popups: the trade offer opens the
 // "Trade and get 5 USDC" learn-more modal (Portfolio's trade card), the hold

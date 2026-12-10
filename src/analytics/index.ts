@@ -75,7 +75,7 @@ export const initAnalytics = async (): Promise<void> => {
     optOut: !consentToTrack,
     serverUrl: analyticsUrl,
     appVersion: __TMP_VERSION__,
-    identityStorage: 'none',
+    identityStorage: 'localStorage',
     logLevel: Types.LogLevel.None,
     defaultTracking: {
       formInteractions: false,

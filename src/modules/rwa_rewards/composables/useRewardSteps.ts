@@ -18,7 +18,8 @@ interface UseRewardStepsOptions {
   status: Ref<RwaStatus>
   isRoundTwoActive: Ref<boolean>
   hasRoundTwo: Ref<boolean>
-  round1HoldDays: Ref<number>
+  /** The first hold as copy, e.g. "21 days"; staging holds for minutes. */
+  holdDurationLabel: Ref<string>
   round2HoldDays: Ref<number | null>
   qualificationAmount: Ref<string>
   /** The qualifying trade, e.g. "0.57 NFLXon"; empty until an entry exists. */
@@ -40,7 +41,7 @@ export const useRewardSteps = ({
   status,
   isRoundTwoActive,
   hasRoundTwo,
-  round1HoldDays,
+  holdDurationLabel,
   round2HoldDays,
   qualificationAmount,
   qualifyingLabel,
@@ -90,7 +91,6 @@ export const useRewardSteps = ({
   })
 
   const label = (kind: RewardStepKind, done: boolean) => {
-    const r1Days = round1HoldDays.value
     const r2Days = round2HoldDays.value ?? 0
     switch (kind) {
       case 'trade':
@@ -98,11 +98,9 @@ export const useRewardSteps = ({
           ? t('rwaRewards.step_trade_done', { amount: qualifyingLabel.value })
           : t('rwaRewards.step_trade', { amount: qualificationAmount.value })
       case 'hold1':
-        return t(
-          done ? 'rwaRewards.step_hold_done' : 'rwaRewards.step_hold',
-          { count: r1Days },
-          r1Days,
-        )
+        return t(done ? 'rwaRewards.step_hold_done' : 'rwaRewards.step_hold', {
+          duration: holdDurationLabel.value,
+        })
       case 'claim1':
         return t(
           done ? 'rwaRewards.step_claim_done' : 'rwaRewards.step_claim',

@@ -71,7 +71,8 @@
       </div>
     </template>
 
-    <!-- LOST — the hold was broken. Round 1 can start over; round 2 can't. -->
+    <!-- LOST — the hold was broken. The wallet can start over, unless this
+         was the bonus round. -->
     <template v-else-if="status === 'lost'">
       <div class="relative z-10 flex flex-col gap-1 max-w-[220px]">
         <p class="text-heading-base text-black">
@@ -89,7 +90,7 @@
           :total="holdTotalDays"
         />
         <div class="flex gap-2 w-full [container-type:inline-size]">
-          <template v-if="!isRoundTwoActive">
+          <template v-if="canOfferRetry">
             <app-tooltip
               v-if="isDisabledCta"
               :text="disabledCtaTooltip"
@@ -114,7 +115,7 @@
           </template>
           <app-base-button
             type="secondary"
-            :class="isRoundTwoActive ? 'w-full' : ''"
+            :class="canOfferRetry ? '' : 'w-full'"
             class="text-[clamp(12px,4.2cqi,16px)] font-semibold tracking-[-0.32px] whitespace-nowrap"
             data-test="rwa-hero-more-info"
             @click="onMoreInfo"
@@ -195,14 +196,15 @@
       </template>
     </template>
 
-    <!-- EXPIRED — the claim window closed. Round 1 can start over. -->
+    <!-- EXPIRED — the claim window closed. The entry still counts as the
+         wallet's one, so there is nothing to start over. -->
     <template v-else-if="status === 'expired'">
       <div class="relative z-10 flex flex-col gap-1 max-w-[220px]">
         <p class="text-heading-base text-black">
           {{ $t('rwaRewards.hero_expired_title') }}
         </p>
         <p class="text-s-12 leading-[18px] text-text-subtle">
-          {{ $t('rwaRewards.hero_expired_desc') }}
+          {{ $t('rwaRewards.claim_errors.windowClosed') }}
         </p>
       </div>
       <div class="relative z-10 flex flex-col gap-4 w-full">
@@ -212,7 +214,7 @@
           :subtitle="$t('rwaRewards.reward_expired')"
         />
         <div class="flex gap-2 w-full [container-type:inline-size]">
-          <template v-if="!isRoundTwoActive">
+          <template v-if="canOfferRetry">
             <app-tooltip
               v-if="isDisabledCta"
               :text="disabledCtaTooltip"
@@ -237,7 +239,7 @@
           </template>
           <app-base-button
             type="secondary"
-            :class="isRoundTwoActive ? 'w-full' : ''"
+            :class="canOfferRetry ? '' : 'w-full'"
             class="text-[clamp(12px,4.2cqi,16px)] font-semibold tracking-[-0.32px] whitespace-nowrap"
             data-test="rwa-hero-more-info"
             @click="onMoreInfo"
@@ -347,6 +349,11 @@ import { useHoldingsStore } from '@/stores/holdingsStore'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useGlobalStore } from '@/stores/globalStore'
 import { useCountdown } from '@/modules/rwa_rewards/composables/useCountdown'
+import {
+  DURATION_UNIT_KEYS,
+  holdChipAt,
+  holdTimeLeft,
+} from '@/modules/rwa_rewards/common/holdChip'
 import RwaHoldTracker from '@/modules/rwa_rewards/RwaHoldTracker.vue'
 import RwaClaimCard from '@/modules/rwa_rewards/RwaClaimCard.vue'
 import RwaModalStep from '@/modules/rwa_rewards/RwaModalStep.vue'
@@ -371,12 +378,16 @@ const {
   isHoldOfferDismissed,
   isCampaignFull,
   isUnderReview,
-  canRegisterTrade,
+  canEarnReward,
+  isEntryUsed,
   qualificationAmount,
   isRoundTwoActive,
+  isCampaignVisible,
   holdTotalDays,
+  holdDurationLabel,
+  activeHoldDuration,
+  activeHoldDurationLabel,
   hasRoundTwo,
-  round1HoldDays,
   round2HoldDays,
   totalHoldDays,
   rewardAmountLabel,
@@ -389,10 +400,11 @@ const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
 // The Zero MEW Fees offer is the default eligible offer shown in the hero slot
 // when there's no live hold offer to feature: geo-restricted users (no reward
 // info), users who have dismissed their terminal hold offer, and everyone
-// while the hold campaign is switched off (configs.RWA_REWARDS_API_ENABLED).
+// while the hold campaign is not visible (switched off, its season block not
+// in yet, or the season not started).
 const showZeroFeesOffer = computed(
   () =>
-    !configs.RWA_REWARDS_API_ENABLED ||
+    !isCampaignVisible.value ||
     isTradingRestrictedInRegion.value ||
     isHoldOfferDismissed.value,
 )
@@ -440,9 +452,16 @@ const onExploreRewards = () => {
 }
 
 // Covers the promo CTA and the "Trade again" retry, both of which would
-// otherwise invite a trade the season can no longer register.
+// otherwise invite a trade that cannot earn the reward.
 const isDisabledCta = computed(
-  () => status.value === 'notEligible' || !canRegisterTrade.value,
+  () => status.value === 'notEligible' || !canEarnReward.value,
+)
+// Whether a finished entry leaves room for a retry CTA at all. One reward per
+// wallet: an entry that qualified is the wallet's only one even when its claim
+// window closed, and a finished second round is terminal. A closed season is a
+// different matter: there the retry stays, disabled, with the reason.
+const canOfferRetry = computed(
+  () => !isRoundTwoActive.value && !isEntryUsed.value,
 )
 const disabledCtaLabel = computed(() => {
   if (isUnderReview.value) return t('rwaRewards.under_review')
@@ -500,15 +519,6 @@ const subExpiresLabel = computed(() =>
     : '',
 )
 
-const holdCurrent = computed(() => {
-  const start = activeReward.value?.start_timestamp
-  if (!start) return 1
-  const elapsed = Math.floor(
-    (Date.now() - new Date(start).getTime()) / 86_400_000,
-  )
-  return Math.min(Math.max(elapsed + 1, 1), holdTotalDays.value)
-})
-
 // Server-driven when the season block has landed; the campaign's advertised
 // round-1 copy otherwise.
 const round1Label = computed(
@@ -535,22 +545,31 @@ const tradeLabel = computed(() =>
   t('rwaRewards.trade_amount', { amount: qualificationAmount.value }),
 )
 
-// "Hold for 14 days. Get 10 USDC." — the active round's length and reward.
+// "Hold for 21 days. Get 10 USDC." — the active round's length and reward.
 const holdingTitle = computed(() =>
-  t(
-    'rwaRewards.hero_holding_title',
-    { count: holdTotalDays.value, amount: rewardLabel.value },
-    holdTotalDays.value,
-  ),
+  t('rwaRewards.hero_holding_title', {
+    duration: activeHoldDurationLabel.value,
+    amount: rewardLabel.value,
+  }),
 )
 
 const { remainingMs: holdRemaining } = useCountdown(
   () => activeReward.value?.qualification_timestamp,
 )
+// The tracker chip the hold is on. A broken hold carries no time of its own,
+// so its failed chip is placed the same way, from the time left to qualify.
+const holdCurrent = computed(() =>
+  holdChipAt(holdRemaining.value, activeHoldDuration.value),
+)
+// Counted in the hold's own unit: "10 days left" in production, "3 minutes
+// left" on staging's 5-minute hold.
 const daysLeftLabel = computed(() => {
-  const days = Math.max(0, Math.ceil((holdRemaining.value ?? 0) / 86_400_000))
+  const { amount, unit } = holdTimeLeft(
+    holdRemaining.value,
+    activeHoldDuration.value,
+  )
   return t('rwaRewards.days_left', {
-    time: `${days} ${t('rwaRewards.unit_day', days)}`,
+    time: `${amount} ${t(DURATION_UNIT_KEYS[unit], amount)}`,
   })
 })
 
@@ -578,7 +597,6 @@ const isSeasonComplete = computed(
 // Computed, not a plain array: the qualification amount arrives with `/info` after
 // setup runs, and a once-evaluated array would keep showing the pre-load placeholder.
 const offerSteps = computed<{ n: number; text: string }[]>(() => {
-  const r1Days = round1HoldDays.value
   const steps = [
     {
       n: 1,
@@ -588,11 +606,10 @@ const offerSteps = computed<{ n: number; text: string }[]>(() => {
     },
     {
       n: 2,
-      text: t(
-        'rwaRewards.hero_step_hold',
-        { count: r1Days, amount: round1Label.value },
-        r1Days,
-      ),
+      text: t('rwaRewards.hero_step_hold', {
+        duration: holdDurationLabel.value,
+        amount: round1Label.value,
+      }),
     },
   ]
   const r2Days = round2HoldDays.value

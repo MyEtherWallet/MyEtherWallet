@@ -89,6 +89,8 @@ import type {
   HoldRewardsMainCardEventPayload,
   HoldRewardsHomeBannerEvent,
   HoldRewardsHomeBannerEventPayload,
+  HoldRewardsClaimEvent,
+  HoldRewardsClaimEventPayload,
   RerwadsAndOffersEvent,
   RerwadsAndOffersEventPayload,
   TradeConfirmationBannerEvent,
@@ -690,6 +692,13 @@ export class Analytics {
   readonly trackHoldRewardsMainCardEvent = (
     event: (typeof HoldRewardsMainCardEvent)[keyof typeof HoldRewardsMainCardEvent],
     payload: HoldRewardsMainCardEventPayload,
+  ): Promise<void> => {
+    return this._track(event, { ...payload })
+  }
+
+  readonly trackHoldRewardsClaimEvent = (
+    event: (typeof HoldRewardsClaimEvent)[keyof typeof HoldRewardsClaimEvent],
+    payload: HoldRewardsClaimEventPayload,
   ): Promise<void> => {
     return this._track(event, { ...payload })
   }

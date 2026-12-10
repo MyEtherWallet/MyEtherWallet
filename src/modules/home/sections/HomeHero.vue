@@ -1,8 +1,9 @@
 <template>
   <div data-test="home-hero" class="flex flex-col gap-6">
     <!-- Trade & hold campaign: state-driven, dismissible per state. Out while
-         the campaign is switched off in configs. -->
-    <RwaHomeBanner v-if="configs.RWA_REWARDS_API_ENABLED" />
+         the campaign is not visible: switched off in configs, its season block
+         not in yet, or the season not started. -->
+    <RwaHomeBanner v-if="isCampaignVisible" />
     <HeroBanner v-if="SHOW_HERO_TRADE_BANNER" />
     <!-- Container-query layout so the Hero reflows on the AVAILABLE width (which
          shrinks when the wallet side panel opens), not the viewport:
@@ -53,7 +54,7 @@ import HeroPortfolioCard from '@/modules/home/components/HeroPortfolioCard.vue'
 import HeroTrendingCard from '@/modules/home/components/HeroTrendingCard.vue'
 import HeroBanner from '@/modules/home/components/HeroBanner.vue'
 import RwaHomeBanner from '@/modules/rwa_rewards/RwaHomeBanner.vue'
-import configs from '@/configs'
+import { useHoldingsStore } from '@/stores/holdingsStore'
 import HeroWatchlistBanner from '@/modules/home/components/HeroWatchlistBanner.vue'
 import HomeWatchlistTable from '@/modules/home/components/HomeWatchlistTable.vue'
 import AddToWatchlistDialog from '@/modules/home/components/AddToWatchlistDialog.vue'
@@ -69,6 +70,9 @@ import {
 const SHOW_HERO_TRADE_BANNER: boolean = false
 
 const { t } = useI18n()
+
+// The hold campaign's banner shows only while the campaign shows at all.
+const { isCampaignVisible } = storeToRefs(useHoldingsStore())
 
 // "Build your watchlist" banner, shown below the cards only while the user's
 // watchlist is empty (first-time onboarding). Once it has items, the table

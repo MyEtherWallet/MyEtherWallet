@@ -69,7 +69,7 @@
          `shouldShowTooltip` gate in weekendTradingAnnouncementStore are
          unchanged. The WeekendTradingDialog is unaffected. -->
     <marketing-tooltip :anchor="tradeBtnRef" />
-    <rwa-reward-modal v-if="configs.RWA_REWARDS_API_ENABLED" />
+    <rwa-reward-modal v-if="isCampaignListed" />
   </div>
 </template>
 <script setup lang="ts">
@@ -99,7 +99,7 @@ import TheDepositDialog from '@/components/core_layouts/wallet/TheDepositDialog.
 import MarketingTooltip from '@/components/core_layouts/MarketingTooltip.vue'
 import RwaRewardModal from '@/modules/rwa_rewards/RwaRewardModal.vue'
 import PasskeyAddedCard from '@/modules/home/components/PasskeyAddedCard.vue'
-import configs from '@/configs'
+import { useHoldingsStore } from '@/stores/holdingsStore'
 import { useRoute } from 'vue-router'
 import { pageRouteName } from '@/router/routeHierarchy'
 import { useI18n } from 'vue-i18n'
@@ -113,6 +113,10 @@ const breakpoints = useAppBreakpoints()
 const { isXLAndUp, isMDAndUp } = breakpoints
 const walletStore = useWalletStore()
 const { isWalletConnected } = storeToRefs(walletStore)
+// The hold campaign's modal exists while the home page lists the hold offer,
+// which is what opens it for a visitor with no season rules: switched on and
+// not before the season's start.
+const { isCampaignListed } = storeToRefs(useHoldingsStore())
 const route = useRoute()
 // The connect/create overlays nest under the info routes, so compare against the
 // deepest PAGE record rather than route.name (which would be e.g. the access route).
