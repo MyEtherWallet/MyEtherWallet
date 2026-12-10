@@ -706,6 +706,20 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     fetchEligibility()
   }
 
+  /**
+   * When the order service says the order was created, in seconds: saved from
+   * a status answer, so a browser clock that was off cannot misdate the order.
+   * Null for an order saved without one, or with one that cannot be read.
+   */
+  const serverCreatedAt = (order: Pick<SavedTradeOrder, 'serverCreatedAt'>) => {
+    const { serverCreatedAt: seconds } = order
+    return typeof seconds === 'number' &&
+      Number.isFinite(seconds) &&
+      seconds > 0
+      ? seconds
+      : null
+  }
+
   /** Follow a requested claim until the backend settles it. */
   const rewardStatusPolls = new Map<string, ReturnType<typeof setInterval>>()
 
@@ -786,13 +800,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     const isBeforeCampaign = () => {
       const start = campaignStartedAtMs.value
       if (start === null) return false
-      const { serverCreatedAt } = order
-      const placedAt =
-        typeof serverCreatedAt === 'number' &&
-        Number.isFinite(serverCreatedAt) &&
-        serverCreatedAt > 0
-          ? serverCreatedAt
-          : order.createdAt
+      const placedAt = serverCreatedAt(order) ?? order.createdAt
       return placedAt * 1000 + SAVED_CREATED_AT_ROUNDING_MS <= start
     }
     const isUnderRuleMin = () => {
@@ -937,6 +945,12 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
    * A claim already `requested` is included too: switching wallets stops its
    * status poll, and `claimTradeReward` only resumes that poll for it (never
    * re-posts), so the payout is still noticed when the maker is selected again.
+   *
+   * An order is recent when either of its times is: the order service's, or
+   * the one this browser saved. The cutoff is this browser's clock, so the
+   * saved time is the like-for-like one while that clock is steadily off; the
+   * order service's keeps an order in that was saved under a clock which has
+   * been put right since.
    */
   const claimUnclaimedFilledOrders = async (address: string) => {
     if (!isRewardsApiOn()) return
@@ -947,7 +961,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       .filter(
         o =>
           o.status === 'filled' &&
-          o.createdAt * 1000 >= cutoff &&
+          Math.max(o.createdAt, serverCreatedAt(o) ?? 0) * 1000 >= cutoff &&
           (!o.tradeRewardClaim ||
             o.tradeRewardClaim.status === 'failed' ||
             o.tradeRewardClaim.status === 'requested'),

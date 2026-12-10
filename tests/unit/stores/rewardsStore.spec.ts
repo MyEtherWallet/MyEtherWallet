@@ -895,6 +895,63 @@ describe('rewardsStore — a trade placed before the campaign started', () => {
       expect(requested(fetchMock, 'claim')).toEqual([])
     })
 
+    // The three-day catch-up pass. Its cutoff is this browser's clock.
+    describe('in the catch-up pass', () => {
+      const catchUp = async () => {
+        const fetchMock = campaignApi()
+        vi.stubGlobal('fetch', fetchMock)
+        await useRewardsStore().claimUnclaimedFilledOrders(ADDRESS)
+        return requested(fetchMock, 'claim')
+      }
+
+      beforeEach(() => {
+        startedAt = Date.now() - 30 * DAY_MS
+      })
+
+      // The browser clock was days behind when the order was saved, and has
+      // been put right since.
+      it('takes in an order only the order service dates inside the window', async () => {
+        save(
+          filledOrder({
+            createdAt: seconds(Date.now() - 5 * DAY_MS),
+            serverCreatedAt: seconds(Date.now() - HOUR_MS),
+          }),
+        )
+
+        expect(await catchUp()).toHaveLength(1)
+      })
+
+      // The browser clock is steadily days ahead: the order looks old to the
+      // order service's time, and is a day old by the clock the cutoff uses.
+      it('takes in an order only the saved time dates inside the window', async () => {
+        save(
+          filledOrder({
+            createdAt: seconds(Date.now() - DAY_MS),
+            serverCreatedAt: seconds(Date.now() - 5 * DAY_MS),
+          }),
+        )
+
+        expect(await catchUp()).toHaveLength(1)
+      })
+
+      it('leaves out an order both times date outside the window', async () => {
+        save(
+          filledOrder({
+            createdAt: seconds(Date.now() - 5 * DAY_MS),
+            serverCreatedAt: seconds(Date.now() - 4 * DAY_MS),
+          }),
+        )
+
+        expect(await catchUp()).toEqual([])
+      })
+
+      it('goes by the saved time alone when the order service gave none', async () => {
+        save(filledOrder({ createdAt: seconds(Date.now() - 5 * DAY_MS) }))
+
+        expect(await catchUp()).toEqual([])
+      })
+    })
+
     it.each([Number.NaN, 0, -1, '1765411200'])(
       'goes by the saved time when that time reads %s',
       async unreadable => {

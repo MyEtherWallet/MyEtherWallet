@@ -42,7 +42,9 @@
               </p>
 
               <!-- Step 1 — the offer: invite the trade, or say why not. A
-                   wallet that has used its one entry gets neither. -->
+                   wallet that has used its one entry gets neither, and nor
+                   does anyone while a buy could not earn the reward: before
+                   the season starts, or before the server has answered. -->
               <template v-if="step.kind === 'trade' && isOffer">
                 <div
                   v-if="isDisabledCta"
@@ -51,7 +53,7 @@
                   {{ disabledCtaLabel }}
                 </div>
                 <app-base-button
-                  v-else-if="!isEntryUsed"
+                  v-else-if="canEarnReward"
                   class="min-w-40 text-s-16 font-semibold tracking-[-0.32px]"
                   data-test="rwa-modal-trade"
                   @click="onTrade"
@@ -295,6 +297,7 @@ const {
   isUnderReview,
   isRegionBlocked,
   canRetryTrade,
+  canEarnReward,
   isEntryUsed,
   qualificationAmount,
   isRoundTwoActive,
@@ -494,6 +497,9 @@ const subText = 'text-s-12 leading-[18px] text-text-subtle'
 const subCard = 'p-5 rounded-16 border border-black/15 bg-white'
 
 const onTrade = () => {
+  // Both trade buttons show only while a buy can earn the reward. That can
+  // stop being true between the render and the click.
+  if (!canEarnReward.value) return
   trackCta('trade')
   walletMenuStore.openPanel('trade')
   holdingsStore.closeModal()
