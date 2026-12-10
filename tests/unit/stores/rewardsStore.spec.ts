@@ -697,6 +697,170 @@ describe('rewardsStore — the minimum trade for a claim', () => {
   })
 })
 
+// The catch-up pass goes back three days. A trade from before the campaign
+// started is in that window on the first days of a campaign, and is not the
+// campaign's to pay.
+describe('rewardsStore — a trade placed before the campaign started', () => {
+  const HOUR_MS = 60 * MINUTE_MS
+  /** The campaign began an hour ago. */
+  let startedAt: number
+  const seconds = (ms: number) => Math.floor(ms / 1000)
+  const campaignApi = (handlers: Parameters<typeof rewardsApi>[0] = {}) =>
+    rewardsApi({
+      rules: () => ({
+        body: rules(
+          holdAndTradeRule({ startedAt: new Date(startedAt).toISOString() }),
+        ),
+      }),
+      ...handlers,
+    })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    startedAt = Date.now() - HOUR_MS
+    connect()
+  })
+
+  it('is left out of the catch-up pass: no claim, no verdict, no toast', async () => {
+    const fetchMock = campaignApi()
+    vi.stubGlobal('fetch', fetchMock)
+    save(filledOrder({ createdAt: seconds(startedAt - 2 * DAY_MS) }))
+
+    await useRewardsStore().claimUnclaimedFilledOrders(ADDRESS)
+
+    expect(requested(fetchMock, 'claim')).toEqual([])
+    expect(savedClaim()).toBeUndefined()
+    expect(toasts()).toEqual([])
+  })
+
+  // An order left pending while the app was closed fills on the next visit,
+  // and is claimed for directly, outside the three-day pass.
+  it('is not claimed for when it is seen to fill later, however old it is', async () => {
+    const fetchMock = campaignApi()
+    vi.stubGlobal('fetch', fetchMock)
+    const order = save(
+      filledOrder({ createdAt: seconds(startedAt - 30 * DAY_MS) }),
+    )
+
+    const result = await claim(order)
+
+    expect(result).toEqual({
+      ok: false,
+      reason: 'BEFORE_CAMPAIGN',
+      retryable: false,
+    })
+    expect(requested(fetchMock, 'claim')).toEqual([])
+    expect(savedClaim()).toBeUndefined()
+    expect(toasts()).toEqual([])
+  })
+
+  it('is not posted again after a claim for it failed', async () => {
+    const fetchMock = campaignApi()
+    vi.stubGlobal('fetch', fetchMock)
+    save(
+      filledOrder({
+        createdAt: seconds(startedAt - DAY_MS),
+        tradeRewardClaim: { status: 'failed', updatedAt: 0 },
+      }),
+    )
+
+    await useRewardsStore().claimUnclaimedFilledOrders(ADDRESS)
+
+    expect(requested(fetchMock, 'claim')).toEqual([])
+    expect(savedClaim()).toMatchObject({ status: 'failed' })
+  })
+
+  it('claims for a trade placed after the start, in the same pass', async () => {
+    const fetchMock = campaignApi()
+    vi.stubGlobal('fetch', fetchMock)
+    save(filledOrder({ hash: '0xold', createdAt: seconds(startedAt) - 60 }))
+    save(filledOrder({ hash: '0xnew', createdAt: seconds(startedAt) + 60 }))
+
+    await useRewardsStore().claimUnclaimedFilledOrders(ADDRESS)
+
+    expect(requested(fetchMock, 'claim')).toEqual([
+      expect.stringContaining('/orders/0xnew'),
+    ])
+    expect(savedClaim('0xold')).toBeUndefined()
+    expect(savedClaim('0xnew')).toMatchObject({ status: 'requested' })
+  })
+
+  // The saved time is cut to the second: a trade placed half a second after
+  // the start is saved as the second the campaign started in.
+  it('leaves a trade saved in the second of the start to the backend', async () => {
+    startedAt = seconds(startedAt) * 1000 + 500
+    const fetchMock = campaignApi()
+    vi.stubGlobal('fetch', fetchMock)
+    const order = save(filledOrder({ createdAt: seconds(startedAt) }))
+
+    await claim(order)
+
+    expect(requested(fetchMock, 'claim')).toHaveLength(1)
+  })
+
+  it('still holds back a trade saved a second earlier', async () => {
+    startedAt = seconds(startedAt) * 1000 + 500
+    const fetchMock = campaignApi()
+    vi.stubGlobal('fetch', fetchMock)
+    const order = save(filledOrder({ createdAt: seconds(startedAt) - 1 }))
+
+    const result = await claim(order)
+
+    expect(result).toMatchObject({ ok: false, reason: 'BEFORE_CAMPAIGN' })
+    expect(requested(fetchMock, 'claim')).toEqual([])
+  })
+
+  // A claim the backend already took is its to settle: the payout is still
+  // followed, and nothing is posted.
+  it('still follows a claim that was already requested', async () => {
+    const fetchMock = campaignApi()
+    vi.stubGlobal('fetch', fetchMock)
+    save(
+      filledOrder({
+        createdAt: seconds(startedAt - DAY_MS),
+        tradeRewardClaim: { status: 'requested', updatedAt: 0 },
+      }),
+    )
+
+    await useRewardsStore().claimUnclaimedFilledOrders(ADDRESS)
+    await vi.advanceTimersByTimeAsync(15_000)
+
+    expect(requested(fetchMock, 'claim')).toEqual([])
+    expect(requested(fetchMock, 'order')).toHaveLength(1)
+  })
+
+  it('goes by the start the backend serves now, not one read earlier', async () => {
+    const fetchMock = campaignApi()
+    vi.stubGlobal('fetch', fetchMock)
+    const store = useRewardsStore()
+    const order = save(filledOrder({ createdAt: seconds(Date.now()) - 60 }))
+    await store.fetchRules()
+
+    // A new rule takes over, starting now.
+    await vi.advanceTimersByTimeAsync(MINUTE_MS)
+    startedAt = Date.now()
+    await vi.advanceTimersByTimeAsync(MINUTE_MS)
+    await store.fetchRules()
+    const result = await claim(order)
+
+    expect(result).toMatchObject({ ok: false, reason: 'BEFORE_CAMPAIGN' })
+    expect(requested(fetchMock, 'claim')).toEqual([])
+  })
+
+  it('leaves the verdict to the backend when the rules cannot be fetched', async () => {
+    const fetchMock = campaignApi({ rules: () => ({ status: 503 }) })
+    vi.stubGlobal('fetch', fetchMock)
+    const order = save(
+      filledOrder({ createdAt: seconds(startedAt - 2 * DAY_MS) }),
+    )
+
+    const result = await claim(order)
+
+    expect(result).toEqual({ ok: true })
+    expect(requested(fetchMock, 'claim')).toHaveLength(1)
+  })
+})
+
 describe('rewardsStore — a claim and the wallet it belongs to', () => {
   beforeEach(() => {
     vi.useFakeTimers()
