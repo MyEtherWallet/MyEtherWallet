@@ -46,6 +46,10 @@ const FILL_REFRESH_DELAY_MS = 10_000
 // gives an order 15 minutes from the call to fill, so a call that lands a few
 // seconds late still counts.
 const REGISTER_RETRY_DELAYS_MS = [2_000, 5_000, 15_000]
+// How long one `/register` request may stay unanswered before it counts as a
+// failure. Four of them and the waits above come to 54 seconds, so a buy that
+// cannot be registered is still given up on, and reported, inside a minute.
+const REGISTER_REQUEST_DEADLINE_MS = 8_000
 
 // The web wallet always claims from the `web` platform (no device-integrity gating).
 const PLATFORM = 'web'
@@ -210,6 +214,11 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
 
   let pollTimer: ReturnType<typeof setInterval> | null = null
   let currentAddress = ''
+  // Whether what is held answers for `currentAddress`. False from the moment
+  // another wallet is asked about until the server answers about it (a refusal
+  // is an answer): until then the buckets and the refusal held are the last
+  // wallet's, or nobody's. True with no wallet, where only the season counts.
+  const hasWalletAnswer = ref(true)
 
   // Why the season is closed to us, per the last `/info` answer. Null means
   // open (or only a transient failure, which is not the same thing). With the
@@ -379,13 +388,22 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     let failure = 'network'
     for (const wait of [0, ...REGISTER_RETRY_DELAYS_MS]) {
       if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+      // A request the server never answers would otherwise wait for good, with
+      // no retry and no report.
+      const controller = new AbortController()
+      const deadline = setTimeout(
+        () => controller.abort(),
+        REGISTER_REQUEST_DEADLINE_MS,
+      )
       try {
-        const res = await fetch(url)
+        const res = await fetch(url, { signal: controller.signal })
         if (res.ok) return true
         if (res.status < 500) return false
         failure = String(res.status)
       } catch {
-        failure = 'network'
+        failure = controller.signal.aborted ? 'timeout' : 'network'
+      } finally {
+        clearTimeout(deadline)
       }
     }
     reportModuleError({
@@ -483,6 +501,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   const fetchInfo = async (address: string): Promise<boolean> => {
     if (!configs.RWA_REWARDS_API_ENABLED) return true
     if (!address) return true
+    if (address !== currentAddress) hasWalletAnswer.value = false
     currentAddress = address
     const read = ++infoReadsIssued
     const isStale = () =>
@@ -498,6 +517,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
         answered = block !== null
         if (block && !isStale()) {
           oldestLiveInfoRead = read
+          hasWalletAnswer.value = true
           accessBlock.value = block
           isRegionBlocked.value = regionBlocked
           // Drop this wallet's buckets — keeping them would leave the offer
@@ -519,6 +539,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       answered = true
       if (isStale()) return true
       oldestLiveInfoRead = read
+      hasWalletAnswer.value = true
       // Merge the season block rather than replacing it (same reason the claim
       // response is merged below): the address-scoped route answers about the
       // wallet, and a response that omits or thins the season block must not
@@ -897,9 +918,10 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   /**
    * Whether any hold campaign surface may show. Three things have to be true:
    * the switch is on, a season block is held (so the rules on screen are the
-   * server's), and the season has started. Before that the app looks exactly as
-   * it does with the switch off. Stays true after the season ends, because
-   * entries are still claimable then.
+   * server's), and the season has started. Before that the app looks as it
+   * does with the switch off, but for the home page's offer card (see
+   * `isCampaignListed`). Stays true after the season ends, because entries are
+   * still claimable then.
    */
   const isCampaignVisible = computed(
     () =>
@@ -910,19 +932,14 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
 
   /**
    * Whether the campaign is listed among the home page's offers, and the modal
-   * that offer opens is mounted. The offer card is static ("Trade & Hold") and
-   * states no rule of the season, so unlike `isCampaignVisible` this needs no
-   * season block: a visitor the season refuses, or whose `info` failed, still
-   * sees the offer, as in season 2, and the modal says where they stand. It
-   * waits for the first answer, so a season the server says has not started is
-   * never listed, not even for the moment before that answer lands.
+   * that offer opens is mounted. It follows the switch alone. The offer card
+   * is static ("Trade & Hold") and states no rule of the season, so unlike
+   * `isCampaignVisible` this needs no season block and no start: a visitor the
+   * season refuses, one whose `info` failed, and everyone before the season
+   * starts still see the offer. The modal says where they stand; before the
+   * start it shows the steps and offers no trade.
    */
-  const isCampaignListed = computed(
-    () =>
-      configs.RWA_REWARDS_API_ENABLED &&
-      hadInitialLoad.value &&
-      !isNotStarted.value,
-  )
+  const isCampaignListed = computed(() => configs.RWA_REWARDS_API_ENABLED)
 
   // The season's payout budget is spent. A wallet that already has an entry
   // learns this from `is_available`; one that doesn't gets a 404 instead.
@@ -1070,9 +1087,14 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
    * Whether a new buy from this wallet can still earn the hold reward: the
    * season takes entries and the wallet has not used its own. Every surface
    * that invites a trade for the reward checks this.
+   *
+   * Both halves are read from the server's answer about this wallet, so a
+   * wallet that was just connected or switched to is offered nothing until
+   * that answer is in: what is held until then describes the wallet before
+   * it. A visitor with no wallet is offered the season as it stands.
    */
   const canEarnReward = computed(
-    () => canRegisterTrade.value && !isEntryUsed.value,
+    () => hasWalletAnswer.value && canRegisterTrade.value && !isEntryUsed.value,
   )
 
   /**
@@ -1111,16 +1133,19 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     { immediate: true },
   )
 
-  // A claim, as an event: one wallet's status going from claimable to claimed.
-  // Reading the status alone would not do. A wallet that had claimed before
-  // the page loaded arrives at "claimed" from "default", and a switch from a
-  // wallet with a reward to claim to one that has claimed is no claim either.
-  watch(presentation, (now, before) => {
-    if (now.status !== 'claimed' || before.status !== 'earned') return
-    const wallet = now.reward?.address.toLowerCase()
-    if (!wallet || wallet !== before.reward?.address.toLowerCase()) return
+  // A claim, as an event: the entry the card offered to claim turning up among
+  // the claimed ones. The status it lands on would not do. After a round-1
+  // claim that opens a second round the card reads "holding", not "claimed";
+  // a wallet that had claimed before the page loaded arrives at "claimed" from
+  // "default"; and a switch from a wallet with a reward to claim to one that
+  // has claimed is no claim either, which the entry's own uuid rules out.
+  // Read from the raw bucket: hiding an entry does not undo its claim.
+  watch(presentation, (_now, before) => {
+    if (before.status !== 'earned' || !before.reward) return
+    const { uuid, round } = before.reward
+    if (!(info.value?.claimed ?? []).some(r => r.uuid === uuid)) return
     analytics.trackHoldRewardsClaimEvent(HoldRewardsClaimEvent.CLAIMED, {
-      round: now.reward?.round === 2 ? 2 : 1,
+      round: round === 2 ? 2 : 1,
     })
   })
 

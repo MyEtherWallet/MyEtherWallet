@@ -453,6 +453,10 @@ const updateOrderStatus = (hash: string, status: OrderStatusOutputType) => {
     status: status.status,
     fills: status.fills,
   }
+  // The order service's own creation time. The rewards claim goes by it and
+  // not by the browser clock the order was saved with.
+  if (Number.isFinite(status.createdAt) && status.createdAt > 0)
+    updates.serverCreatedAt = status.createdAt
   const analyticsPayload: TradeEventStatusPayload = {
     orderHash: hash,
     fromAmount: order.fromAmount,

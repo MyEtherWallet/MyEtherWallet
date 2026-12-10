@@ -125,7 +125,7 @@ const TRANSIENT_CLAIM_REASONS: readonly ClaimFailReason[] = [
 
 /** `usdValue` on a saved order is rounded to the cent, so the exact spend can be this much above it. */
 const SAVED_USD_ROUNDING = 0.005
-/** `createdAt` on a saved order is cut to the second, so the order can be this much newer. */
+/** A saved order's time is cut to the second, so the order can be this much newer. */
 const SAVED_CREATED_AT_ROUNDING_MS = 1000
 /** Rules fetched this recently are current enough to hold a claim back on. */
 const RULES_FRESH_MS = MINUTE_MS
@@ -770,9 +770,9 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
 
     // Two kinds of trade are not expected to earn, so the backend is not
     // asked about them: one placed before the campaign started, and one under
-    // the campaign minimum. Both go by what we saved on the order (our clock,
-    // and the amount at the price shown when it was placed), which are not
-    // the backend's figures, so they only hold the claim back: no verdict is
+    // the campaign minimum. Both go by what we saved on the order (when it
+    // was placed, and the amount at the price shown then), which are not the
+    // backend's figures, so they only hold the claim back: no verdict is
     // saved on the order, nothing is shown, and a later pass looks at it
     // again. A claim is held back only:
     // - against the served rule, never the config fallback, and against
@@ -780,10 +780,20 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     //   fetched the order is sent and the backend decides.
     // - when the saved figure is short even at the top of its rounding. An
     //   order saved without a USD value is sent as well.
+    // - on the order service's creation time when a status answer brought
+    //   one, so a browser clock that is off cannot keep a real claim back.
+    //   An order saved as filled before that time was kept has only our own.
     const isBeforeCampaign = () => {
       const start = campaignStartedAtMs.value
       if (start === null) return false
-      return order.createdAt * 1000 + SAVED_CREATED_AT_ROUNDING_MS <= start
+      const { serverCreatedAt } = order
+      const placedAt =
+        typeof serverCreatedAt === 'number' &&
+        Number.isFinite(serverCreatedAt) &&
+        serverCreatedAt > 0
+          ? serverCreatedAt
+          : order.createdAt
+      return placedAt * 1000 + SAVED_CREATED_AT_ROUNDING_MS <= start
     }
     const isUnderRuleMin = () => {
       const min = ruleMinSpendUsd.value

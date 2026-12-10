@@ -22,9 +22,10 @@ const { minSpendTrade, rewardAmount } = storeToRefs(useRewardsStore())
 
 // The trade and hold offers promote the two rewards programs. The trade offer
 // shows while its program is switched on in configs. The hold offer shows
-// while the store lists the campaign: switched on and not before the season's
-// start. It needs no season rules, the card states none, so it also shows to
-// a visitor the season refuses; the modal it opens tells them why.
+// while the store lists the campaign, which is while it is switched on. It
+// needs no season rules, the card states none, so it also shows before the
+// season starts and to a visitor the season refuses; the modal it opens tells
+// them where they stand.
 const { isCampaignListed } = storeToRefs(holdingsStore)
 const isOfferOn = ({ id }: HomeOffer) =>
   (id !== 'trade' || configs.MEW_REWARDS_API_ENABLED) &&

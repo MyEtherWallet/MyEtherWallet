@@ -859,6 +859,61 @@ describe('rewardsStore — a trade placed before the campaign started', () => {
     expect(result).toEqual({ ok: true })
     expect(requested(fetchMock, 'claim')).toHaveLength(1)
   })
+
+  // `createdAt` is the browser's clock. A status answer for the order brings
+  // the order service's own creation time, and that one decides.
+  describe("with the order service's creation time on the order", () => {
+    it('claims for a trade a slow browser clock dated before the start', async () => {
+      const fetchMock = campaignApi()
+      vi.stubGlobal('fetch', fetchMock)
+      save(
+        filledOrder({
+          createdAt: seconds(startedAt - 2 * DAY_MS),
+          serverCreatedAt: seconds(startedAt) + 60,
+        }),
+      )
+
+      await useRewardsStore().claimUnclaimedFilledOrders(ADDRESS)
+
+      expect(requested(fetchMock, 'claim')).toHaveLength(1)
+      expect(savedClaim()).toMatchObject({ status: 'requested' })
+    })
+
+    it('holds back a trade placed before the start that a fast browser clock dated after it', async () => {
+      const fetchMock = campaignApi()
+      vi.stubGlobal('fetch', fetchMock)
+      const order = save(
+        filledOrder({
+          createdAt: seconds(startedAt) + 60,
+          serverCreatedAt: seconds(startedAt - DAY_MS),
+        }),
+      )
+
+      const result = await claim(order)
+
+      expect(result).toMatchObject({ ok: false, reason: 'BEFORE_CAMPAIGN' })
+      expect(requested(fetchMock, 'claim')).toEqual([])
+    })
+
+    it.each([Number.NaN, 0, -1, '1765411200'])(
+      'goes by the saved time when that time reads %s',
+      async unreadable => {
+        const fetchMock = campaignApi()
+        vi.stubGlobal('fetch', fetchMock)
+        const order = save(
+          filledOrder({
+            createdAt: seconds(startedAt - DAY_MS),
+            serverCreatedAt: unreadable as number,
+          }),
+        )
+
+        const result = await claim(order)
+
+        expect(result).toMatchObject({ ok: false, reason: 'BEFORE_CAMPAIGN' })
+        expect(requested(fetchMock, 'claim')).toEqual([])
+      },
+    )
+  })
 })
 
 describe('rewardsStore — a claim and the wallet it belongs to', () => {
