@@ -172,7 +172,7 @@ import AccessSignUp, { type SignUpPayload } from '../AccessSignUp.vue'
 import PrivyEmailCode from './PrivyEmailCode.vue'
 import PrivyScreen from './PrivyScreen.vue'
 
-defineProps<{
+const props = defineProps<{
   /** Opened from the chooser's "Don't have a wallet?" (see AccessSignUp). */
   createWallet?: boolean
 }>()
@@ -203,7 +203,8 @@ const {
   cancel,
 } = usePrivyOnboarding()
 
-onMounted(() => void enter())
+// Someone who asked to sign up from the chooser is not asked "Continue as".
+onMounted(() => void enter({ offerExistingLogin: !props.createWallet }))
 
 /**
  * The page under the modal, without the modal's own query keys: where the

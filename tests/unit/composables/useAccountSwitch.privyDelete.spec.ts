@@ -141,12 +141,12 @@ const savedAddresses = (store: ReturnType<typeof useWatchOnlyStore>) =>
 
 /** Log in with Privy and connect its wallet, as the login flow does. */
 const connectPrivyWallet = async () => {
-  sessionStorage.setItem('privy:token', '"tok"')
-  fake.privy.getAccessToken.mockResolvedValue('tok')
-  fake.privy.user.get.mockResolvedValue({ user })
-  fake.privy.auth.email.loginWithCode.mockResolvedValue({
-    user,
-    is_new_user: false,
+  // The tab holds the login's token once the login is made, not before.
+  fake.privy.auth.email.loginWithCode.mockImplementation(async () => {
+    sessionStorage.setItem('privy:token', '"tok"')
+    fake.privy.getAccessToken.mockResolvedValue('tok')
+    fake.privy.user.get.mockResolvedValue({ user })
+    return { user, is_new_user: false }
   })
   fake.privy.embeddedWallet.getEthereumProvider.mockResolvedValue({
     request: async () => null,

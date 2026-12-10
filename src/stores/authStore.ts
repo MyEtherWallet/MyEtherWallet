@@ -337,7 +337,13 @@ export const useAuthStore = defineStore('authStore', () => {
     return true
   }
 
-  /** A new login never starts on top of an old one. */
+  /**
+   * A new login never lands on top of an old one: the old one is ended first.
+   *
+   * Done as the new login is completed, not as it is begun. Asking for a code
+   * or leaving for Google is not a login yet, and a user who goes no further
+   * keeps the login they had.
+   */
   const dropExistingLogin = async (): Promise<void> => {
     if (await liveLogin()) await dropLogin()
   }
@@ -393,19 +399,18 @@ export const useAuthStore = defineStore('authStore', () => {
    */
   const startGoogleLogin = (): Promise<string> =>
     attempt(async () => {
-      await dropExistingLogin()
       const { privy } = await loadPrivy()
       const { url } = await privy.auth.oauth.generateURL(
         'google',
         `${window.location.origin}${ROUTES_AUTH.CALLBACK.PATH}`,
       )
-      loginMethod.value = 'google'
       return url
     })
 
   /** Finish a Google login with the code and state from the callback URL. */
   const completeOAuth = (code: string, state: string): Promise<void> =>
     attempt(async () => {
+      await dropExistingLogin()
       const loaded = await loadPrivy()
       const session = await loaded.privy.auth.oauth.loginWithCode(
         code,
@@ -420,14 +425,13 @@ export const useAuthStore = defineStore('authStore', () => {
 
   const sendEmailCode = (email: string): Promise<void> =>
     attempt(async () => {
-      await dropExistingLogin()
       const { privy } = await loadPrivy()
       await privy.auth.email.sendCode(email)
-      loginMethod.value = 'email'
     })
 
   const loginWithEmailCode = (email: string, otp: string): Promise<void> =>
     attempt(async () => {
+      await dropExistingLogin()
       const loaded = await loadPrivy()
       const session = await loaded.privy.auth.email.loginWithCode(
         email,

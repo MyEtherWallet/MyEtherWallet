@@ -266,22 +266,45 @@ describe('authStore', () => {
         `${window.location.origin}/auth/callback`,
       )
       expect(url).toBe('https://accounts.google.com/o/oauth2/v2/auth?x=1')
-      expect(store.loginMethod).toBe('google')
     })
 
-    it('logs out an existing login before starting a Google login', async () => {
+    // Leaving for Google is not a login yet: the user may never come back
+    // with one.
+    it('leaves a login still valid in the tab alone', async () => {
       holdLogin(userWithWallet)
 
       await useAuthStore().startGoogleLogin()
 
-      expect(fake.privy.auth.logout).toHaveBeenCalledTimes(1)
-      expect(fake.privy.auth.logout.mock.invocationCallOrder[0]).toBeLessThan(
-        fake.privy.auth.oauth.generateURL.mock.invocationCallOrder[0],
-      )
+      expect(fake.privy.auth.logout).not.toHaveBeenCalled()
+    })
+
+    it('does not relabel a login in use as a Google one', async () => {
+      holdLogin(userWithWallet)
+      const store = useAuthStore()
+      await store.continueWithExistingLogin()
+
+      await store.startGoogleLogin()
+
+      expect(store.loginMethod).toBe('email')
     })
   })
 
   describe('completeOAuth', () => {
+    it('logs out a login still valid in the tab before it completes the Google login', async () => {
+      holdLogin(userWithWallet)
+      fake.privy.auth.oauth.loginWithCode.mockResolvedValue({
+        user: userWithWallet,
+        is_new_user: false,
+      })
+
+      await useAuthStore().completeOAuth('code-1', 'state-1')
+
+      expect(fake.privy.auth.logout).toHaveBeenCalledTimes(1)
+      expect(fake.privy.auth.logout.mock.invocationCallOrder[0]).toBeLessThan(
+        fake.privy.auth.oauth.loginWithCode.mock.invocationCallOrder[0],
+      )
+    })
+
     it('completes a Google login without creating a wallet at login', async () => {
       fake.privy.auth.oauth.loginWithCode.mockResolvedValue({
         user: userWithWallet,
@@ -331,17 +354,47 @@ describe('authStore', () => {
       expect(fake.privy.auth.email.sendCode).toHaveBeenCalledWith(
         'ada@example.com',
       )
-      expect(store.loginMethod).toBe('email')
     })
 
-    it('logs out an existing login before sending a code', async () => {
+    // Asking for a code is not a login yet: the user may never enter it.
+    it('leaves a login still valid in the tab alone when a code is asked for', async () => {
       holdLogin(userWithWallet)
 
-      await useAuthStore().sendEmailCode('ada@example.com')
+      await useAuthStore().sendEmailCode('grace@example.com')
 
-      expect(fake.privy.auth.logout.mock.invocationCallOrder[0]).toBeLessThan(
-        fake.privy.auth.email.sendCode.mock.invocationCallOrder[0],
+      expect(fake.privy.auth.logout).not.toHaveBeenCalled()
+    })
+
+    it('does not relabel a login in use as an email one when a code is asked for', async () => {
+      holdLogin(
+        userWith([
+          { type: 'google_oauth', email: 'ada@example.com', subject: 'g-1' },
+          walletAccount,
+        ]),
       )
+      const store = useAuthStore()
+      await store.continueWithExistingLogin()
+
+      await store.sendEmailCode('grace@example.com')
+
+      expect(store.loginMethod).toBe('google')
+    })
+
+    it('logs out a login still valid in the tab before it logs in with the code', async () => {
+      holdLogin(userWithWallet)
+
+      await loggedInStore(userWithWallet)
+
+      expect(fake.privy.auth.logout).toHaveBeenCalledTimes(1)
+      expect(fake.privy.auth.logout.mock.invocationCallOrder[0]).toBeLessThan(
+        fake.privy.auth.email.loginWithCode.mock.invocationCallOrder[0],
+      )
+    })
+
+    it('knows the user logged in by email once the code is accepted', async () => {
+      const store = await loggedInStore(userWithWallet)
+
+      expect(store.loginMethod).toBe('email')
     })
 
     it('logs in with the code and records a new user who has no wallet yet', async () => {
@@ -963,16 +1016,20 @@ describe('authStore', () => {
           () => new Promise<void>(resolve => (finishSwitch = resolve)),
         )
 
-        const sending = store.sendEmailCode('grace@example.com')
+        // The first login in this test has used the code check once.
+        const loggingIn = store.loginWithEmailCode(
+          'grace@example.com',
+          '654321',
+        )
         await vi.waitFor(() =>
           expect(fake.walletStore.setWatchOnlyIfExist).toHaveBeenCalled(),
         )
         await new Promise(resolve => setTimeout(resolve, 0))
-        expect(fake.privy.auth.email.sendCode).not.toHaveBeenCalled()
+        expect(fake.privy.auth.email.loginWithCode).toHaveBeenCalledTimes(1)
 
         finishSwitch()
-        await sending
-        expect(fake.privy.auth.email.sendCode).toHaveBeenCalledTimes(1)
+        await loggingIn
+        expect(fake.privy.auth.email.loginWithCode).toHaveBeenCalledTimes(2)
       })
 
       it('leaves alone a wallet that took its place while the logout was on its way', async () => {
@@ -1006,9 +1063,11 @@ describe('authStore', () => {
           new Error('could not restore'),
         )
 
-        await store.sendEmailCode('grace@example.com')
+        await store.loginWithEmailCode('grace@example.com', '654321')
 
-        expect(fake.privy.auth.email.sendCode).toHaveBeenCalledTimes(1)
+        // Once for the first login in this test, once for this one.
+        expect(fake.privy.auth.email.loginWithCode).toHaveBeenCalledTimes(2)
+        expect(store.status).toBe('authenticated')
       })
     })
 

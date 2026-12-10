@@ -101,6 +101,24 @@ describe('PrivyFlow', () => {
     expect(flow.enter).toHaveBeenCalledTimes(1)
   })
 
+  it('offers to continue with a login still in the tab when opened the usual way', () => {
+    mountFlow('entry')
+
+    expect(flow.enter).toHaveBeenCalledExactlyOnceWith({
+      offerExistingLogin: true,
+    })
+  })
+
+  // "Don't have a wallet? Sign Up" on the wallet chooser: the user is past
+  // "Continue as" and asked to sign up.
+  it('does not offer that when opened to create a wallet', () => {
+    mountFlow('entry', { createWallet: true })
+
+    expect(flow.enter).toHaveBeenCalledExactlyOnceWith({
+      offerExistingLogin: false,
+    })
+  })
+
   it('starts a Google login that returns to the page under the modal', async () => {
     const w = mountFlow('entry')
 

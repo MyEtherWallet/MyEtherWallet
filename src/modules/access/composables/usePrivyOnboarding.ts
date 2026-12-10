@@ -203,12 +203,23 @@ export const usePrivyOnboarding = () => {
     if (token === run) finish()
   }
 
-  /** The sign-in view opened: start fresh unless a flow is already under way. */
-  const enter = async (): Promise<void> => {
+  /**
+   * The sign-in view opened: start fresh unless a flow is already under way.
+   *
+   * @param offerExistingLogin false when the view was opened to create a
+   *   wallet, from the wallet chooser's "Don't have a wallet? Sign Up". The
+   *   user is past "Continue as" by then and asked to sign up, so a login
+   *   still valid in the tab is not offered again. It is left as it is: the
+   *   next login ends it before it starts (see the auth store).
+   */
+  const enter = async ({
+    offerExistingLogin = true,
+  }: { offerExistingLogin?: boolean } = {}): Promise<void> => {
     if (!IDLE_STATES.includes(state.value)) return
     reset()
     const token = run
     track(OnboardingEvent.ENTRY_VIEWED)
+    if (!offerExistingLogin) return
     // Google and email are not offered on a network that has no embedded
     // wallet, so neither is continuing with a login made through them.
     if (!walletChain()) return

@@ -191,6 +191,21 @@ describe('AppAddressSelector — design-library Address selector (MEW-2462)', ()
     expect(email.classes().some(c => c.startsWith('max-w-'))).toBe(true)
   })
 
+  // Between 450 and 560 the navbar has less than the full cap to give: at a
+  // fixed width the pill pushed over the logo and the menu button. The room
+  // left is the viewport less everything else in the bar, so the cap follows
+  // the viewport there (measured in a browser; jsdom lays nothing out).
+  it('gives the email less room on a narrow screen, so the pill does not cover the logo', () => {
+    const email = mountSelector({ email: 'ada@example.com' }).get(
+      '[data-test="address-selector-email"]',
+    )
+    const cap = email.classes().find(c => c.startsWith('max-w-')) ?? ''
+    expect(cap).toContain('100vw')
+    // Never wider than the cap wide screens use.
+    expect(cap).toContain('min(12.5rem,')
+    expect(email.classes()).toContain('truncate')
+  })
+
   it('shows the email even while balances load', () => {
     const wrapper = mountSelector({ email: 'ada@example.com', loading: true })
     expect(wrapper.get('[data-test="address-selector-email"]').text()).toBe(

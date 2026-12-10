@@ -32,13 +32,18 @@
            2008:213274). `data-private` keeps the text out of session replay,
            which records attributes regardless: so no title and no aria-label
            with the email. The button is named by pointing at this element.
-           The width cap keeps a long email from stretching the navbar. -->
+           The width cap keeps a long email from stretching the navbar: 200px,
+           and below a 560 viewport what the bar has left, which is the
+           viewport less the 360px (22.5rem) of everything else in it: the
+           paddings, menu button, logo, search, bell, settings and this
+           pill's avatar and chevron. Wider there and the pill covers the
+           logo. The email is cut with an ellipsis. -->
       <template v-if="email">
         <span
           :id="emailId"
           data-test="address-selector-email"
           data-private
-          class="max-w-50 truncate text-label-sm leading-3.5 text-text-default max-[450px]:hidden"
+          class="max-w-[min(12.5rem,calc(100vw_-_22.5rem))] truncate text-label-sm leading-3.5 text-text-default max-[450px]:hidden"
         >
           {{ email }}
         </span>

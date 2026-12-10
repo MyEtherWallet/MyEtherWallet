@@ -123,6 +123,71 @@ describe('usePrivyOnboarding', () => {
       expect(flow.existingEmail.value).toBe('ada@example.com')
     })
 
+    // Reached from the wallet chooser's "Don't have a wallet? Sign Up": the
+    // user has been past "Continue as" already and asked to sign up.
+    describe('opened to create a wallet', () => {
+      beforeEach(() => {
+        ;(
+          fake.auth.findExistingLogin as ReturnType<typeof vi.fn>
+        ).mockResolvedValue({ email: 'ada@example.com' })
+      })
+
+      it('does not ask whether to continue with a login still valid in the tab', async () => {
+        await flow.enter({ offerExistingLogin: false })
+
+        expect(flow.state.value).toBe('entry')
+        expect(flow.existingEmail.value).toBeUndefined()
+      })
+
+      it('does not look that login up', async () => {
+        await flow.enter({ offerExistingLogin: false })
+
+        expect(fake.auth.findExistingLogin).not.toHaveBeenCalled()
+      })
+
+      it('leaves that login alone until the user signs up', async () => {
+        await flow.enter({ offerExistingLogin: false })
+
+        expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+      })
+
+      it('still counts the screen as viewed', async () => {
+        await flow.enter({ offerExistingLogin: false })
+
+        expect(events()).toContain('Onboarding_Entry_Viewed')
+      })
+
+      it('asks again once the screen is opened the usual way', async () => {
+        await flow.enter({ offerExistingLogin: false })
+
+        await flow.enter()
+
+        expect(flow.state.value).toBe('existing_login')
+      })
+
+      // Signing up there is a new login. The store ends the old one as the
+      // new one is completed, not before (see authStore.spec).
+      it('signs up by email with a new login, not the one still valid in the tab', async () => {
+        await flow.enter({ offerExistingLogin: false })
+
+        await flow.chooseEmail('grace@example.com')
+
+        expect(fake.auth.sendEmailCode).toHaveBeenCalledWith(
+          'grace@example.com',
+        )
+        expect(fake.auth.continueWithExistingLogin).not.toHaveBeenCalled()
+      })
+
+      it('signs up with Google with a new login, not the one still valid in the tab', async () => {
+        await flow.enter({ offerExistingLogin: false })
+
+        await flow.chooseGoogle('/')
+
+        expect(fake.auth.startGoogleLogin).toHaveBeenCalledTimes(1)
+        expect(fake.auth.continueWithExistingLogin).not.toHaveBeenCalled()
+      })
+    })
+
     it('continues with the existing login only when the user says so', async () => {
       loginSucceeds('continueWithExistingLogin', true)
 
