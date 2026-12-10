@@ -133,7 +133,6 @@ const holdingsStore = useHoldingsStore()
 const {
   status,
   activeReward,
-  seasonEnd,
   canRegisterTrade,
   canRetryTrade,
   canEarnReward,
@@ -205,10 +204,6 @@ const msUntil = (ts?: string | null) => {
   if (!ts) return null
   const ms = new Date(ts).getTime()
   return Number.isNaN(ms) ? null : ms - Date.now()
-}
-const daysUntil = (ts?: string | null) => {
-  const ms = msUntil(ts)
-  return ms === null ? null : Math.max(0, Math.ceil(ms / 86_400_000))
 }
 
 const holdCardStatus = computed<
@@ -375,13 +370,9 @@ const holdCardStatusText = computed(() => {
       return t('rwaRewards.modal_banned_title')
     case 'notEligible':
       return t('rwaRewards.modal_not_eligible_title')
-    default: {
-      // `/info` can come back without a season end. There is no countdown to
-      // show then, so the badge is left empty and the card hides it entirely.
-      const daysLeft = daysUntil(seasonEnd.value)
-      if (daysLeft === null) return ''
-      return t('rwaRewards.ends_in_days', { count: daysLeft }, daysLeft)
-    }
+    // An open offer carries no badge: the card hides an empty one entirely.
+    default:
+      return ''
   }
 })
 </script>

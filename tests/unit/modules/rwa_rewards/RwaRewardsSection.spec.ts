@@ -11,9 +11,6 @@ import type {
 
 const status = ref<RwaStatus>('default')
 const activeReward = ref<RwaRewardItem | null>(null)
-const seasonEnd = ref<string | null>(
-  new Date(Date.now() + 7 * 86_400_000).toISOString(),
-)
 const canRegisterTrade = ref(true)
 const canRetryTrade = ref(true)
 const canEarnReward = ref(true)
@@ -36,7 +33,6 @@ vi.mock('@/stores/holdingsStore', async () => {
     useHoldingsStore: defineStore('holdingsStore', () => ({
       status,
       activeReward,
-      seasonEnd,
       canRegisterTrade,
       canRetryTrade,
       canEarnReward,
@@ -110,6 +106,7 @@ vi.mock('@/analytics', () => ({
 }))
 
 import RwaRewardsSection from '@/modules/rwa_rewards/RwaRewardsSection.vue'
+import AppTag from '@/components/tag/AppTag.vue'
 import configs from '@/configs'
 
 // Both rewards programs can be switched off in configs. On for everything
@@ -194,10 +191,11 @@ describe('RwaRewardsSection — hold card', () => {
     )
   })
 
-  it('counts the season down and invites a trade by default', () => {
-    const { text, cardStatus, buttons } = holdCard()
+  it('invites a trade by default, with no badge and no season countdown', () => {
+    const { card, text, cardStatus, buttons } = holdCard()
     expect(cardStatus).toBe('ongoing')
-    expect(text).toContain('Ends in 7 days')
+    expect(text).not.toMatch(/ends in/i)
+    expect(card.findComponent(AppTag).exists()).toBe(false)
     expect(buttons[0]!.text()).toContain('Trade')
   })
 

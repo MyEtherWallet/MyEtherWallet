@@ -19,7 +19,6 @@
     "terms_and_conditions": "条款与条件",
     "already_claimed": "已领取",
     "campaign_ended": "交易期已结束",
-    "ends_in_days": "{count} 天后结束 | {count} 天后结束",
     "expires_in": "{time} 后到期",
     "hold_for_more_days": "再持有 {count} 天可获得 {amount} | 再持有 {count} 天可获得 {amount}",
     "hold_for_more_time": "再持有 {time} 可获得 {amount}",

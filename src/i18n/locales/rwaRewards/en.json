@@ -19,7 +19,6 @@
     "terms_and_conditions": "Terms & conditions",
     "already_claimed": "Already claimed",
     "campaign_ended": "Trading period ended",
-    "ends_in_days": "Ends in {count} day | Ends in {count} days",
     "expires_in": "Expires in {time}",
     "hold_for_more_days": "{count} more day for {amount} | {count} more days for {amount}",
     "hold_for_more_time": "{time} more for {amount}",
