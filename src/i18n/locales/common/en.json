@@ -40,8 +40,6 @@
     "more": "more",
     "dont_have_wallet": "Don't have a wallet?",
     "create_wallet": "Create wallet",
-    "create_wallet_short": "Create",
-    "connect_wallet_short": "Connect",
     "access_wallet": "Access wallet",
     "load_more": "Load more",
     "not_found": {
@@ -78,6 +76,9 @@
       "trezor_not_found": "No Trezor was detected. Connect and unlock your device, then try again.",
       "trezor_timeout": "Your Trezor didn't respond in time. Reconnect the device and try again.",
       "ledger_device_busy": "Another app is using your Ledger. Close Ledger Live or any other tab connected to it and try again.",
+      "login_expired": "Your login has expired. Log in again to continue.",
+      "signature_not_verified": "The signature could not be verified, so nothing was sent. Please try again.",
+      "passkey_check_failed": "Your passkey could not be checked, so nothing was done. Please try again.",
       "method_not_implemented": "Method not implemented: {method}",
       "invalid_name": "Invalid name",
       "address_resolution_failed": "Address resolution failed",
@@ -223,7 +224,29 @@
     "chart_3m": "3m",
     "chart_1y": "1y",
     "chart_all": "all",
-    "chart_range": "Chart range"
+    "chart_range": "Chart range",
+    "code_input": {
+      "label": "Confirmation code",
+      "digit_label": "Digit {index} of {total}"
+    },
+    "wallet_check": {
+      "title": "Confirm it's you",
+      "choose": "Choose how to confirm.",
+      "method": {
+        "passkey": "Passkey",
+        "totp": "Authenticator app",
+        "sms": "Text message"
+      },
+      "passkey_description": "Follow your browser's prompt to use your passkey.",
+      "totp_description": "Enter the 6-digit code from your authenticator app.",
+      "sms_description": "Enter the 6-digit code we texted to your phone.",
+      "sms_not_sent": "We couldn't send your code. Try sending a new one.",
+      "send_new_code": "Send a new code",
+      "incorrect": "Incorrect code. Try again.",
+      "refused": "That didn't work. Try again.",
+      "another": "Use another method",
+      "code_label": "Verification code"
+    }
   },
   "deposit": "Deposit",
   "learn": "Learn",

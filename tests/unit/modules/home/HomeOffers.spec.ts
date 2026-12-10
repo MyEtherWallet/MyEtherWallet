@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
@@ -7,9 +8,23 @@ vi.mock('@/stores/walletMenuStore', () => ({
   useWalletMenuStore: () => ({ openPanel }),
 }))
 const openModal = vi.fn()
+// Whether the hold offer is listed is the store's call: switched on, a first
+// answer in, and the season not known to be before its start. It needs no
+// season block, so a visitor the season refuses still sees the offer.
+const isCampaignListed = ref(true)
 vi.mock('@/stores/holdingsStore', () => ({
-  useHoldingsStore: () => ({ openModal }),
+  useHoldingsStore: () => ({ openModal, isCampaignListed }),
 }))
+// The trade offer reads the campaign minimum and reward amount from the rewards store.
+vi.mock('@/stores/rewardsStore', async () => {
+  const { ref } = await import('vue')
+  return {
+    useRewardsStore: () => ({
+      minSpendTrade: ref('250'),
+      rewardAmount: ref('5'),
+    }),
+  }
+})
 // The trade-info modal self-fetches rewards data on mount — stub it.
 vi.mock('@/modules/rwa_rewards/RwaTradeInfoModal.vue', () => ({
   default: {
@@ -36,10 +51,11 @@ describe('HomeOffers', () => {
   beforeEach(() => {
     openPanel.mockClear()
     openModal.mockClear()
-    // The trade and hold offers promote the two rewards programs, which can be
-    // switched off in configs. On here; the last block covers the switches.
+    // The trade and hold offers promote the two rewards programs: the trade
+    // offer follows its switch in configs, the hold offer the store's listing
+    // rule. Both on here; the last block covers them.
     configs.MEW_REWARDS_API_ENABLED = true
-    configs.RWA_REWARDS_API_ENABLED = true
+    isCampaignListed.value = true
   })
 
   it('renders one AppRewardsCard per offer', () => {
@@ -71,7 +87,7 @@ describe('HomeOffers — a rewards program switched off', () => {
     openPanel.mockClear()
     openModal.mockClear()
     configs.MEW_REWARDS_API_ENABLED = true
-    configs.RWA_REWARDS_API_ENABLED = true
+    isCampaignListed.value = true
   })
 
   // No messages are loaded, so each card shows its translation keys.
@@ -89,8 +105,10 @@ describe('HomeOffers — a rewards program switched off', () => {
     ])
   })
 
-  it('drops the hold offer while the hold campaign API is off', () => {
-    configs.RWA_REWARDS_API_ENABLED = false
+  // Not listed: the campaign is switched off, no answer is in yet, or the
+  // season has not started.
+  it('drops the hold offer while the hold campaign is not listed', () => {
+    isCampaignListed.value = false
 
     expect(titles()).toEqual([
       'homePage.offers.items.trade.title',
@@ -105,18 +123,21 @@ describe('HomeOffers — a rewards program switched off', () => {
     expect(peggy()).toBe(true)
   })
 
-  it.each([
-    ['the Rewards API', 'MEW_REWARDS_API_ENABLED'],
-    ['the hold campaign API', 'RWA_REWARDS_API_ENABLED'],
-  ] as const)('drops Peggy once %s is off and the row has a gap', (_, key) => {
-    configs[key] = false
+  it('drops Peggy once the Rewards API is off and the row has a gap', () => {
+    configs.MEW_REWARDS_API_ENABLED = false
+
+    expect(peggy()).toBe(false)
+  })
+
+  it('drops Peggy once the hold campaign is not listed and the row has a gap', () => {
+    isCampaignListed.value = false
 
     expect(peggy()).toBe(false)
   })
 
   it('keeps the buy offer working with both off', async () => {
     configs.MEW_REWARDS_API_ENABLED = false
-    configs.RWA_REWARDS_API_ENABLED = false
+    isCampaignListed.value = false
 
     const cards = mountIt().findAll('[data-test="rewards-card"]')
     expect(cards.length).toBe(1)

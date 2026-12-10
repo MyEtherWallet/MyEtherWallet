@@ -6,6 +6,7 @@ import ManageAccountsMenu from '@/components/core_layouts/wallet/ManageAccountsM
 interface FactoryProps {
   kind?: 'signing' | 'watchOnly'
   isActive?: boolean
+  canViewPhrase?: boolean
   toggle?: () => void
 }
 
@@ -14,6 +15,7 @@ const factory = (props: FactoryProps = {}) =>
     props: {
       kind: props.kind ?? 'signing',
       isActive: props.isActive ?? false,
+      canViewPhrase: props.canViewPhrase,
       toggle: props.toggle,
     },
     global: { mocks: { $t: (k: string) => k } },
@@ -55,6 +57,23 @@ describe('ManageAccountsMenu', () => {
     expect(w.emitted('explorer')).toHaveLength(1)
     expect(w.emitted('disconnect')).toHaveLength(1)
     expect(toggle).toHaveBeenCalledTimes(6)
+  })
+
+  // The parent says which account that is: the connected Privy wallet.
+  it('shows "View Recovery Phrase" only to an account that can view its phrase', () => {
+    expect(factory().find('[data-test="menu-phrase"]').exists()).toBe(false)
+    expect(factory({ canViewPhrase: false }).find('[data-test="menu-phrase"]').exists()).toBe(false)
+
+    const item = factory({ canViewPhrase: true }).get('[data-test="menu-phrase"]')
+    expect(item.text()).toBe('multi_address.menu.recovery_phrase')
+  })
+
+  it('emits phrase and closes the menu on "View Recovery Phrase"', async () => {
+    const toggle = vi.fn()
+    const w = factory({ canViewPhrase: true, toggle })
+    await w.get('[data-test="menu-phrase"]').trigger('click')
+    expect(w.emitted('phrase')).toHaveLength(1)
+    expect(toggle).toHaveBeenCalledTimes(1)
   })
 
   it('emits remove and closes the menu (confirmation lives in a modal)', async () => {

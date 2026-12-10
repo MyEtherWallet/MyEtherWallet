@@ -7,15 +7,14 @@
     <!-- 24/7 announcement dialog disabled; only the tooltip is used, gated to
          show 3 days after the RWA announcement is closed -->
     <!-- <weekend-trading-dialog v-if="isLoadingComplete" /> -->
-    <!-- Trade & Hold campaign announcement disabled. NOTE: this was the last
-         component calling `useMarketStatus().fetchTradingRestriction()`, which
-         is the only writer of `globalStore.isTradingRestrictedInRegion` — see
-         the comment in globalStore for what that means for readers. -->
-    <!-- <rwa-announcement-dialog v-if="isLoadingComplete" /> -->
+    <rwa-announcement-dialog v-if="isLoadingComplete" />
     <the-app-layout v-if="isLoadingComplete" :aria-hidden="isAreaHidden" />
     <module-toast />
     <module-access-wallet v-if="isLoadingComplete" :aria-selected="true" />
     <module-create-wallet v-if="isLoadingComplete" :aria-selected="true" />
+    <!-- Asks a Privy account for its check (a code, or a passkey) over
+         whatever started the wallet request. -->
+    <wallet-check-dialog v-if="isLoadingComplete" />
     <the-gdpr-banner v-if="isLoadingComplete" :aria-hidden="isAreaHidden" />
     <app-mew-wallet-banner v-if="false" />
   </div>
@@ -24,6 +23,7 @@
 <script setup lang="ts">
 import TheAppLayout from '@components/core_layouts/TheAppLayout.vue'
 import TheGdprBanner from '@components/core_layouts/TheGdprBanner.vue'
+import WalletCheckDialog from '@components/core_layouts/WalletCheckDialog.vue'
 import ModuleToast from './modules/toast/ModuleToast.vue'
 import { useFetchMewApi } from '@/composables/useFetchMewApi'
 import { type ChainsRaw, type TokenBalancesRaw } from '@/mew_api/types'
@@ -37,7 +37,7 @@ import { useI18n } from 'vue-i18n'
 import { ToastType } from '@/types/notification'
 // import WelcomeDialog from '@/components/core_layouts/WelcomeDialog.vue'
 // import WeekendTradingDialog from '@/components/core_layouts/WeekendTradingDialog.vue'
-// import RwaAnnouncementDialog from '@/modules/rwa_rewards/RwaAnnouncementDialog.vue'
+import RwaAnnouncementDialog from '@/modules/rwa_rewards/RwaAnnouncementDialog.vue'
 import ModuleAccessWallet from '@/modules/access/ModuleAccessWallet.vue'
 import ModuleCreateWallet from '@/modules/create/ModuleCreateWallet.vue'
 import AppMewWalletBanner from '@/components/AppMewWalletBanner.vue'
@@ -52,10 +52,6 @@ import { useAnalyticsStore } from '@/stores/analyticsStore'
 import { analytics } from '@/analytics'
 import { useRewardsStore } from '@/stores/rewardsStore'
 import { useHoldingsStore } from '@/stores/holdingsStore'
-import {
-  useTradeOrdersStore,
-  type SavedTradeOrder,
-} from '@/stores/tradeOrdersStore'
 import Intercom from '@intercom/messenger-js-sdk'
 import { useMarketStatusStore } from '@/stores/marketStatusStore'
 // One-shot warm-up: with no consumer acquired, this updates state and
@@ -259,27 +255,12 @@ const { t } = useI18n()
 //   }, 4000)
 // }
 const rewardsStore = useRewardsStore()
-const tradeOrdersStore = useTradeOrdersStore()
 
 onMounted(() => {
   fetchMarketStatus()
   fetchPurchaseInfo()
   fetchStocksAddresses()
   rewardsStore.fetchAll()
-  tradeOrdersStore.subscribe((item, type) => {
-    if (type !== 'order') return
-    const order = item as SavedTradeOrder
-    if (order.hash && order.chainId != null) {
-      holdingsStore
-        .register(order.hash, order.chainId, order.usdValue)
-        .then(registered => {
-          if (!registered) return
-          tradeOrdersStore.updateOrder(order.fromAddress, order.hash, {
-            rewardRegistered: true,
-          })
-        })
-    }
-  })
   window.addEventListener('eip6963:announceProvider', (event: Event) => {
     const customEvent = event as CustomEvent
     const provider = customEvent.detail

@@ -1,10 +1,19 @@
 {
   "homePage": {
+    "passkeyPrompt": {
+      "title": "添加通行密钥以保护您的账户",
+      "benefit_login": "使用面容或指纹登录",
+      "benefit": "没有会丢失或泄露的密码",
+      "add": "添加通行密钥",
+      "error": "出了点问题，请重试。"
+    },
+    "passkeyAdded": {
+      "title": "通行密钥已添加",
+      "body": "您的钱包现已由面容或指纹保护。"
+    },
     "hero": {
       "welcomeTitle": "欢迎使用 MEW",
       "welcomeSubtitle": "连接您的钱包，开始交易股票和加密货币",
-      "createWallet": "创建钱包",
-      "connectWallet": "连接钱包",
       "ownTotal": "您共持有",
       "today": "今日",
       "goToPortfolio": "前往投资组合",
@@ -71,17 +80,33 @@
     "offers": {
       "title": "专属优惠",
       "subtitle": "使用 MEW 即可获得奖励！",
-      "category": { "trade": "交易", "buy": "购买", "hold": "持有" },
+      "category": {
+        "trade": "交易",
+        "buy": "购买",
+        "hold": "持有"
+      },
       "items": {
-        "trade": { "title": "交易 +$500", "highlight": "赚取 5 USDC" },
-        "buy": { "title": "购买加密货币", "highlight": "零 MEW 手续费" },
-        "hold": { "title": "交易并持有", "highlight": "赚取 10 USDC" }
+        "trade": {
+          "title": "交易 +${min}",
+          "highlight": "赚取 {amount} USDC"
+        },
+        "buy": {
+          "title": "购买加密货币",
+          "highlight": "零 MEW 手续费"
+        },
+        "hold": {
+          "title": "交易并持有",
+          "highlight": "赚取 10 USDC"
+        }
       }
     },
     "listings": {
       "title": "新上市",
       "subtitle": "发现市场上最新的股票和加密货币代币。",
-      "tab": { "stocks": "股票", "crypto": "加密货币" },
+      "tab": {
+        "stocks": "股票",
+        "crypto": "加密货币"
+      },
       "stat": {
         "marketCap": "市值",
         "change24h": "24小时",

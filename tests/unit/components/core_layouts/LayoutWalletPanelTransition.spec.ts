@@ -12,6 +12,12 @@ vi.mock('@/stores/walletStore', async () => {
   const store = reactive({ isWalletConnected: false })
   return { useWalletStore: () => store }
 })
+// The hold reward modal is mounted off the hold offer's listing rule.
+vi.mock('@/stores/holdingsStore', async () => {
+  const { reactive } = await import('vue')
+  const store = reactive({ isCampaignListed: false })
+  return { useHoldingsStore: () => store }
+})
 vi.mock('pinia', async importOriginal => {
   const actual = await importOriginal<typeof import('pinia')>()
   const { toRefs } = await import('vue')
@@ -56,6 +62,7 @@ const empty = vi.hoisted(() => () => ({ default: { render: () => null } }))
 vi.mock('@/components/core_layouts/MarketingTooltip.vue', empty)
 vi.mock('@/modules/rwa_rewards/RwaRewardModal.vue', empty)
 vi.mock('@/components/core_layouts/wallet/TheDepositDialog.vue', empty)
+vi.mock('@/modules/home/components/PasskeyAddedCard.vue', empty)
 
 import LayoutWallet from '@/components/core_layouts/LayoutWallet.vue'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'

@@ -1,10 +1,19 @@
 {
   "homePage": {
+    "passkeyPrompt": {
+      "title": "Añade una llave de acceso para proteger tu cuenta",
+      "benefit_login": "Inicia sesión con tu rostro o tu huella",
+      "benefit": "Sin contraseña que perder o filtrar",
+      "add": "Añadir una llave de acceso",
+      "error": "Algo salió mal. Inténtalo de nuevo."
+    },
+    "passkeyAdded": {
+      "title": "Llave de acceso añadida",
+      "body": "Tu billetera está protegida con tu rostro o tu huella."
+    },
     "hero": {
       "welcomeTitle": "Bienvenido a MEW",
       "welcomeSubtitle": "Conecta tu wallet para empezar a operar acciones y cripto",
-      "createWallet": "Crear wallet",
-      "connectWallet": "Conectar wallet",
       "ownTotal": "Tienes un total de",
       "today": "hoy",
       "goToPortfolio": "Ir al portafolio",
@@ -71,17 +80,33 @@
     "offers": {
       "title": "Ofertas exclusivas",
       "subtitle": "¡Gana recompensas por usar MEW!",
-      "category": { "trade": "Trading", "buy": "Comprar", "hold": "Mantener" },
+      "category": {
+        "trade": "Trading",
+        "buy": "Comprar",
+        "hold": "Mantener"
+      },
       "items": {
-        "trade": { "title": "Opera +$500", "highlight": "Gana 5 USDC" },
-        "buy": { "title": "Compra cripto", "highlight": "Cero comisiones MEW" },
-        "hold": { "title": "Opera y mantén", "highlight": "Gana 10 USDC" }
+        "trade": {
+          "title": "Opera +${min}",
+          "highlight": "Gana {amount} USDC"
+        },
+        "buy": {
+          "title": "Compra cripto",
+          "highlight": "Cero comisiones MEW"
+        },
+        "hold": {
+          "title": "Opera y mantén",
+          "highlight": "Gana 10 USDC"
+        }
       }
     },
     "listings": {
       "title": "Nuevas cotizaciones",
       "subtitle": "Descubre las últimas acciones y tokens de criptomonedas en el mercado.",
-      "tab": { "stocks": "Acciones", "crypto": "Cripto" },
+      "tab": {
+        "stocks": "Acciones",
+        "crypto": "Cripto"
+      },
       "stat": {
         "marketCap": "Cap. mercado",
         "change24h": "24 h",

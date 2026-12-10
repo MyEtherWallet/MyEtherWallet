@@ -38,7 +38,6 @@ import { useToastStore } from '@/stores/toastStore'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useAccessStore } from '@/stores/accessStore'
 import { useAddressBookStore, type Address } from '@/stores/addressBook'
-import { useRewardsStore } from '@/stores/rewardsStore'
 import { usePairStore } from '@/stores/pairStore'
 import {
   analytics,
@@ -186,7 +185,6 @@ export function useSwapModule(): SwapModuleBindings {
   const inputStore = useInputStore()
   const toastStore = useToastStore()
   const accessStore = useAccessStore()
-  const rewardsStore = useRewardsStore()
   const pairStore = usePairStore()
   const {
     swapFromToken,
@@ -687,8 +685,8 @@ export function useSwapModule(): SwapModuleBindings {
     // Read now, not after the signature: the wallet prompt can stay open for a
     // while, and meanwhile balance polling / token-list refreshes / quote
     // refetches mutate the form (`selectedQuote` gets cleared, amounts reset).
-    // The initiated modal and the post-tx reward check must describe what was
-    // submitted, not what the form holds when the hash finally lands.
+    // The initiated modal must describe what was submitted, not what the form
+    // holds when the hash finally lands.
     const submitted = {
       fromChain: selectedChain.value,
       toChain: selectedToChain.value,
@@ -696,8 +694,6 @@ export function useSwapModule(): SwapModuleBindings {
       toAddress: toAddress.value,
       fromAddress: userAddress.value,
     }
-    const submittedUsdValue =
-      parseFloat(fromAmount.value) * (fromTokenSelected.value?.price || 0)
     try {
       let txPromise: Promise<string> | undefined
 
@@ -724,17 +720,8 @@ export function useSwapModule(): SwapModuleBindings {
         }
         bestOfferSelectionOpen.value = false
         swapInitiatedOpen.value = true
-        //check reward elements availability after transaction is sent
-        let canEarnReward: undefined | boolean = undefined
-
-        if (submittedUsdValue > 50) {
-          const canEarn =
-            await rewardsStore.checkAvailabilityAfterTransaction('swap')
-          canEarnReward = canEarn ? true : undefined
-        }
         analytics.trackSwapEventStatus(SwapEventStatus.INITIATED, {
           ...analyticsPayload,
-          canEarnReward,
           hash: hash,
         })
       }

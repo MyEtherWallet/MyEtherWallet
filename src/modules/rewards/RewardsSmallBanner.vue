@@ -1,10 +1,10 @@
 <template>
   <!-- Every location except the swap one advertises the hold campaign ("Trade,
-       hold and get 10 USDC"), so those are hidden once it stops taking trades. -->
+       hold and get 10 USDC"), so those are hidden once a new trade can no
+       longer earn it: the season is closed to new entries, or this wallet has
+       used its one entry. -->
   <div
-    v-if="
-      !isBanned && ((isSwapLocation && !isRewardsPaused) || canRegisterTrade)
-    "
+    v-if="!isBanned && ((isSwapLocation && !isRewardsPaused) || canEarnReward)"
   >
     <div
       class="bg-background-brand-subtle rounded-2xl flex items-center gap-3 px-3 py-3 cursor-pointer shadow-sm relative mb-3"
@@ -58,7 +58,7 @@ const rewardsStore = useRewardsStore()
 const { isBanned, isRewardsPaused } = storeToRefs(rewardsStore)
 
 const holdingsStore = useHoldingsStore()
-const { canRegisterTrade, qualificationAmount } = storeToRefs(holdingsStore)
+const { canEarnReward, qualificationAmount } = storeToRefs(holdingsStore)
 
 const isSwapLocation = computed(() => props.location === 'small-banner-swap')
 

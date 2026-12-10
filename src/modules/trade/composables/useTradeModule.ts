@@ -362,6 +362,7 @@ export function useTradeModule() {
     needsApproval,
     isTradingRestrictedInRegion,
     isTradingAllowedInRegion,
+    isCashOut: isCashOutTradableAsset,
   })
 
   const stepModel = (step: TradeFlowStep) =>

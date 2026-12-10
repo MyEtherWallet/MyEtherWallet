@@ -1,37 +1,3 @@
-<script setup lang="ts">
-import { ref } from 'vue'
-import { useI18n } from 'vue-i18n'
-import AppRewardsCard from '@/components/AppRewardsCard.vue'
-import RwaTradeInfoModal from '@/modules/rwa_rewards/RwaTradeInfoModal.vue'
-import { useHomeOffers, type HomeOffer } from '../composables/useHomeOffers'
-import { useWalletMenuStore } from '@/stores/walletMenuStore'
-import { useHoldingsStore } from '@/stores/holdingsStore'
-import configs from '@/configs'
-import peggyAstronaut from '@/assets/images/home/offers/peggy-astronaut.svg'
-
-const { t } = useI18n()
-const { offers } = useHomeOffers()
-const walletMenu = useWalletMenuStore()
-const holdingsStore = useHoldingsStore()
-
-// The trade and hold offers promote the two rewards programs; each one shows
-// only while its program is switched on in configs.
-const isOfferOn = ({ id }: HomeOffer) =>
-  (id !== 'trade' || configs.MEW_REWARDS_API_ENABLED) &&
-  (id !== 'hold' || configs.RWA_REWARDS_API_ENABLED)
-
-// Reuse the Portfolio "Rewards & offers" popups: the trade offer opens the
-// "Trade and get 5 USDC" learn-more modal (Portfolio's trade card), the hold
-// offer opens the holdings rewards modal (Portfolio's hold card, store-driven
-// and mounted app-wide). Buy keeps its wallet side-panel.
-const isTradeInfoOpen = ref(false)
-const onOfferClick = (offer: HomeOffer) => {
-  if (offer.id === 'trade') isTradeInfoOpen.value = true
-  else if (offer.id === 'hold') holdingsStore.openModal()
-  else walletMenu.openPanel(offer.panel)
-}
-</script>
-
 <template>
   <!-- Container-query layout so the cards reflow on the AVAILABLE width (which
        shrinks when the wallet side panel opens): stacked on mobile, then all
@@ -55,8 +21,8 @@ const onOfferClick = (offer: HomeOffer) => {
           v-if="isOfferOn(o)"
           :category="t(o.categoryKey)"
           :icon="o.icon"
-          :title="t(o.titleKey)"
-          :highlight="t(o.highlightKey)"
+          :title="t(o.titleKey, { min: minSpendTrade })"
+          :highlight="t(o.highlightKey, { amount: rewardAmount })"
           :gradient="o.gradient"
           @click="onOfferClick(o)"
         />
@@ -65,3 +31,47 @@ const onOfferClick = (offer: HomeOffer) => {
   </div>
   <RwaTradeInfoModal v-if="isTradeInfoOpen" v-model:is-open="isTradeInfoOpen" />
 </template>
+
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import AppRewardsCard from '@/components/AppRewardsCard.vue'
+import RwaTradeInfoModal from '@/modules/rwa_rewards/RwaTradeInfoModal.vue'
+import { useHomeOffers, type HomeOffer } from '../composables/useHomeOffers'
+import { useWalletMenuStore } from '@/stores/walletMenuStore'
+import { useHoldingsStore } from '@/stores/holdingsStore'
+import { useRewardsStore } from '@/stores/rewardsStore'
+import { storeToRefs } from 'pinia'
+import configs from '@/configs'
+import peggyAstronaut from '@/assets/images/home/offers/peggy-astronaut.svg'
+
+const { t } = useI18n()
+const { offers } = useHomeOffers()
+const walletMenu = useWalletMenuStore()
+const holdingsStore = useHoldingsStore()
+// The trade offer's headline carries the campaign minimum and its highlight
+// the reward amount; both come from the rewards store (the served rule, with
+// the config fallback) so they move with the terms dialog and banner.
+const { minSpendTrade, rewardAmount } = storeToRefs(useRewardsStore())
+
+// The trade and hold offers promote the two rewards programs. The trade offer
+// shows while its program is switched on in configs. The hold offer shows
+// while the store lists the campaign: switched on and not before the season's
+// start. It needs no season rules, the card states none, so it also shows to
+// a visitor the season refuses; the modal it opens tells them why.
+const { isCampaignListed } = storeToRefs(holdingsStore)
+const isOfferOn = ({ id }: HomeOffer) =>
+  (id !== 'trade' || configs.MEW_REWARDS_API_ENABLED) &&
+  (id !== 'hold' || isCampaignListed.value)
+
+// Reuse the Portfolio "Rewards & offers" popups: the trade offer opens the
+// "Trade and get 5 USDC" learn-more modal (Portfolio's trade card), the hold
+// offer opens the holdings rewards modal (Portfolio's hold card, store-driven
+// and mounted app-wide). Buy keeps its wallet side-panel.
+const isTradeInfoOpen = ref(false)
+const onOfferClick = (offer: HomeOffer) => {
+  if (offer.id === 'trade') isTradeInfoOpen.value = true
+  else if (offer.id === 'hold') holdingsStore.openModal()
+  else walletMenu.openPanel(offer.panel)
+}
+</script>

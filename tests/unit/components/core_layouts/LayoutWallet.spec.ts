@@ -13,6 +13,12 @@ vi.mock('@/stores/walletStore', async () => {
   const store = reactive(walletStore)
   return { useWalletStore: () => store }
 })
+const holdingsStore = vi.hoisted(() => ({ isCampaignListed: true }))
+vi.mock('@/stores/holdingsStore', async () => {
+  const { reactive } = await import('vue')
+  const store = reactive(holdingsStore)
+  return { useHoldingsStore: () => store }
+})
 vi.mock('pinia', async importOriginal => {
   const actual = await importOriginal<typeof import('pinia')>()
   const { toRefs } = await import('vue')
@@ -58,6 +64,10 @@ vi.mock('@/components/core_layouts/MarketingTooltip.vue', () => ({
   default: { props: ['anchor'], render: () => null },
 }))
 vi.mock('@/modules/rwa_rewards/RwaRewardModal.vue', stub)
+// The real card reads the auth store, which Vitest cannot load.
+vi.mock('@/modules/home/components/PasskeyAddedCard.vue', () => ({
+  default: { name: 'PasskeyAddedCard', render: () => null },
+}))
 vi.mock('@/components/core_layouts/wallet/TheDepositDialog.vue', () => ({
   default: {
     name: 'TheDepositDialog',
@@ -71,7 +81,6 @@ import AppBtnIconClose from '@/components/AppBtnIconClose.vue'
 import AppActionBar from '@/components/action_bar/AppActionBar.vue'
 import MarketingTooltip from '@/components/core_layouts/MarketingTooltip.vue'
 import RwaRewardModal from '@/modules/rwa_rewards/RwaRewardModal.vue'
-import configs from '@/configs'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { analytics } from '@/analytics'
 import { TRADE_CAMPAIGN_UTM } from '@/composables/useTradeCampaignEntry'
@@ -96,6 +105,12 @@ describe('LayoutWallet action bar wiring', () => {
     route.query = {}
     route.matched = []
     pageName.value = 'home'
+  })
+
+  it('carries the "Passkey added" confirmation, so it can show on any wallet page', () => {
+    const w = factory()
+
+    expect(w.findComponent({ name: 'PasskeyAddedCard' }).exists()).toBe(true)
   })
 
   it('closes the panel on an info page below XL', async () => {
@@ -240,14 +255,17 @@ describe('LayoutWallet hold reward modal', () => {
     pageName.value = 'home'
   })
 
-  it('is mounted while the hold campaign API is on', () => {
-    configs.RWA_REWARDS_API_ENABLED = true
+  it('is mounted while the hold offer is listed', () => {
+    holdingsStore.isCampaignListed = true
 
     expect(factory().findComponent(RwaRewardModal).exists()).toBe(true)
   })
 
-  it('is left out while the hold campaign API is switched off', () => {
-    configs.RWA_REWARDS_API_ENABLED = false
+  // Not listed: the campaign is switched off, no answer is in yet, or the
+  // season has not started. The home page's offer card is out then too, so
+  // nothing is left that could open the modal.
+  it('is left out while the hold offer is not listed', () => {
+    holdingsStore.isCampaignListed = false
 
     expect(factory().findComponent(RwaRewardModal).exists()).toBe(false)
   })

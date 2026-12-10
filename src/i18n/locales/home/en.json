@@ -1,10 +1,19 @@
 {
   "homePage": {
+    "passkeyPrompt": {
+      "title": "Add passkey to secure your account",
+      "benefit_login": "Log in with your face or fingerprint",
+      "benefit": "No password to lose or leak",
+      "add": "Add a passkey",
+      "error": "Something went wrong. Please try again."
+    },
+    "passkeyAdded": {
+      "title": "Passkey added",
+      "body": "Your wallet is secured by your face or fingerprint."
+    },
     "hero": {
       "welcomeTitle": "Welcome to MEW",
       "welcomeSubtitle": "Connect your wallet to start trading stocks and crypto",
-      "createWallet": "Create wallet",
-      "connectWallet": "Connect wallet",
       "ownTotal": "You own a total of",
       "today": "today",
       "goToPortfolio": "Go to Portfolio",
@@ -71,17 +80,33 @@
     "offers": {
       "title": "Exclusive Offers",
       "subtitle": "Get rewarded for using MEW!",
-      "category": { "trade": "Trade", "buy": "Buy", "hold": "Hold" },
+      "category": {
+        "trade": "Trade",
+        "buy": "Buy",
+        "hold": "Hold"
+      },
       "items": {
-        "trade": { "title": "Trade +$500", "highlight": "Earn 5 USDC" },
-        "buy": { "title": "Buy crypto", "highlight": "Pay zero MEW fees" },
-        "hold": { "title": "Trade & Hold", "highlight": "Earn 10 USDC" }
+        "trade": {
+          "title": "Trade +${min}",
+          "highlight": "Earn {amount} USDC"
+        },
+        "buy": {
+          "title": "Buy crypto",
+          "highlight": "Pay zero MEW fees"
+        },
+        "hold": {
+          "title": "Trade & Hold",
+          "highlight": "Earn 10 USDC"
+        }
       }
     },
     "listings": {
       "title": "New Listings",
       "subtitle": "Discover the latest stocks and crypto tokens in the market.",
-      "tab": { "stocks": "Stocks", "crypto": "Crypto" },
+      "tab": {
+        "stocks": "Stocks",
+        "crypto": "Crypto"
+      },
       "stat": {
         "marketCap": "Mkt cap",
         "change24h": "24h",

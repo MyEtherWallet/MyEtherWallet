@@ -15,14 +15,23 @@ export const useRwaAnnouncementStore = defineStore('rwaAnnouncement', () => {
     0,
   )
 
+  // The season whose announcement this browser was shown last, e.g.
+  // "web-season3"; empty when none. The announcement runs once per season, and
+  // `modalSeen` cannot say which season it was: it has been true since the
+  // season 2 announcement. The follow-ups below still read `modalSeen`.
+  const seenSeason = useLocalStorage<string>('mew-rwa-announcement-season', '')
+
   // Snapshot taken during store setup, which runs before `RwaAnnouncementDialog`
-  // can open the modal (it does that in `onMounted`, after two awaits). So a
-  // `modalSeen` already true here can only come from an earlier session — the
-  // live ref is no use for this, since it flips the moment the modal OPENS.
+  // can open the modal (it opens from a watcher, after its own setup has
+  // created this store). So a `modalSeen` already true here can only come from
+  // an earlier session — the live ref is no use for this, since it flips the
+  // moment the modal OPENS.
   const seenInEarlierSession = modalSeen.value
 
-  const markModalSeen = () => {
+  /** Call when the announcement opens, with the id of the season it is for. */
+  const markModalSeen = (seasonId: string) => {
     modalSeen.value = true
+    seenSeason.value = seasonId
   }
   const markModalClosed = () => {
     if (modalClosedAt.value <= 0) modalClosedAt.value = Date.now()
@@ -66,6 +75,7 @@ export const useRwaAnnouncementStore = defineStore('rwaAnnouncement', () => {
 
   return {
     modalSeen,
+    seenSeason,
     modalClosedAt,
     isTradeInfoOpen,
     followupUnlocked,

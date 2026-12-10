@@ -21,18 +21,31 @@ vi.mock('@/stores/tradeOrdersStore', () => ({
   }),
 }))
 
+const mockCheckAvailability = vi.fn<(maker: string) => Promise<boolean>>(
+  async () => false,
+)
+const ruleMinSpendUsd = ref<number | null>(250)
+// Wallets the rewards store already holds an "eligible" verdict for.
+const knownEligible = new Set<string>()
+const mockCanClaimFor = vi.fn((maker: string) => knownEligible.has(maker))
 vi.mock('@/stores/rewardsStore', () => ({
   useRewardsStore: () => ({
-    checkAvailabilityAfterTransaction: vi.fn(async () => false),
+    checkAvailabilityAfterTransaction: mockCheckAvailability,
+    canClaimTradeRewardFor: mockCanClaimFor,
     minSpendTrade: ref('250'),
+    ruleMinSpendUsd,
   }),
 }))
 
+const mockRegisterBuy = vi.fn<
+  (orderHash: string, chainId: number) => Promise<boolean>
+>(async () => true)
 vi.mock('@/stores/holdingsStore', () => ({
   useHoldingsStore: () => ({
     activeReward: null,
     info: null,
     status: undefined,
+    registerBuy: mockRegisterBuy,
   }),
 }))
 
@@ -120,6 +133,7 @@ const makeHarness = async ({ needsApproval = false } = {}) => {
   const currentQuote = ref<typeof ORIGINAL_QUOTE | null>({ ...ORIGINAL_QUOTE })
   const walletAddress = ref<string | null>('0xwallet')
   const needsApprovalRef = ref(needsApproval)
+  const isCashOut = ref(false)
   const execution = useTradeExecution({
     form,
     walletAddress,
@@ -128,6 +142,7 @@ const makeHarness = async ({ needsApproval = false } = {}) => {
     needsApproval: needsApprovalRef,
     isTradingRestrictedInRegion: ref(false),
     isTradingAllowedInRegion: computed(() => true),
+    isCashOut,
   })
   // Mirrors `clearValues` in useTradeModule, which the module runs when the
   // progress modal is dismissed (processing → idle) — possibly while the order
@@ -146,12 +161,15 @@ const makeHarness = async ({ needsApproval = false } = {}) => {
     walletAddress,
     clearForm,
     needsApproval: needsApprovalRef,
+    isCashOut,
   }
 }
 
 describe('confirmTrade saves what the user confirmed (MEW trade notification)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    ruleMinSpendUsd.value = 250
+    knownEligible.clear()
   })
 
   it('keeps the confirmed amount, tokens and quote when the form is cleared mid-submit', async () => {
@@ -207,6 +225,109 @@ describe('confirmTrade saves what the user confirmed (MEW trade notification)', 
     })
   })
 
+  // The rewards check only feeds the badge: the order, its tracking and its
+  // initiated event must not wait on that service.
+  it.each([
+    ['over the campaign minimum', 250, '300'],
+    // $100 is under the $250 shown as a fallback: only the missing rule lets
+    // the check run.
+    ['with no minimum loaded', null, '100'],
+  ])(
+    'saves and reports the order without waiting for a rewards service that never answers: %s',
+    async (_, ruleMin, amount) => {
+      const { analytics } = await import('@/analytics')
+      ruleMinSpendUsd.value = ruleMin
+      mockCheckAvailability.mockImplementationOnce(() => new Promise(() => {}))
+      const { confirmTrade, txProceeding, form } = await makeHarness()
+      form.fromAmount.value = amount
+      mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+      await confirmTrade()
+
+      expect(mockCheckAvailability).toHaveBeenCalledTimes(1)
+      expect(mockAddOrder).toHaveBeenCalledTimes(1)
+      expect(mockAddOrder.mock.calls[0][0]).toMatchObject({
+        hash: '0xorder',
+        status: 'pending',
+      })
+      expect(analytics.trackTradeEventStatus).toHaveBeenCalledWith(
+        'Trade_Initiated',
+        expect.objectContaining({ orderHash: '0xorder' }),
+      )
+      expect(txProceeding.value).toBe(false)
+    },
+  )
+
+  // Fill tracking starts from the saved order, so the initiated event has to
+  // be out before anything is awaited after the save.
+  it('reports the order before fill tracking can report anything', async () => {
+    const { analytics } = await import('@/analytics')
+    const reported: string[] = []
+    mockAddOrder.mockImplementationOnce(() => {
+      queueMicrotask(() => reported.push('fill tracking'))
+    })
+    vi.mocked(analytics.trackTradeEventStatus).mockImplementationOnce(
+      async () => {
+        reported.push('initiated')
+      },
+    )
+    const { confirmTrade, form } = await makeHarness()
+    form.fromAmount.value = '300'
+    mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+    await confirmTrade()
+    await vi.waitFor(() => expect(reported).toHaveLength(2))
+
+    expect(reported).toEqual(['initiated', 'fill tracking'])
+  })
+
+  it('goes by the wallet that made the order for its reward, not the one selected since', async () => {
+    const { analytics } = await import('@/analytics')
+    knownEligible.add('0xwallet')
+    const { confirmTrade, form, walletAddress } = await makeHarness()
+    form.fromAmount.value = '300'
+    mockSubmitOrder.mockImplementation(async () => {
+      walletAddress.value = '0xother'
+      return { hash: '0xorder' }
+    })
+
+    await confirmTrade()
+
+    expect(analytics.trackTradeEventStatus).toHaveBeenCalledWith(
+      'Trade_Initiated',
+      expect.objectContaining({ orderHash: '0xorder', canEarnReward: true }),
+    )
+    expect(mockCheckAvailability).toHaveBeenCalledWith('0xwallet')
+  })
+
+  it('does not report an order as able to earn when its maker is not known to be eligible', async () => {
+    const { analytics } = await import('@/analytics')
+    knownEligible.add('0xother')
+    const { confirmTrade, form } = await makeHarness()
+    form.fromAmount.value = '300'
+    mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+    await confirmTrade()
+
+    const [, payload] = vi.mocked(analytics.trackTradeEventStatus).mock.calls[0]
+    expect(payload).toMatchObject({ orderHash: '0xorder' })
+    expect(payload?.canEarnReward).toBeUndefined()
+  })
+
+  it('does not report an order under the campaign minimum as able to earn', async () => {
+    const { analytics } = await import('@/analytics')
+    knownEligible.add('0xwallet')
+    const { confirmTrade } = await makeHarness()
+    mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+    await confirmTrade()
+
+    const [, payload] = vi.mocked(analytics.trackTradeEventStatus).mock.calls[0]
+    expect(payload).toMatchObject({ orderHash: '0xorder' })
+    expect(payload?.canEarnReward).toBeUndefined()
+    expect(mockCheckAvailability).not.toHaveBeenCalled()
+  })
+
   it('does not submit without a connected address', async () => {
     const { confirmTrade, walletAddress } = await makeHarness()
     walletAddress.value = null
@@ -255,6 +376,85 @@ const deferred = <T>() => {
 
 const userRejection = () =>
   Object.assign(new Error('User rejected'), { code: 4001 })
+
+// The hold campaign's server watches a buy from the `/register` call and gives
+// its order 15 minutes to fill, so the call goes out with the order still open.
+describe('confirmTrade registers the buy for the hold campaign', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('registers the order hash and chain as soon as the order is submitted', async () => {
+    const { confirmTrade } = await makeHarness()
+    mockSubmitOrder.mockResolvedValue({ hash: '0xorder' })
+
+    await confirmTrade()
+
+    expect(mockRegisterBuy).toHaveBeenCalledTimes(1)
+    expect(mockRegisterBuy).toHaveBeenCalledWith('0xorder', 1)
+    // Still open: nothing waited for a fill.
+    expect(mockAddOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: '0xorder', status: 'pending' }),
+    )
+  })
+
+  it("registers a buy of any size: the minimum is the server's to check", async () => {
+    const { confirmTrade, form } = await makeHarness()
+    form.fromAmount.value = '0.10'
+    mockSubmitOrder.mockResolvedValue({ hash: '0xsmall' })
+
+    await confirmTrade()
+
+    expect(mockRegisterBuy).toHaveBeenCalledWith('0xsmall', 1)
+  })
+
+  it('does not register a cash out', async () => {
+    const { confirmTrade, isCashOut } = await makeHarness()
+    isCashOut.value = true
+    mockSubmitOrder.mockResolvedValue({ hash: '0xcashout' })
+
+    await confirmTrade()
+
+    expect(mockAddOrder).toHaveBeenCalledTimes(1)
+    expect(mockRegisterBuy).not.toHaveBeenCalled()
+  })
+
+  it('goes by the trade that was confirmed, not the form as it is when the order lands', async () => {
+    const { confirmTrade, isCashOut } = await makeHarness()
+    const submitting = deferred<{ hash: string }>()
+    mockSubmitOrder.mockReturnValue(submitting.promise)
+
+    const confirming = confirmTrade()
+    await vi.waitFor(() => expect(mockSubmitOrder).toHaveBeenCalledTimes(1))
+    isCashOut.value = true
+    submitting.resolve({ hash: '0xorder' })
+    await confirming
+
+    expect(mockRegisterBuy).toHaveBeenCalledWith('0xorder', 1)
+  })
+
+  it('does not register an order the relayer refused', async () => {
+    const { NativeOrderUnsubmittedError } =
+      await import('@/modules/trade/providers/oneinch_fusion/nativeOrderError')
+    const { confirmTrade } = await makeHarness()
+    mockSubmitOrder.mockRejectedValue(
+      new NativeOrderUnsubmittedError({
+        orderHash: '0xstranded',
+        depositTxHash: '0xdeposit',
+        proxyAddress: '0xproxy',
+        nativeOrder: {} as never,
+        cause: new Error('relayer 500'),
+      }),
+    )
+
+    await confirmTrade()
+
+    expect(mockAddOrder).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: '0xstranded', status: 'unsubmitted' }),
+    )
+    expect(mockRegisterBuy).not.toHaveBeenCalled()
+  })
+})
 
 describe('closing the progress modal while the wallet is pending (MEW-2694)', () => {
   beforeEach(() => {

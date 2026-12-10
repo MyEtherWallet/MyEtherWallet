@@ -732,6 +732,8 @@ export const MultiAddressEvent = {
   DELETED: 'multi_address_deleted',
   RENAMED: 'multi_address_renamed',
   DETECTED_SAVED: 'multi_address_detected_saved',
+  FUND_BUY: 'multi_address_fund_buy_clicked',
+  FUND_DEPOSIT: 'multi_address_fund_deposit_clicked',
 } as const
 export type MultiAddressEvent =
   (typeof MultiAddressEvent)[keyof typeof MultiAddressEvent]
@@ -826,6 +828,16 @@ export const HoldRewardsHomeBannerEvent = {
 export type HoldRewardsHomeBannerEventPayload = {
   status: string
   round?: 1 | 2
+}
+
+export const HoldRewardsClaimEvent = {
+  /** A wallet's hold reward went from claimable to claimed. */
+  CLAIMED: 'Hold_Rewards_Claimed',
+} as const
+
+export type HoldRewardsClaimEventPayload = {
+  /** Which reward round was claimed. */
+  round: 1 | 2
 }
 
 export const RerwadsAndOffersEvent = {
@@ -956,4 +968,80 @@ export type SellEventError =
 
 export type SellErrorPayload = SellPayloadShared & {
   errorMsg: string
+}
+
+// =============================================================================
+// ONBOARDING (Privy Google / email login)
+// =============================================================================
+
+export const OnboardingEvent = {
+  ENTRY_VIEWED: 'Onboarding_Entry_Viewed',
+  METHOD_SELECTED: 'Onboarding_Method_Selected',
+  GOOGLE_STARTED: 'Onboarding_Google_Started',
+  GOOGLE_SUCCEEDED: 'Onboarding_Google_Succeeded',
+  GOOGLE_FAILED: 'Onboarding_Google_Failed',
+  EMAIL_CODE_SENT: 'Onboarding_Email_Code_Sent',
+  EMAIL_CODE_RESENT: 'Onboarding_Email_Code_Resent',
+  EMAIL_CODE_FAILED: 'Onboarding_Email_Code_Failed',
+  PASSKEY_FAILED: 'Onboarding_Passkey_Failed',
+  LOGIN_SUCCEEDED: 'Onboarding_Login_Succeeded',
+  WALLET_PROVISIONED: 'Onboarding_Wallet_Provisioned',
+  OPT_IN: 'Onboarding_Opt_In',
+  ABANDONED: 'Onboarding_Abandoned',
+} as const
+export type OnboardingEvent =
+  (typeof OnboardingEvent)[keyof typeof OnboardingEvent]
+
+// =============================================================================
+// ACCOUNT SECURITY (Privy account: passkeys, recovery phrase)
+// =============================================================================
+
+export const AccountSecurityEvent = {
+  PASSKEY_PROMPT_VIEWED: 'Passkey_Prompt_Viewed',
+  PASSKEY_PROMPT_DISMISSED: 'Passkey_Prompt_Dismissed',
+  PASSKEY_ADD_STARTED: 'Passkey_Add_Started',
+  PASSKEY_ADD_SUCCEEDED: 'Passkey_Add_Succeeded',
+  PASSKEY_ADD_FAILED: 'Passkey_Add_Failed',
+  PASSKEY_REMOVED: 'Passkey_Removed',
+  PASSKEY_CHECK_PASSED: 'Passkey_Check_Passed',
+  PASSKEY_CHECK_FAILED: 'Passkey_Check_Failed',
+  PASSKEY_CHECK_CANCELLED: 'Passkey_Check_Cancelled',
+  /** A text message or authenticator app check: `method` says which. */
+  CODE_CHECK_ADD_STARTED: 'Code_Check_Add_Started',
+  CODE_CHECK_ADD_SUCCEEDED: 'Code_Check_Add_Succeeded',
+  CODE_CHECK_ADD_FAILED: 'Code_Check_Add_Failed',
+  CODE_CHECK_REMOVED: 'Code_Check_Removed',
+  CODE_CHECK_PASSED: 'Code_Check_Passed',
+  CODE_CHECK_FAILED: 'Code_Check_Failed',
+  CODE_CHECK_CANCELLED: 'Code_Check_Cancelled',
+  RECOVERY_PHRASE_OPENED: 'Recovery_Phrase_Opened',
+  /** The user left Settings for the wallet export page. What happens there is not tracked. */
+  RECOVERY_PHRASE_EXPORT_OPENED: 'Recovery_Phrase_Export_Opened',
+} as const
+export type AccountSecurityEvent =
+  (typeof AccountSecurityEvent)[keyof typeof AccountSecurityEvent]
+
+/** Where the user started adding a passkey. */
+export type PasskeySource = 'settings' | 'home_prompt'
+
+/**
+ * Never an email, address, phone number, code, authenticator key, Privy id,
+ * credential id or any part of a recovery phrase (not even its length): none
+ * of those may reach analytics.
+ */
+export type AccountSecurityPayload = {
+  source?: PasskeySource
+  /** Which code check: a text message, or an authenticator app. */
+  method?: 'sms' | 'totp'
+  reason?: string
+}
+
+/** Never an email, address or Privy id: none of those may reach analytics. */
+export type OnboardingPayload = {
+  method?: 'google' | 'email' | 'passkey' | 'wallet'
+  reason?: string
+  attempt?: number
+  isNew?: boolean
+  value?: boolean
+  state?: string
 }
