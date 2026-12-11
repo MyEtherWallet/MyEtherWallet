@@ -624,7 +624,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
    * saved state.
    *
    * Bounded per order, across re-schedules: when the attempts are used up the
-   * claim stays `failed`, and the user can ask for it again.
+   * claim stays `failed` for `claimUnclaimedFilledOrders` to pick up later.
    * An attempt is counted, and the count checked, before its request goes
    * out; a request has a deadline, and the next one waits for it to end.
    */
@@ -645,8 +645,8 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     if (attemptsMade() >= CLAIM_RETRY_MAX_ATTEMPTS) return
     // Eligibility is only fetched for the active wallet, so the retry is only
     // meaningful while that wallet is the order's maker. Once the address
-    // changes the failed claim stays on the order, claimable again when the
-    // maker is selected.
+    // changes the claim is picked up again by `claimUnclaimedFilledOrders`
+    // when the maker is selected (the failed claim stays on the order).
     let isAsking = false
     const timer = setInterval(async () => {
       if (isAsking) return
@@ -720,33 +720,6 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       : null
   }
 
-  /**
-   * Two kinds of trade are not expected to earn: one placed before the
-   * campaign started, and one under the campaign minimum. Both checks go by
-   * what we saved on the order (when it was placed, and the amount at the
-   * price shown then) against the rule in memory, and answer false while no
-   * rule is loaded:
-   * - the start is compared with the order service's creation time when a
-   *   status answer brought one, so a browser clock that is off cannot keep a
-   *   real claim back. An order saved as filled before that time was kept has
-   *   only our own.
-   * - the saved amount must be short even at the top of its rounding. An
-   *   order saved without a USD value is never short.
-   */
-  const isBeforeCampaign = (
-    order: Pick<SavedTradeOrder, 'createdAt' | 'serverCreatedAt'>,
-  ) => {
-    const start = campaignStartedAtMs.value
-    if (start === null) return false
-    const placedAt = serverCreatedAt(order) ?? order.createdAt
-    return placedAt * 1000 + SAVED_CREATED_AT_ROUNDING_MS <= start
-  }
-  const isUnderRuleMin = (order: Pick<SavedTradeOrder, 'usdValue'>) => {
-    const min = ruleMinSpendUsd.value
-    if (min === null || order.usdValue == null) return false
-    return BigNumber(order.usdValue).plus(SAVED_USD_ROUNDING).lte(min)
-  }
-
   /** Follow a requested claim until the backend settles it. */
   const rewardStatusPolls = new Map<string, ReturnType<typeof setInterval>>()
 
@@ -809,24 +782,42 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
         : { ok: true, duplicate: true }
     }
 
-    // A trade placed before the campaign started, or under its minimum, is
-    // not expected to earn, so the backend is not asked about it. The figures
-    // behind both checks are ours, not the backend's, so they only hold the
-    // claim back: no verdict is saved on the order, nothing is shown, and a
-    // later look at the order decides again. A claim is held back only
-    // against the served rule, never the config fallback, and against current
-    // rules: the ones in memory may be hours old. If they cannot be fetched
-    // the order is sent and the backend decides.
+    // Two kinds of trade are not expected to earn, so the backend is not
+    // asked about them: one placed before the campaign started, and one under
+    // the campaign minimum. Both go by what we saved on the order (when it
+    // was placed, and the amount at the price shown then), which are not the
+    // backend's figures, so they only hold the claim back: no verdict is
+    // saved on the order, nothing is shown, and a later pass looks at it
+    // again. A claim is held back only:
+    // - against the served rule, never the config fallback, and against
+    //   current rules: the ones in memory may be hours old. If they cannot be
+    //   fetched the order is sent and the backend decides.
+    // - when the saved figure is short even at the top of its rounding. An
+    //   order saved without a USD value is sent as well.
+    // - on the order service's creation time when a status answer brought
+    //   one, so a browser clock that is off cannot keep a real claim back.
+    //   An order saved as filled before that time was kept has only our own.
+    const isBeforeCampaign = () => {
+      const start = campaignStartedAtMs.value
+      if (start === null) return false
+      const placedAt = serverCreatedAt(order) ?? order.createdAt
+      return placedAt * 1000 + SAVED_CREATED_AT_ROUNDING_MS <= start
+    }
+    const isUnderRuleMin = () => {
+      const min = ruleMinSpendUsd.value
+      if (min === null || order.usdValue == null) return false
+      return BigNumber(order.usdValue).plus(SAVED_USD_ROUNDING).lte(min)
+    }
     if (
       campaignStartedAtMs.value === null ||
       ruleMinSpendUsd.value === null ||
-      isBeforeCampaign(order) ||
-      isUnderRuleMin(order)
+      isBeforeCampaign() ||
+      isUnderRuleMin()
     ) {
       if (await hasFreshRules()) {
-        if (isBeforeCampaign(order))
+        if (isBeforeCampaign())
           return { ok: false, reason: 'BEFORE_CAMPAIGN', retryable: false }
-        if (isUnderRuleMin(order))
+        if (isUnderRuleMin())
           return { ok: false, reason: 'SPEND_TOO_LOW', retryable: true }
       }
     }
@@ -849,7 +840,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       )
     } catch (error) {
       // Another POST for this order was accepted while this one was out (a
-      // retry and a click can both ask, and so can another tab). The
+      // fill and a wallet reselect can both ask, and so can another tab). The
       // claim is in, and from here only its reward status settles it: this
       // refusal or failure changes nothing.
       if (savedOrder(order)?.tradeRewardClaim?.status === 'requested') {
@@ -920,8 +911,8 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       console.error('Failed to claim trade reward:', error)
       setClaimState(order, { status: 'failed' })
       // No answer at all, or the server's own failure: that passes, so come
-      // back to it while this wallet stays selected. After any other refusal
-      // the claim waits for the user to ask again.
+      // back to it while this wallet stays selected. Any other refusal waits
+      // for `claimUnclaimedFilledOrders`, as before.
       const mayPass =
         !(error instanceof RewardsApiError) ||
         error.status >= 500 ||
@@ -946,8 +937,14 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   }
 
   /**
-   * The address's filled orders recent enough for a claim; anything older is
-   * expired server-side anyway.
+   * Claim for filled orders that never got one — an order can fill while the
+   * app is closed, or a claim can fail on a flaky connection. Bounded to
+   * recent orders so stale history is not re-submitted on every load, and
+   * `claimTradeReward` leaves out the ones placed before the campaign started.
+   *
+   * A claim already `requested` is included too: switching wallets stops its
+   * status poll, and `claimTradeReward` only resumes that poll for it (never
+   * re-posts), so the payout is still noticed when the maker is selected again.
    *
    * An order is recent when either of its times is: the order service's, or
    * the one this browser saved. The cutoff is this browser's clock, so the
@@ -955,113 +952,23 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
    * order service's keeps an order in that was saved under a clock which has
    * been put right since.
    */
-  const recentFilledOrders = (address: string) => {
+  const claimUnclaimedFilledOrders = async (address: string) => {
+    if (!isRewardsApiOn()) return
+    if (isBitcoinChain.value) return
     const cutoff = Date.now() - LATE_CLAIM_WINDOW_MS
-    return tradeOrdersStore
+    const candidates = tradeOrdersStore
       .getOrdersByAddress(address)
       .filter(
         o =>
           o.status === 'filled' &&
-          Math.max(o.createdAt, serverCreatedAt(o) ?? 0) * 1000 >= cutoff,
+          Math.max(o.createdAt, serverCreatedAt(o) ?? 0) * 1000 >= cutoff &&
+          (!o.tradeRewardClaim ||
+            o.tradeRewardClaim.status === 'failed' ||
+            o.tradeRewardClaim.status === 'requested'),
       )
-  }
-
-  /**
-   * The selected wallet's trades a reward can be asked for now, newest first.
-   * Nothing is ever asked for on the user's behalf: a filled trade waits here
-   * until `claimTradeRewards` is called for it, from a Claim button.
-   *
-   * A trade is listed when it filled recently, has no claim yet (or one that
-   * failed for now), is on a chain rewards are paid on, and is not held back
-   * by the rule in memory (see `isBeforeCampaign`). The wallet has to be
-   * eligible, with rewards running and some left. While one of its claims is
-   * waiting for the backend nothing is listed: a wallet earns once, so the
-   * next claim waits for that answer.
-   *
-   * The age of an order is read when the list is worked out, which happens
-   * again whenever an order, the wallet, its verdict or the rules change.
-   */
-  const claimableTradeOrders = computed<SavedTradeOrder[]>(() => {
-    const address = walletAddress.value
-    if (!isRewardsApiOn() || !address) return []
-    if (!canClaimTradeReward.value) return []
-    if (isRewardsPaused.value || tradeNoRewards.value) return []
-    const recent = recentFilledOrders(address)
-    if (recent.some(o => o.tradeRewardClaim?.status === 'requested')) return []
-    return recent
-      .filter(
-        o =>
-          (!o.tradeRewardClaim || o.tradeRewardClaim.status === 'failed') &&
-          rewardsNetworkForChain(o.chainId) !== null &&
-          !isBeforeCampaign(o) &&
-          !isUnderRuleMin(o),
-      )
-      .sort((a, b) => b.createdAt - a.createdAt)
-  })
-  const hasClaimableTradeReward = computed(
-    () => claimableTradeOrders.value.length > 0,
-  )
-
-  /** The wallet a click's claims are being posted for, while they are. */
-  const claimingFor = ref<string | null>(null)
-  const isClaimingTradeReward = computed(
-    () => claimingFor.value !== null && isSelectedWallet(claimingFor.value),
-  )
-
-  /**
-   * The Claim button: asks for the selected wallet's reward. Resolves true
-   * once a claim is in.
-   *
-   * The claimable trades are tried newest first and the pass ends with the
-   * first claim the backend takes, since a wallet earns once. A refusal that
-   * is about the one order moves on to the next; one that the next order
-   * would meet as well (no answer, the wallet, the program) ends the pass.
-   * `claimTradeReward` says what happened in every case but one: when the
-   * backend could not be reached or could not look the order up, which is
-   * said here, because the user asked and would otherwise see nothing.
-   */
-  const claimTradeRewards = async (): Promise<boolean> => {
-    const address = walletAddress.value
-    if (!address || isClaimingTradeReward.value) return false
-    const orders = claimableTradeOrders.value
-    if (orders.length === 0) return false
-    claimingFor.value = address
-    try {
-      for (const order of orders) {
-        const result = await claimTradeReward(order)
-        if (result.ok) return true
-        if (!isMakerActive(order)) return false
-        const { reason } = result
-        if (
-          reason === 'REQUEST_FAILED' ||
-          TRANSIENT_CLAIM_REASONS.some(transient => transient === reason)
-        ) {
-          toastStore.addToastMessage({
-            text: t('rwaRewards.claim_errors.generic'),
-            type: ToastType.Error,
-          })
-          return false
-        }
-        if (reason === 'MAKER_INELIGIBLE' || reason === 'REWARDS_DEACTIVATED')
-          return false
-      }
-      return false
-    } finally {
-      if (claimingFor.value === address) claimingFor.value = null
+    for (const order of candidates) {
+      await claimTradeReward(order)
     }
-  }
-
-  /**
-   * Picks the selected wallet's claims that are waiting for the backend back
-   * up: switching wallets (or a reload) stops their status polls, and this
-   * restarts them, so the payout is still noticed. Nothing is posted.
-   */
-  const followRequestedClaims = (address: string) => {
-    if (!isRewardsApiOn() || isBitcoinChain.value) return
-    if (!isSelectedWallet(address)) return
-    recentFilledOrders(address)
-      .filter(o => o.tradeRewardClaim?.status === 'requested')
-      .forEach(startRewardStatusPoll)
   }
 
   /**
@@ -1103,7 +1010,6 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     if (newAddress && !isBitcoinChain.value) {
       fetchEligibility()
       fetchUserRewards()
-      followRequestedClaims(newAddress)
     }
   })
 
@@ -1184,11 +1090,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     checkRewards,
     // Claims
     claimTradeReward,
-    claimableTradeOrders,
-    hasClaimableTradeReward,
-    isClaimingTradeReward,
-    claimTradeRewards,
-    followRequestedClaims,
+    claimUnclaimedFilledOrders,
     // Earned Potential Reward badge
     earnedPotentialRewardAddresses,
     earnedPotentialReward,

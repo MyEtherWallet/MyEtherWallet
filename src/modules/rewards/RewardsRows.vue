@@ -60,30 +60,11 @@
           </p>
         </div>
       </div>
-      <!-- A trade of this wallet's has a reward to ask for: the button asks
-           for it. Otherwise it leads to a trade. -->
       <app-base-button
-        v-if="isActive && hasClaimableTradeReward"
+        v-if="isActive"
         size="small"
         type="secondary"
         class="grow max-w-[150px]"
-        data-test="rewards-row-claim"
-        :disabled="isClaimingTradeReward"
-        :is-loading="isClaimingTradeReward"
-        @click="onClaim"
-      >
-        {{
-          t('rwaRewards.claim_amount', {
-            amount: `${rewardAmount} ${rewardAsset}`,
-          })
-        }}
-      </app-base-button>
-      <app-base-button
-        v-else-if="isActive"
-        size="small"
-        type="secondary"
-        class="grow max-w-[150px]"
-        data-test="rewards-row-trade"
         @click="$emit('trade')"
       >
         {{ t('rewards.trade_button', { amount: `$${minSpendTrade}+` }) }}
@@ -100,17 +81,10 @@ import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { storeToRefs } from 'pinia'
 import IconTrade from '@/assets/icons/core_menu/icon-trade.vue'
 import { useRewardsStore } from '@/stores/rewardsStore'
-import { analytics, RerwadsAndOffersEvent } from '@/analytics'
 
 const walletMenuStore = useWalletMenuStore()
 const { t } = useI18n()
-const rewardsStore = useRewardsStore()
-const {
-  rewardAmount,
-  rewardAsset,
-  hasClaimableTradeReward,
-  isClaimingTradeReward,
-} = storeToRefs(rewardsStore)
+const { rewardAmount } = storeToRefs(useRewardsStore())
 const { isOpenSideMenu } = storeToRefs(walletMenuStore)
 
 const props = defineProps<{
@@ -131,13 +105,4 @@ defineEmits<{
 const isActive = computed(
   () => !props.tradeClaimed && !props.tradeNoRewards && !props.tradePaused,
 )
-
-// The store shows the outcome of the claim.
-const onClaim = () => {
-  analytics.trackRewardsAndOffersEvent(RerwadsAndOffersEvent.CLICKED_CTA, {
-    campaign: 'trade',
-    cta: 'claim',
-  })
-  void rewardsStore.claimTradeRewards()
-}
 </script>
