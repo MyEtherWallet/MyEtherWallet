@@ -805,6 +805,10 @@ const access = async () => {
     item => item.index === selectedIndex.value,
   )?.walletInstance
   if (!wallet) return
+  // Closing the dialog while connecting resets `currentView`, which nulls
+  // `walletConfig` before the lines after the await run.
+  const connectedWalletConfig = walletConfig.value
+  const connectedWalletName = connectedWalletConfig?.name || 'hardware'
   isUnlockingWallet.value = true
   accessed = true
   try {
@@ -812,7 +816,7 @@ const access = async () => {
     // closing the dialog with no wallet (MEW-2185).
     await setWallet(
       markRaw(wallet as EvmHardwareWallet) as WalletInterface,
-      walletConfig.value?.name || 'hardware',
+      connectedWalletName,
       WalletConfigType.HARDWARE,
     )
   } catch (e) {
@@ -831,11 +835,11 @@ const access = async () => {
   } finally {
     isUnlockingWallet.value = false
   }
-  addWallet(walletConfig.value as WalletConfig)
+  if (connectedWalletConfig) addWallet(connectedWalletConfig)
   hwWalletInstance = null
   setSelectedChainGlobalStore(selectedChain.value?.name || '')
   analytics.trackConnectWalletEvent(ConnectWalletEvent.SUCCESS, {
-    walletName: walletConfig.value?.name || 'hardware',
+    walletName: connectedWalletName,
     walletType: WalletConfigType.HARDWARE,
     network: selectedChain.value?.name,
   })
