@@ -44,7 +44,10 @@
         size="xxs"
       />
     </button>
-    <rwa-trade-info-modal v-model:is-open="isTradeInfoOpen" />
+    <rwa-trade-info-modal
+      v-if="isTradeInfoOpen"
+      v-model:is-open="isTradeInfoOpen"
+    />
   </div>
 </template>
 
@@ -56,6 +59,7 @@ const { t } = useI18n()
 import { useRewardsStore } from '@/stores/rewardsStore'
 import { useHoldingsStore } from '@/stores/holdingsStore'
 import AppIcon from '@/components/icon/AppIcon.vue'
+import RwaTradeInfoModal from '@/modules/rwa_rewards/RwaTradeInfoModal.vue'
 import {
   analytics,
   TradeConfirmationBannerEvent,
@@ -70,14 +74,20 @@ const props = defineProps<{
 }>()
 
 const rewardsStore = useRewardsStore()
-const { isBanned, canClaimTradeReward, ruleMinSpendUsd } =
+const { isBanned, canClaimTradeReward, ruleMinSpendUsd, isRewardsPaused } =
   storeToRefs(rewardsStore)
 
+// The wallet's own verdict, and the program not switched off by the backend
+// (by rule or by pool): a paused program is not promised here.
 const canClaimTrade = computed(
-  () => canClaimTradeReward.value && isBanned.value === false,
+  () =>
+    canClaimTradeReward.value &&
+    isBanned.value === false &&
+    !isRewardsPaused.value,
 )
 const holdingsStore = useHoldingsStore()
-const { status, canRetryTrade, qualificationUsd } = storeToRefs(holdingsStore)
+const { status, canRetryTrade, canRegisterTrade, qualificationUsd } =
+  storeToRefs(holdingsStore)
 
 // Only surface the hold campaign while a new trade can still earn its reward —
 // otherwise fall through to the trade campaign. `canRetryTrade` is false once
@@ -97,6 +107,12 @@ const campaign = computed<'hold' | 'trade'>(() =>
   canClaimHold.value ? 'hold' : 'trade',
 )
 
+// Which pop up the click opens follows the server's answer about the hold
+// season, not our own switch: Trade & Hold while the season takes new entries
+// (`canRegisterTrade`: started, not ended, budget left, not refused), the trade
+// rewards info otherwise. That holds for either campaign's banner, so a wallet
+// that has used its hold entry still lands on Trade & Hold while the season is
+// open. With neither program on offer the banner is not shown at all.
 const isTradeInfoOpen = ref(false)
 const onClick = () => {
   analytics.trackRewardsAndOffersEvent(
@@ -107,11 +123,10 @@ const onClick = () => {
       location: 'trade_confirmation',
     },
   )
-  if (canClaimHold.value) {
+  if (canRegisterTrade.value) {
     holdingsStore.openModal()
   } else {
     isTradeInfoOpen.value = true
-    return
   }
 }
 
