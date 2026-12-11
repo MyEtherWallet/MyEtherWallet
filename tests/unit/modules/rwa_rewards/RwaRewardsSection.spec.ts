@@ -1,23 +1,28 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import i18n from '@/i18n'
-import type { RwaRewardItem, RwaStatus } from '@/mew_api/schemaRwaRewards'
+import type {
+  RwaDuration,
+  RwaRewardItem,
+  RwaStatus,
+} from '@/mew_api/schemaRwaRewards'
 
 const status = ref<RwaStatus>('default')
 const activeReward = ref<RwaRewardItem | null>(null)
-const seasonEnd = ref<string | null>(
-  new Date(Date.now() + 7 * 86_400_000).toISOString(),
-)
 const canRegisterTrade = ref(true)
 const canRetryTrade = ref(true)
+const canEarnReward = ref(true)
 const isCampaignEnded = ref(false)
 const isUnderReview = ref(false)
 const isClaiming = ref(false)
 const qualificationAmount = ref('250')
 const isRoundTwoActive = ref(false)
-const holdTotalDays = ref(14)
+const activeHoldDuration = ref<RwaDuration>({ amount: 14, unit: 'days' })
+const activeHoldDurationLabel = ref('14 days')
+const isCampaignVisible = ref(true)
+const isCampaignListed = ref(true)
 const rewardAmountLabel = ref<string | null>('10 USDC')
 const totalRewardAmountLabel = ref<string | null>('25 USDC')
 const openModal = vi.fn()
@@ -29,15 +34,18 @@ vi.mock('@/stores/holdingsStore', async () => {
     useHoldingsStore: defineStore('holdingsStore', () => ({
       status,
       activeReward,
-      seasonEnd,
       canRegisterTrade,
       canRetryTrade,
+      canEarnReward,
       isCampaignEnded,
       isUnderReview,
       isClaiming,
       qualificationAmount,
       isRoundTwoActive,
-      holdTotalDays,
+      activeHoldDuration,
+      activeHoldDurationLabel,
+      isCampaignVisible,
+      isCampaignListed,
       rewardAmountLabel,
       totalRewardAmountLabel,
       openModal,
@@ -46,18 +54,33 @@ vi.mock('@/stores/holdingsStore', async () => {
   }
 })
 
+// The trade card's Claim button: what the rewards store says of the selected
+// wallet's trades.
+const hasClaimableTradeReward = ref(false)
+const isClaimingTradeReward = ref(false)
+const tradeClaimed = ref(false)
+const claimTradeRewards = vi.fn()
+
 vi.mock('@/stores/rewardsStore', async () => {
   const { defineStore } = await import('pinia')
   const { ref: r } = await import('vue')
   return {
     useRewardsStore: defineStore('rewards', () => ({
+      hasClaimableTradeReward,
+      isClaimingTradeReward,
+      claimTradeRewards,
+      rewardAsset: r('USDC'),
       minSpendTrade: r('50'),
       isBanned: r(false),
       isEligible: r(true),
-      eligibilityV2: r(null),
-      tradeMarketClosed: r(false),
-      tradePaused: r(false),
-      tradeClaimed: r(false),
+      eligibility: r(null),
+      isRewardsPaused: r(false),
+      isSyncing: r(false),
+      isBalanceTooLow: r(false),
+      minRwaBalanceUsd: r(100),
+      holdDurationLabel: r('2 weeks'),
+      rewardAmount: r('5'),
+      tradeClaimed,
       tradeNoRewards: r(false),
       tradeRemainingCount: r(null),
     })),
@@ -96,6 +119,7 @@ vi.mock('@/analytics', () => ({
 }))
 
 import RwaRewardsSection from '@/modules/rwa_rewards/RwaRewardsSection.vue'
+import AppTag from '@/components/tag/AppTag.vue'
 import configs from '@/configs'
 
 // Both rewards programs can be switched off in configs. On for everything
@@ -154,11 +178,15 @@ describe('RwaRewardsSection — hold card', () => {
     activeReward.value = null
     canRegisterTrade.value = true
     canRetryTrade.value = true
+    canEarnReward.value = true
     isCampaignEnded.value = false
     isUnderReview.value = false
     isClaiming.value = false
     isRoundTwoActive.value = false
-    holdTotalDays.value = 14
+    activeHoldDuration.value = { amount: 14, unit: 'days' }
+    activeHoldDurationLabel.value = '14 days'
+    isCampaignVisible.value = true
+    isCampaignListed.value = true
     rewardAmountLabel.value = '10 USDC'
     totalRewardAmountLabel.value = '25 USDC'
     isWatchOnly.value = false
@@ -177,10 +205,11 @@ describe('RwaRewardsSection — hold card', () => {
     )
   })
 
-  it('counts the season down and invites a trade by default', () => {
-    const { text, cardStatus, buttons } = holdCard()
+  it('invites a trade by default, with no badge and no season countdown', () => {
+    const { card, text, cardStatus, buttons } = holdCard()
     expect(cardStatus).toBe('ongoing')
-    expect(text).toContain('Ends in 7 days')
+    expect(text).not.toMatch(/ends in/i)
+    expect(card.findComponent(AppTag).exists()).toBe(false)
     expect(buttons[0]!.text()).toContain('Trade')
   })
 
@@ -191,6 +220,77 @@ describe('RwaRewardsSection — hold card', () => {
     expect(cardStatus).toBe('holding')
     expect(text).toContain('4 more days for 10 USDC')
     expect(buttons[0]!.text()).toContain('Check progress')
+  })
+
+  // Staging holds for 5 minutes. Counted in days, all five of them would read
+  // "1 more day".
+  it('counts a hold stated in minutes in minutes', () => {
+    status.value = 'holding'
+    activeHoldDuration.value = { amount: 5, unit: 'minutes' }
+    rewardAmountLabel.value = '0.1 USDC'
+    activeReward.value = reward({
+      qualification_timestamp: new Date(
+        Date.now() + 2.5 * 60_000,
+      ).toISOString(),
+    })
+    const { text } = holdCard()
+    expect(text).toContain('3 minutes more for 0.1 USDC')
+    expect(text).not.toContain('more day')
+  })
+
+  // Listed, but the season has not started (or nothing is known of it yet):
+  // the store reports no season to show and no trade to register.
+  describe('before the season starts', () => {
+    beforeEach(() => {
+      isCampaignVisible.value = false
+      canRegisterTrade.value = false
+      canEarnReward.value = false
+      canRetryTrade.value = false
+    })
+
+    it.each(['notStarted', 'default'] as const)(
+      'shows the offer with no badge and only "More info" (status %s)',
+      async storeStatus => {
+        status.value = storeStatus
+        const { card, text, cardStatus, buttons } = holdCard()
+
+        expect(cardStatus).toBe('ongoing')
+        expect(text).toContain('Hold and get rewarded')
+        expect(text).not.toMatch(/ended/i)
+        expect(card.findComponent(AppTag).exists()).toBe(false)
+        expect(buttons.map(b => b.text())).toEqual(['More info'])
+
+        await buttons[0]!.trigger('click')
+        expect(openModal).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('still tells a visitor the season refuses that they are not eligible', () => {
+      status.value = 'notEligible'
+
+      expect(holdCard().cardStatus).toBe('notEligible')
+    })
+  })
+
+  // The hold card joins the row when its campaign is listed. The row keeps
+  // its size, so only the card's arrival says there is now more to scroll to.
+  it('measures the row again when the hold card joins it', async () => {
+    isCampaignListed.value = false
+    const section = mountSection()
+    const track = section.get('.carousel-track').element
+    Object.defineProperty(track, 'clientWidth', { value: 900 })
+    Object.defineProperty(track, 'scrollWidth', {
+      get: () => (section.find(HOLD).exists() ? 1400 : 900),
+    })
+    const next = () =>
+      section.get<HTMLElement>('button[aria-label="Next"]').element
+    expect(next().style.display).toBe('none')
+
+    isCampaignListed.value = true
+    await nextTick()
+
+    expect(section.find(HOLD).exists()).toBe(true)
+    expect(next().style.display).toBe('')
   })
 
   it('names the bonus reward in the badge during round 2', () => {
@@ -225,7 +325,8 @@ describe('RwaRewardsSection — hold card', () => {
   it('reports the longer bonus hold and its own amount', () => {
     status.value = 'earned'
     isRoundTwoActive.value = true
-    holdTotalDays.value = 21
+    activeHoldDuration.value = { amount: 21, unit: 'days' }
+    activeHoldDurationLabel.value = '21 days'
     rewardAmountLabel.value = '15 USDC'
     activeReward.value = reward({ round: 2, is_qualified: true })
     const { text, buttons } = holdCard()
@@ -235,9 +336,50 @@ describe('RwaRewardsSection — hold card', () => {
 
   it('falls back to days when the hold is not whole weeks', () => {
     status.value = 'earned'
-    holdTotalDays.value = 5
+    activeHoldDuration.value = { amount: 5, unit: 'days' }
+    activeHoldDurationLabel.value = '5 days'
     activeReward.value = reward({ is_qualified: true })
     expect(holdCard().text).toContain('Held for 5 days')
+  })
+
+  // Season 3 states the hold with its unit: 21 days in production, 5 minutes
+  // on staging. Only whole weeks of days read as weeks.
+  it.each<[RwaDuration, string, string]>([
+    [{ amount: 21, unit: 'days' }, '21 days', 'Held for 3 weeks'],
+    [{ amount: 5, unit: 'minutes' }, '5 minutes', 'Held for 5 minutes'],
+    // Seven of anything but days is not a week.
+    [{ amount: 7, unit: 'hours' }, '7 hours', 'Held for 7 hours'],
+  ])(
+    'reports a completed hold of %o ("%s") as "%s"',
+    (duration, label, text) => {
+      status.value = 'earned'
+      activeHoldDuration.value = duration
+      activeHoldDurationLabel.value = label
+      activeReward.value = reward({ is_qualified: true })
+      expect(holdCard().text).toContain(text)
+    },
+  )
+
+  // The web budget is spent. The mobile app has no hold reward to send the
+  // user to, so the card only says what happened.
+  it('says a fully claimed season is over and points nowhere else', async () => {
+    status.value = 'campaignFull'
+    canRegisterTrade.value = false
+    canRetryTrade.value = false
+    canEarnReward.value = false
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { card, text, cardStatus, buttons } = holdCard()
+    expect(cardStatus).toBe('full')
+    expect(text).toContain(
+      'Trade at least $250 and hold it to get up to 25 USDC',
+    )
+    expect(text).toContain('Trading period ended')
+    expect(text).not.toMatch(/mobile/i)
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.text()).toBe('More info')
+    await card.trigger('click')
+    expect(open).not.toHaveBeenCalled()
+    open.mockRestore()
   })
 
   it('states the reward is claimed and drops the CTA', () => {
@@ -262,13 +404,28 @@ describe('RwaRewardsSection — hold card', () => {
     expect(openPanel).toHaveBeenCalledWith('trade')
   })
 
-  it('explains a closed claim window and offers a fresh trade', () => {
+  // One reward per wallet: an entry that qualified is the wallet's only one.
+  it('explains a closed claim window and offers no second try', () => {
     status.value = 'expired'
+    canRetryTrade.value = false
+    canEarnReward.value = false
     activeReward.value = reward({ is_qualified: true })
     const { text, cardStatus, buttons } = holdCard()
     expect(cardStatus).toBe('expired')
     expect(text).toContain('Reward expired')
-    expect(buttons[0]!.text()).toContain('Trade again')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.text()).toBe('More info')
+  })
+
+  // The entry was hidden, so the card is back on the offer; the season is
+  // still open to other wallets.
+  it('invites no trade from a wallet that has used its entry', () => {
+    canRetryTrade.value = false
+    canEarnReward.value = false
+    const { cardStatus, buttons } = holdCard()
+    expect(cardStatus).toBe('ongoing')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]!.text()).toBe('More info')
   })
 
   it('offers no retry once the bonus round is terminal', () => {
@@ -318,6 +475,103 @@ describe('RwaRewardsSection — hold card', () => {
   })
 })
 
+describe('RwaRewardsSection — trade card', () => {
+  const TRADE = '[data-test="rwa-offer-card-trade"]'
+  const tradeButton = () => mountSection().get(TRADE).findAll('button')[0]!
+  const clickedCta = () =>
+    trackRewardsAndOffersEvent.mock.calls.map(([, payload]) => payload.cta)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = '<div id="app"></div>'
+    setActivePinia(createPinia())
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    hasClaimableTradeReward.value = false
+    isClaimingTradeReward.value = false
+    tradeClaimed.value = false
+    isWatchOnly.value = false
+  })
+
+  afterEach(() => {
+    mounted.forEach(w => w.unmount())
+    mounted = []
+  })
+
+  it('leads to a trade while there is no reward to claim', async () => {
+    const button = tradeButton()
+    expect(button.text()).toBe('Trade')
+
+    await button.trigger('click')
+
+    expect(openPanel).toHaveBeenCalledWith('trade')
+    expect(claimTradeRewards).not.toHaveBeenCalled()
+    expect(clickedCta()).toEqual(['trade'])
+  })
+
+  it('offers the claim in place of the trade once a reward is claimable', async () => {
+    hasClaimableTradeReward.value = true
+    const button = tradeButton()
+    expect(button.text()).toBe('Claim 5 USDC')
+
+    await button.trigger('click')
+
+    expect(claimTradeRewards).toHaveBeenCalledTimes(1)
+    expect(openPanel).not.toHaveBeenCalled()
+    expect(clickedCta()).toEqual(['claim'])
+  })
+
+  it('turns into the claim as a trade becomes claimable, without a remount', async () => {
+    const button = tradeButton()
+    expect(button.text()).toBe('Trade')
+
+    hasClaimableTradeReward.value = true
+    await nextTick()
+
+    expect(button.text()).toBe('Claim 5 USDC')
+  })
+
+  // No signature is needed for it, unlike the hold reward.
+  it('claims for a watch-only address without sending it to log in', async () => {
+    hasClaimableTradeReward.value = true
+    isWatchOnly.value = true
+
+    await tradeButton().trigger('click')
+
+    expect(claimTradeRewards).toHaveBeenCalledTimes(1)
+    expect(openAccessDialog).not.toHaveBeenCalled()
+  })
+
+  it('takes no second press while the claim is being posted', async () => {
+    hasClaimableTradeReward.value = true
+    isClaimingTradeReward.value = true
+    const button = tradeButton()
+
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+
+    expect(claimTradeRewards).not.toHaveBeenCalled()
+    expect(clickedCta()).toEqual([])
+  })
+
+  it('keeps its button closed for a wallet that already has its reward', async () => {
+    tradeClaimed.value = true
+    const button = tradeButton()
+
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+
+    expect(openPanel).not.toHaveBeenCalled()
+    expect(claimTradeRewards).not.toHaveBeenCalled()
+  })
+})
+
 describe('RwaRewardsSection — a rewards program switched off', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -333,6 +587,8 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
     )
     status.value = 'default'
     activeReward.value = null
+    isCampaignVisible.value = true
+    isCampaignListed.value = true
   })
 
   afterEach(() => {
@@ -356,8 +612,9 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
     expect(cards()).toEqual(['buy_no_fees', 'hold'])
   })
 
-  it('drops the hold card while the hold campaign API is off', () => {
-    configs.RWA_REWARDS_API_ENABLED = false
+  // Not listed: the campaign is switched off.
+  it('drops the hold card while the hold campaign is not listed', () => {
+    isCampaignListed.value = false
 
     expect(cards()).toEqual(['buy_no_fees', 'trade'])
   })
@@ -366,6 +623,8 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
   it('renders nothing at all while both are off', () => {
     configs.MEW_REWARDS_API_ENABLED = false
     configs.RWA_REWARDS_API_ENABLED = false
+    isCampaignVisible.value = false
+    isCampaignListed.value = false
 
     const section = mountSection()
 

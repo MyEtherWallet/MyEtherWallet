@@ -90,6 +90,8 @@ export type RwaRewardStatus =
   /** Hold period complete, reward not claimed yet. */
   | 'claimable'
   | 'noRewards'
+  /** Balance history still indexing; eligibility not known yet. */
+  | 'syncing'
   | 'claimed'
   /** The hold was broken before it completed. */
   | 'lost'
@@ -130,9 +132,11 @@ const rewardsStore = useRewardsStore()
 const {
   isBanned,
   isEligible,
-  eligibilityV2,
-  tradeMarketClosed,
-  tradePaused,
+  eligibility,
+  isRewardsPaused,
+  isSyncing,
+  isBalanceTooLow,
+  minRwaBalanceUsd,
   tradeClaimed,
   tradeNoRewards,
   tradeRemainingCount,
@@ -146,12 +150,13 @@ const isTradeCard = computed(() => props.illustration === 'trade')
 
 const tradeStatus = computed<RwaRewardStatus>(() => {
   if (isBanned.value) return 'banned'
-  if (tradeMarketClosed.value || tradePaused.value) return 'paused'
+  if (isRewardsPaused.value) return 'paused'
   if (tradeClaimed.value) return 'claimed'
   if (tradeNoRewards.value) return 'noRewards'
+  if (isSyncing.value) return 'syncing'
   // Only trust ineligibility once eligibility data has loaded, otherwise
   // isEligible is false by default and would flash notEligible on mount.
-  if (eligibilityV2.value && !isEligible.value) return 'notEligible'
+  if (eligibility.value && !isEligible.value) return 'notEligible'
 
   return 'ongoing'
 })
@@ -159,20 +164,25 @@ const tradeStatus = computed<RwaRewardStatus>(() => {
 const tradeStatusText = computed(() => {
   switch (tradeStatus.value) {
     case 'noRewards':
-      return t('rwaRewards.no_rewards_left_this_hour')
+      return t('rewards.no_rewards_left')
     case 'claimed':
       return t('rwaRewards.already_claimed')
     case 'paused':
       return t('rwaRewards.temporarily_paused')
+    case 'syncing':
+      return t('rewards.checking_eligibility')
     case 'banned':
       return t('rwaRewards.modal_not_eligible_title')
     case 'notEligible':
-      return t('rwaRewards.modal_not_eligible_title')
+      // The balance rule is the one a user can act on, so name it.
+      return isBalanceTooLow.value
+        ? t('rewards.min_rwa_balance_required', {
+            amount: minRwaBalanceUsd.value,
+          })
+        : t('rwaRewards.modal_not_eligible_title')
     default: {
       const count = tradeRemainingCount.value
-      return count == null
-        ? ''
-        : t('rwaRewards.rewards_left_this_hour', { count })
+      return count == null ? '' : t('rewards.rewards_left', { count }, count)
     }
   }
 })
@@ -183,8 +193,12 @@ const effectiveStatus = computed(() =>
 const effectiveStatusText = computed(() =>
   isTradeCard.value ? tradeStatusText.value : props.statusText,
 )
+// The trade card's own status closes its button; the parent can close it as
+// well (a claim being posted).
 const effectivePrimaryDisabled = computed(() =>
-  isTradeCard.value ? tradeStatus.value !== 'ongoing' : props.primaryDisabled,
+  isTradeCard.value
+    ? tradeStatus.value !== 'ongoing' || !!props.primaryDisabled
+    : props.primaryDisabled,
 )
 
 const clickPrimary = () => {
@@ -230,6 +244,7 @@ const STATUS_TAG_TYPE: Record<RwaRewardStatus, TagType> = {
   claimable: 'success',
   claimed: 'success',
   noRewards: 'warning',
+  syncing: 'warning',
   paused: 'warning',
   underReview: 'warning',
   lost: 'danger',

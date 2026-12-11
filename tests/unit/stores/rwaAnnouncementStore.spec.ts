@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { useRwaAnnouncementStore } from '@/stores/rwaAnnouncementStore'
 
@@ -21,7 +22,7 @@ describe('rwaAnnouncementStore', () => {
     // anything — otherwise the tooltip would fire over the open announcement.
     it('stays false while the announcement is open', () => {
       const store = useRwaAnnouncementStore()
-      store.markModalSeen()
+      store.markModalSeen('web-season3')
       expect(store.modalSeen).toBe(true)
       expect(store.followupUnlocked).toBe(false)
     })
@@ -29,7 +30,7 @@ describe('rwaAnnouncementStore', () => {
     it('flips to true when the announcement closes, with no waiting period', () => {
       vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
       const store = useRwaAnnouncementStore()
-      store.markModalSeen()
+      store.markModalSeen('web-season3')
       store.markModalClosed()
       expect(store.followupUnlocked).toBe(true)
     })
@@ -45,6 +46,51 @@ describe('rwaAnnouncementStore', () => {
       localStorage.setItem('mew-rwa-announcement-closed-at', '1700000000000')
       const store = useRwaAnnouncementStore()
       expect(store.followupUnlocked).toBe(true)
+    })
+  })
+
+  // The announcement is shown once per season. `modalSeen` cannot say which
+  // season: it has been true since the season 2 announcement.
+  describe('seenSeason — one announcement per season', () => {
+    const SEASON_KEY = 'mew-rwa-announcement-season'
+
+    it('starts with no season seen', () => {
+      const store = useRwaAnnouncementStore()
+      expect(store.seenSeason).toBe('')
+    })
+
+    it('remembers the season the announcement was shown for', async () => {
+      const store = useRwaAnnouncementStore()
+      store.markModalSeen('web-season3')
+      expect(store.seenSeason).toBe('web-season3')
+      // The flag the follow-ups read is set as before.
+      expect(store.modalSeen).toBe(true)
+
+      // Both are kept for the next session.
+      await nextTick()
+      expect(localStorage.getItem(SEASON_KEY)).toBe('web-season3')
+      expect(localStorage.getItem('mew-rwa-announcement-seen')).toBe('true')
+    })
+
+    it('reads the season back in a later session', () => {
+      localStorage.setItem(SEASON_KEY, 'web-season3')
+      const store = useRwaAnnouncementStore()
+      expect(store.seenSeason).toBe('web-season3')
+    })
+
+    it('does not take the season 2 announcement for this season', () => {
+      localStorage.setItem('mew-rwa-announcement-seen', 'true')
+      localStorage.setItem('mew-rwa-announcement-closed-at', '1700000000000')
+      const store = useRwaAnnouncementStore()
+      expect(store.modalSeen).toBe(true)
+      expect(store.seenSeason).toBe('')
+    })
+
+    it('moves on to a later season', () => {
+      localStorage.setItem(SEASON_KEY, 'web-season3')
+      const store = useRwaAnnouncementStore()
+      store.markModalSeen('web-season4')
+      expect(store.seenSeason).toBe('web-season4')
     })
   })
 

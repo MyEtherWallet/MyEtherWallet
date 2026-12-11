@@ -39,6 +39,9 @@ const TOAST_KEYS = [
   'common.error.ledger_app_not_open',
   'common.error.ledger_interface_busy',
   'common.error.ledger_not_found',
+  // Trezor device state — APP-MEW-WEB-1TA
+  'common.error.trezor_not_found',
+  'common.error.trezor_timeout',
   // Balances processing (App.vue)
   'common.processing_tokens_title',
   'common.processing_tokens_description',

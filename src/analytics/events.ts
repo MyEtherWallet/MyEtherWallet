@@ -828,6 +828,16 @@ export type HoldRewardsHomeBannerEventPayload = {
   round?: 1 | 2
 }
 
+export const HoldRewardsClaimEvent = {
+  /** A wallet's hold reward went from claimable to claimed. */
+  CLAIMED: 'Hold_Rewards_Claimed',
+} as const
+
+export type HoldRewardsClaimEventPayload = {
+  /** Which reward round was claimed. */
+  round: 1 | 2
+}
+
 export const RerwadsAndOffersEvent = {
   CLICKED_CTA: 'Clicked_Reward_Offer_CTA',
   CLICKED_MORE_INFO: 'Clicked_Reward_Offer_More_Info',

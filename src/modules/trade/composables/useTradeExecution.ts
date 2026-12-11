@@ -78,6 +78,12 @@ interface UseTradeExecutionOptions {
    * than passes.
    */
   isTradingAllowedInRegion: Ref<boolean>
+  /**
+   * The trade sells a tradable asset for a supporting one (USDC and the like).
+   * Every other trade here buys a tradable asset, which is what the hold
+   * campaign counts.
+   */
+  isCashOut: Ref<boolean>
 }
 
 export function useTradeExecution(options: UseTradeExecutionOptions) {
@@ -89,6 +95,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     needsApproval,
     isTradingRestrictedInRegion,
     isTradingAllowedInRegion,
+    isCashOut,
   } = options
   const { fromTokenSelected, toTokenSelected, fromAmount, selectedFromChain } =
     form
@@ -99,7 +106,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
   const rewardsStore = useRewardsStore()
   const holdingsStore = useHoldingsStore()
 
-  const { minSpendTrade } = storeToRefs(rewardsStore)
+  const { ruleMinSpendUsd } = storeToRefs(rewardsStore)
 
   const tradeFlowStep = ref<TradeFlowStep>('idle')
   const stepIs = (step: TradeFlowStep) => tradeFlowStep.value === step
@@ -376,6 +383,8 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     chainName: string
     /** Account that signs the order and owns the saved notification. */
     walletAddress: string
+    /** Sells a tradable asset for a supporting one: nothing to register. */
+    isCashOut: boolean
   }
 
   const snapshotTrade = (): TradeSnapshot | null => {
@@ -389,6 +398,7 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       chainId: parseInt(selectedFromChain.value?.chainID || '1'),
       chainName: selectedFromChain.value?.name || 'ETHEREUM',
       walletAddress: walletAddress.value,
+      isCashOut: isCashOut.value,
     }
   }
 
@@ -494,6 +504,30 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
     })
   }
 
+  // Whether the order is over the campaign minimum for the trade reward. The
+  // threshold is the served rule only: with no rule loaded there is nothing
+  // trustworthy to gate on, so the order counts as over it.
+  const meetsRewardMinimum = (snapshot: TradeSnapshot) => {
+    const ruleMin = ruleMinSpendUsd.value
+    if (ruleMin === null) return true
+    return BigNumber(snapshot.amount || '0')
+      .times(snapshot.from.price || 0)
+      .gte(ruleMin)
+  }
+
+  // Asks the rewards service whether the order's maker can still earn, to
+  // flag the badge. Only the badge hangs on the answer, so nothing waits for
+  // it: a slow or unreachable rewards service must not hold the trade up.
+  const refreshRewardAvailability = (maker: string) => {
+    rewardsStore.checkAvailabilityAfterTransaction(maker).catch(e => {
+      reportModuleError({
+        tag: SENTRY_MODULE_TAGS.TRADE,
+        title: 'TRADE: Error checking reward availability after an order',
+        error: e instanceof Error ? e : new Error(String(e)),
+      })
+    })
+  }
+
   const confirmTrade = async () => {
     // Last line of defence before an order is signed and submitted. Requires the
     // geo check to have resolved as allowed — an unresolved check is not consent.
@@ -569,30 +603,34 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
         orderHash.value = result.hash
       }
 
-      let canEarnReward: undefined | boolean = undefined
-      const fromUsdValue = BigNumber(snapshot.amount || '0').times(
-        snapshot.from.price || 0,
-      )
-      const minSpendBN = BigNumber(minSpendTrade.value)
-      const minimumSpend = minSpendBN.isNaN() ? BigNumber(0) : minSpendBN
-      if (fromUsdValue.gt(minimumSpend)) {
-        const canEarn =
-          await rewardsStore.checkAvailabilityAfterTransaction('trade')
-        canEarnReward = canEarn ? true : undefined
-      }
-      analytics.trackTradeEventStatus(TradeEventStatus.INITIATED, {
-        ...analyticsPayload,
-        canEarnReward,
-        orderHash: result.hash,
-        ...getRewardFields(),
-      })
-
+      // The relayer has the order: save it first, so its notification and
+      // fill tracking start whatever happens next, and report it straight
+      // after. Nothing is awaited in between, so no status that tracking
+      // publishes can come ahead of this event. Its reward flag is what is
+      // known now, for the wallet that made the order: the verdict already
+      // held, not a new request.
+      const { walletAddress: maker } = snapshot
+      const isOverRewardMinimum = meetsRewardMinimum(snapshot)
       tradeOrdersStore.addOrder(
         buildSavedOrder(result.hash, snapshot, {
           status: 'pending',
           depositTxHash: result.depositTxHash,
         }),
       )
+      // A buy enters the hold campaign now, not on its fill: the server gives
+      // the order 15 minutes from this call. Not awaited, the order is
+      // tracked whatever the answer.
+      if (!snapshot.isCashOut) {
+        void holdingsStore.registerBuy(result.hash, chainId)
+      }
+      analytics.trackTradeEventStatus(TradeEventStatus.INITIATED, {
+        ...analyticsPayload,
+        canEarnReward:
+          (isOverRewardMinimum && rewardsStore.canClaimTradeRewardFor(maker)) ||
+          undefined,
+        orderHash: result.hash,
+        ...getRewardFields(),
+      })
 
       // The user dismissed the progress modal while the order was submitting —
       // the toast is now the only in-flight indicator. The normal flow (modal
@@ -600,6 +638,8 @@ export function useTradeExecution(options: UseTradeExecutionOptions) {
       if (isAbandoned() || stepIs('idle')) {
         addProcessingToast(result.hash)
       }
+
+      if (isOverRewardMinimum) refreshRewardAvailability(maker)
     } catch (e) {
       // A rejection while the deposit prompt was up is a distinct outcome from
       // declining the order signature.

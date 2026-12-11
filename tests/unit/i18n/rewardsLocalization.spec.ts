@@ -29,6 +29,10 @@ const flatten = (obj: Dict, prefix = '', acc: Record<string, string> = {}) => {
 const placeholders = (value: string) =>
   [...value.matchAll(/\{[a-zA-Z0-9_]+\}/g)].map(m => m[0]).sort()
 
+/** The placeholders a string prints a dollar sign in front of. */
+const dollarAmounts = (value: string) =>
+  [...value.matchAll(/\$\{[a-zA-Z0-9_]+\}/g)].map(m => m[0]).sort()
+
 /** Number of pluralization branches (vue-i18n uses `|` as the separator). */
 const pluralForms = (value: string) => value.split('|').length
 
@@ -71,12 +75,36 @@ describe.each(suites)('$name localization parity', ({ en, es, zh }) => {
     }
   })
 
+  // "$5" is a dollar value and "5 USDC" a token amount. A locale that keeps
+  // the sign English dropped reads "$5 USDC".
+  it('a dollar sign in front of an amount matches English in every locale', () => {
+    for (const key of enKeys) {
+      const expected = dollarAmounts(enFlat[key])
+      expect(dollarAmounts(esFlat[key]), `es.${key}`).toEqual(expected)
+      expect(dollarAmounts(zhFlat[key]), `zh.${key}`).toEqual(expected)
+    }
+  })
+
   it('Spanish preserves the same number of pluralization branches', () => {
     for (const key of enKeys) {
       expect(pluralForms(esFlat[key]), `es.${key}`).toBe(
         pluralForms(enFlat[key]),
       )
     }
+  })
+})
+
+describe('rewards terms served by the campaign rule', () => {
+  // The rules endpoint decides how long the balance must be held. A duration
+  // written into the copy goes stale the day the rule changes; the placeholder
+  // parity above carries this to Spanish and Chinese.
+  it('takes the hold duration as a placeholder, not as fixed wording', () => {
+    const en = flatten(enRewards as Dict)
+
+    expect(placeholders(en['rewards.info_min_rwa_balance'])).toEqual([
+      '{amount}',
+      '{duration}',
+    ])
   })
 })
 

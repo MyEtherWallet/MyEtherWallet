@@ -41,7 +41,10 @@
                 {{ step.label }}
               </p>
 
-              <!-- Step 1 — the offer: invite the trade, or say why not. -->
+              <!-- Step 1 — the offer: invite the trade, or say why not. A
+                   wallet that has used its one entry gets neither, and nor
+                   does anyone while a buy could not earn the reward: before
+                   the season starts, or before the server has answered. -->
               <template v-if="step.kind === 'trade' && isOffer">
                 <div
                   v-if="isDisabledCta"
@@ -50,7 +53,7 @@
                   {{ disabledCtaLabel }}
                 </div>
                 <app-base-button
-                  v-else
+                  v-else-if="canEarnReward"
                   class="min-w-40 text-s-16 font-semibold tracking-[-0.32px]"
                   data-test="rwa-modal-trade"
                   @click="onTrade"
@@ -86,8 +89,9 @@
                 >
                   {{ $t('rwaRewards.hold_warning') }}
                 </p>
-                <!-- Round 1 can be started over; a finished round 2 is terminal. -->
-                <template v-if="step.state === 'failed' && !isRoundTwoActive">
+                <!-- A broken round-1 hold can be started over; a finished
+                     round 2 is terminal. -->
+                <template v-if="step.state === 'failed' && canOfferRetry">
                   <app-base-button
                     v-if="canRetryTrade"
                     class="min-w-40 text-s-16 font-semibold tracking-[-0.32px]"
@@ -112,32 +116,42 @@
                   (step.state === 'current' || step.state === 'failed')
                 "
               >
+                <!-- The amount keeps its line whole. Where the button does not
+                     fit beside it (a phone, or the longer "Connect wallet to
+                     claim"), the button wraps to a row of its own and fills
+                     it; beside the amount it stays at its own width, because
+                     the amount takes nearly all the spare room. A label
+                     longer than that row breaks inside the button. -->
                 <div
                   :class="subCard"
-                  class="flex items-center gap-3 w-full"
+                  class="flex flex-wrap items-center gap-3 w-full"
                   data-test="rwa-modal-claim-card"
                 >
-                  <img
-                    :src="usdcIcon"
-                    alt=""
-                    class="w-[42px] h-[42px] shrink-0"
-                  />
-                  <div class="flex flex-col flex-1 min-w-0">
-                    <p :class="titleText">{{ rewardLabel }}</p>
-                    <p
-                      v-if="step.state === 'current' && hasRewardExpiry"
-                      :class="subText"
-                    >
-                      {{
-                        $t('rwaRewards.expires_in', { time: subExpiresText })
-                      }}
-                    </p>
+                  <div
+                    class="flex items-center gap-3 grow-[999] whitespace-nowrap"
+                  >
+                    <img
+                      :src="usdcIcon"
+                      alt=""
+                      class="w-[42px] h-[42px] shrink-0"
+                    />
+                    <div class="flex flex-col">
+                      <p :class="titleText">{{ rewardLabel }}</p>
+                      <p
+                        v-if="step.state === 'current' && hasRewardExpiry"
+                        :class="subText"
+                      >
+                        {{
+                          $t('rwaRewards.expires_in', { time: subExpiresText })
+                        }}
+                      </p>
+                    </div>
                   </div>
                   <app-base-button
                     v-if="step.state === 'current'"
                     size="medium"
                     :is-loading="isClaiming"
-                    class="min-w-[120px] shrink-0 whitespace-nowrap text-s-16 font-semibold tracking-[-0.32px]"
+                    class="grow min-w-[120px] text-s-16 font-semibold tracking-[-0.32px]"
                     data-test="rwa-modal-claim"
                     @click="onClaim"
                   >
@@ -155,7 +169,9 @@
                     :label="$t('rwaRewards.reward_expired')"
                   />
                 </div>
-                <template v-if="step.state === 'failed' && !isRoundTwoActive">
+                <!-- An expired entry still counts as the wallet's one, so in
+                     season 3 this never shows. -->
+                <template v-if="step.state === 'failed' && canOfferRetry">
                   <app-base-button
                     v-if="canRetryTrade"
                     class="min-w-40 text-s-16 font-semibold tracking-[-0.32px]"
@@ -220,14 +236,7 @@
 
         <app-divider class="-my-1" />
 
-        <div class="flex items-center justify-between gap-4 w-full">
-          <!-- A season that has already ended has nothing left to count down
-               to; an empty countdown means `/info` returned no season end. -->
-          <p :class="bodyText">
-            <template v-if="!isCampaignEnded && expiresText">
-              {{ $t('rwaRewards.ends_in', { time: expiresText }) }}
-            </template>
-          </p>
+        <div class="flex justify-end w-full">
           <a
             :href="configs.TERMS_OF_SERVICE_URL"
             target="_blank"
@@ -260,6 +269,11 @@ import { useWalletStore } from '@/stores/walletStore'
 import { useAccessStore } from '@/stores/accessStore'
 import { useCountdown } from '@/modules/rwa_rewards/composables/useCountdown'
 import { useRewardSteps } from '@/modules/rwa_rewards/composables/useRewardSteps'
+import {
+  DURATION_UNIT_KEYS,
+  holdChipAt,
+  holdTimeLeft,
+} from '@/modules/rwa_rewards/common/holdChip'
 import RwaHoldTracker from '@/modules/rwa_rewards/RwaHoldTracker.vue'
 import RwaModalStep from '@/modules/rwa_rewards/RwaModalStep.vue'
 import { show as showIntercom } from '@intercom/messenger-js-sdk'
@@ -275,22 +289,23 @@ const { isWatchOnly } = storeToRefs(useWalletStore())
 const { openAccessDialog } = useAccessStore()
 const {
   isModalOpen,
-  seasonEnd,
   status,
   activeReward,
   info,
   isClaiming,
   isCampaignFull,
-  isCampaignEnded,
   isUnderReview,
   isRegionBlocked,
   canRetryTrade,
+  canEarnReward,
+  isEntryUsed,
   qualificationAmount,
   isRoundTwoActive,
   round2Status,
   holdTotalDays,
+  holdDurationLabel,
+  activeHoldDuration,
   hasRoundTwo,
-  round1HoldDays,
   round2HoldDays,
   round1RewardAmountLabel,
   round2RewardAmountLabel,
@@ -299,7 +314,6 @@ const {
 } = storeToRefs(holdingsStore)
 const { t } = useI18n()
 
-const { text: expiresText } = useCountdown(() => seasonEnd.value)
 // Strictly the reward's own claim deadline — never the season end. The two are
 // different deadlines, and `expiration_timestamp` is optional: the store reads
 // its absence as "never expires" (see `isClaimable`), so substituting the
@@ -313,10 +327,15 @@ const hasRewardExpiry = computed(
 const { remainingMs: holdRemaining } = useCountdown(
   () => activeReward.value?.qualification_timestamp,
 )
+// Counted in the hold's own unit: "10 days left" in production, "3 minutes
+// left" on staging's 5-minute hold.
 const holdDaysLeftLabel = computed(() => {
-  const days = Math.max(0, Math.ceil((holdRemaining.value ?? 0) / 86_400_000))
+  const { amount, unit } = holdTimeLeft(
+    holdRemaining.value,
+    activeHoldDuration.value,
+  )
   return t('rwaRewards.days_left', {
-    time: `${days} ${t('rwaRewards.unit_day', days)}`,
+    time: `${amount} ${t(DURATION_UNIT_KEYS[unit], amount)}`,
   })
 })
 
@@ -342,6 +361,13 @@ const isOffer = computed(
     status.value === 'default' ||
     isDisabledCta.value ||
     status.value === 'banned',
+)
+// Whether a failed step leaves room for a retry at all. One reward per wallet:
+// an entry that qualified is the wallet's only one even when its claim window
+// closed, and a finished second round is terminal. A closed season is a
+// different matter: there the retry is replaced by the reason.
+const canOfferRetry = computed(
+  () => !isRoundTwoActive.value && !isEntryUsed.value,
 )
 const showNotice = computed(
   () =>
@@ -390,14 +416,11 @@ const onContactSupport = () => {
   showIntercom()
 }
 
-const holdCurrent = computed(() => {
-  const start = activeReward.value?.start_timestamp
-  if (!start) return 1
-  const elapsed = Math.floor(
-    (Date.now() - new Date(start).getTime()) / 86_400_000,
-  )
-  return Math.min(Math.max(elapsed + 1, 1), holdTotalDays.value)
-})
+// The tracker chip the hold is on. A broken hold carries no time of its own,
+// so its failed chip is placed the same way, from the time left to qualify.
+const holdCurrent = computed(() =>
+  holdChipAt(holdRemaining.value, activeHoldDuration.value),
+)
 
 // Server-driven when the season block has landed; the campaign's advertised
 // round-1 copy otherwise.
@@ -439,7 +462,7 @@ const { steps } = useRewardSteps({
   status,
   isRoundTwoActive,
   hasRoundTwo,
-  round1HoldDays,
+  holdDurationLabel,
   round2HoldDays,
   qualificationAmount,
   qualifyingLabel,
@@ -474,6 +497,9 @@ const subText = 'text-s-12 leading-[18px] text-text-subtle'
 const subCard = 'p-5 rounded-16 border border-black/15 bg-white'
 
 const onTrade = () => {
+  // Both trade buttons show only while a buy can earn the reward. That can
+  // stop being true between the render and the click.
+  if (!canEarnReward.value) return
   trackCta('trade')
   walletMenuStore.openPanel('trade')
   holdingsStore.closeModal()

@@ -3,18 +3,23 @@ import { ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import i18n from '@/i18n'
-import type { RwaRewardItem, RwaStatus } from '@/mew_api/schemaRwaRewards'
+import type {
+  RwaDuration,
+  RwaRewardItem,
+  RwaStatus,
+} from '@/mew_api/schemaRwaRewards'
 
 const status = ref<RwaStatus>('default')
 const activeReward = ref<RwaRewardItem | null>(null)
 const isClaiming = ref(false)
-const canRegisterTrade = ref(true)
+const canEarnReward = ref(true)
 const canRetryTrade = ref(true)
 const qualificationAmount = ref('250')
 const isRoundTwoActive = ref(false)
 const hasRoundTwo = ref(true)
 const round2HoldDays = ref<number | null>(21)
 const totalHoldDays = ref(35)
+const activeHoldDuration = ref<RwaDuration>({ amount: 21, unit: 'days' })
 const rewardAmountLabel = ref<string | null>('10 USDC')
 const round1RewardAmountLabel = ref<string | null>('10 USDC')
 const round2RewardAmountLabel = ref<string | null>('15 USDC')
@@ -29,13 +34,14 @@ vi.mock('@/stores/holdingsStore', async () => {
       status,
       activeReward,
       isClaiming,
-      canRegisterTrade,
+      canEarnReward,
       canRetryTrade,
       qualificationAmount,
       isRoundTwoActive,
       hasRoundTwo,
       round2HoldDays,
       totalHoldDays,
+      activeHoldDuration,
       rewardAmountLabel,
       round1RewardAmountLabel,
       round2RewardAmountLabel,
@@ -126,12 +132,13 @@ describe('RwaHomeBanner', () => {
     status.value = 'default'
     activeReward.value = null
     isClaiming.value = false
-    canRegisterTrade.value = true
+    canEarnReward.value = true
     canRetryTrade.value = true
     isRoundTwoActive.value = false
     hasRoundTwo.value = true
     round2HoldDays.value = 21
     totalHoldDays.value = 35
+    activeHoldDuration.value = { amount: 21, unit: 'days' }
     rewardAmountLabel.value = '10 USDC'
     round1RewardAmountLabel.value = '10 USDC'
     round2RewardAmountLabel.value = '15 USDC'
@@ -167,8 +174,9 @@ describe('RwaHomeBanner', () => {
       expect(openModal).toHaveBeenCalledTimes(1)
     })
 
-    it('stays out of the page when the season takes no new trades', () => {
-      canRegisterTrade.value = false
+    // The season is closed to new entries, or this wallet has used its own.
+    it('stays out of the page when a new trade cannot earn the reward', () => {
+      canEarnReward.value = false
       expect(mountBanner().find(BANNER).exists()).toBe(false)
     })
 
@@ -204,6 +212,23 @@ describe('RwaHomeBanner', () => {
       const text = flat(mountBanner())
       expect(text).toContain('Hold for 12 more days')
       expect(text).toContain('You are 12 days away from 15 USDC')
+    })
+
+    // Staging holds for 5 minutes. Counted in days, all five of them would
+    // read "Hold for 1 more day".
+    it('counts a hold stated in minutes in minutes', () => {
+      status.value = 'holding'
+      activeHoldDuration.value = { amount: 5, unit: 'minutes' }
+      rewardAmountLabel.value = '0.1 USDC'
+      activeReward.value = reward({
+        qualification_timestamp: new Date(
+          Date.now() + 2.5 * 60_000,
+        ).toISOString(),
+      })
+      const text = flat(mountBanner())
+      expect(text).toContain('Hold for 3 minutes more')
+      expect(text).toContain('You are 3 minutes away from 0.1 USDC')
+      expect(text).not.toContain('day')
     })
 
     it('opens the offer modal from "Check progress"', async () => {
@@ -273,12 +298,21 @@ describe('RwaHomeBanner', () => {
       expect(banner.find(SECONDARY).exists()).toBe(false)
     })
 
-    it('offers a fresh trade after an expired round 1', () => {
+    // One reward per wallet: an entry that qualified is the wallet's only one.
+    it('states the expiry without a CTA after an expired entry', () => {
       status.value = 'expired'
+      canRetryTrade.value = false
+      canEarnReward.value = false
       activeReward.value = reward({ is_qualified: true })
       const banner = mountBanner()
       expect(flat(banner)).toContain('Reward expired')
-      expect(banner.get(PRIMARY).text()).toBe('Trade again')
+      // The entry cannot be replaced, so the banner must not say it can.
+      expect(flat(banner)).toContain(
+        'The claim window for this reward has closed.',
+      )
+      expect(flat(banner)).not.toContain('participate again')
+      expect(banner.find(PRIMARY).exists()).toBe(false)
+      expect(banner.find(SECONDARY).exists()).toBe(false)
     })
 
     it('keeps out of the page once a reward is claimed', () => {
@@ -352,6 +386,33 @@ describe('RwaHomeBanner', () => {
       expect(trackHoldRewardsHomeBannerEvent).toHaveBeenCalledWith(
         'Hold_Rewards_Home_Banner_Shown',
         { status: 'holding', round: 1 },
+      )
+    })
+
+    it('keeps to that one impression while the hold counts down', async () => {
+      vi.useFakeTimers()
+      try {
+        status.value = 'holding'
+        activeReward.value = reward()
+        const banner = mountBanner()
+        await vi.advanceTimersByTimeAsync(10_000)
+        await banner.vm.$nextTick()
+        expect(trackHoldRewardsHomeBannerEvent).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('reports the next moment when the hold completes', async () => {
+      status.value = 'holding'
+      activeReward.value = reward()
+      const banner = mountBanner()
+      status.value = 'earned'
+      await banner.vm.$nextTick()
+      expect(trackHoldRewardsHomeBannerEvent).toHaveBeenCalledTimes(2)
+      expect(trackHoldRewardsHomeBannerEvent).toHaveBeenLastCalledWith(
+        'Hold_Rewards_Home_Banner_Shown',
+        { status: 'earned', round: 1 },
       )
     })
 

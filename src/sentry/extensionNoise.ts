@@ -155,6 +155,26 @@ export function isMetaMaskSdkUndefinedProviderError(err: unknown): boolean {
 }
 
 /**
+ * Whether an error is the MetaMask SDK's `encryptMessage` / `decryptMessage:
+ * Keys not exchanged - missing otherPubKey` failure. The SDK's socket layer
+ * throws it when it sends or reads a message on a stale MetaMask-mobile pairing
+ * before the key handshake has finished, even when the user picked another
+ * wallet. Every frame is in the bundled `metamask-sdk` chunk, so it is Sentry
+ * noise like `isMetaMaskSdkDecryptError`. Matched on the message AND a
+ * `metamask-sdk` stack frame so an unrelated app error is left untouched.
+ */
+export function isMetaMaskSdkKeysNotExchangedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false
+  const e = err as { message?: unknown; stack?: unknown }
+  return (
+    typeof e.message === 'string' &&
+    e.message.includes('Keys not exchanged - missing otherPubKey') &&
+    typeof e.stack === 'string' &&
+    e.stack.includes('metamask-sdk')
+  )
+}
+
+/**
  * Whether an error is a wagmi `ProviderNotFoundError` — thrown when a connector
  * calls `getProvider()` and no injected wallet is present (e.g. the user clicks
  * "Browser Wallet" with no extension installed). The connect flow already

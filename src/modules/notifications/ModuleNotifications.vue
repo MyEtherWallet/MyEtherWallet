@@ -197,9 +197,10 @@ const { selectedChain } = storeToRefs(useChainsStore())
 const rewardsStore = useRewardsStore()
 const {
   fetchUserRewards,
+  fetchEligibility,
   setEarnedPotentialReward,
   checkRewards,
-  fetchEligibility,
+  followRequestedClaims,
 } = rewardsStore
 const { earnedPotentialReward } = storeToRefs(rewardsStore)
 const holdingsStore = useHoldingsStore()
@@ -452,6 +453,10 @@ const updateOrderStatus = (hash: string, status: OrderStatusOutputType) => {
     status: status.status,
     fills: status.fills,
   }
+  // The order service's own creation time. The rewards claim goes by it and
+  // not by the browser clock the order was saved with.
+  if (Number.isFinite(status.createdAt) && status.createdAt > 0)
+    updates.serverCreatedAt = status.createdAt
   const analyticsPayload: TradeEventStatusPayload = {
     orderHash: hash,
     fromAmount: order.fromAmount,
@@ -492,17 +497,14 @@ const updateOrderStatus = (hash: string, status: OrderStatusOutputType) => {
     // Mark as unseen when status changes to filled (important update)
     updates.seen = false
 
-    if (order.rewardRegistered && !order.rewardToastShown) {
-      toastStore.addToastMessage({
-        text: t(
-          'rwaRewards.register_success',
-          { count: holdingsStore.round1HoldDays },
-          holdingsStore.round1HoldDays,
-        ),
-        type: ToastType.Success,
-      })
-      updates.rewardToastShown = true
-    }
+    // Trade-and-earn: nothing is asked for here. Once saved as filled the
+    // order is one the rewards store lists as claimable, and the reward is
+    // requested when the user presses Claim.
+
+    // Trade & Hold: the server registers a qualifying buy as the order fills.
+    // Look again shortly, so the new entry (and its "Trade registered" toast,
+    // which the store shows) does not wait for the next poll.
+    holdingsStore.refreshAfterFill()
 
     // Stop polling for this order
     stopPolling(hash)
@@ -1097,6 +1099,10 @@ watch(
       startPollingForPendingOrders(newAddress)
       // Resume polling for pending notifications (transactions, swaps, bridges)
       startPollingForPendingNotifications(newAddress)
+      // A reward already asked for may have been paid while the app was
+      // closed: follow it again. A trade that filled meanwhile is not claimed
+      // here; it waits for the user to press Claim.
+      followRequestedClaims(newAddress)
     }
   },
   { immediate: true },

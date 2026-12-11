@@ -116,6 +116,7 @@ vi.mock('@/analytics', () => ({
 vi.mock('@/utils/walletUtils', () => ({
   getLocalizedWalletError: () => null,
   isTransientTrezorError: () => false,
+  isTrezorDeviceStateError: () => false,
   isTrezorSupported: () => true,
 }))
 vi.mock('@/modules/access/common/walletConfigs', () => ({

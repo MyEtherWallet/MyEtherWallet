@@ -35,6 +35,7 @@ import {
   isLedgerAppNotOpenError,
   isLockedDeviceError,
   isMetaMaskSdkDecryptError,
+  isMetaMaskSdkKeysNotExchangedError,
   isMetaMaskSdkUndefinedProviderError,
   isProviderNotFoundError,
   isProviderProxyRemoveListenerError,
@@ -139,6 +140,10 @@ if (dsn && process.env.NODE_ENV === 'production') {
         // shown to the user as a toast; unactionable noise (APP-MEW-WEB-BH).
         isLockedDeviceError(originalException) ||
         isMetaMaskSdkDecryptError(originalException) ||
+        // MetaMask SDK "encrypt/decryptMessage: Keys not exchanged" from a
+        // stale mobile pairing running in the background; no app frame, no
+        // user affected (APP-MEW-WEB-1TP / 136, MEW-2743).
+        isMetaMaskSdkKeysNotExchangedError(originalException) ||
         // MetaMask SDK "SDK state invalid -- undefined provider" — thrown inside
         // the bundled SDK when it loses the mobile-app connection and
         // activeProvider is undefined; no app frame, no user affected
