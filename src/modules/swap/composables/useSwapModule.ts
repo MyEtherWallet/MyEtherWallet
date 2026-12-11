@@ -994,6 +994,14 @@ export function useSwapModule(): SwapModuleBindings {
   // clear the loading state over a newer one (requests can overlap despite the
   // debounce when the amount/pair changes mid-flight) — MEW-2293.
   let latestQuotesRequestId = 0
+  // The debounce timer outlives the swap view: an amount typed just before
+  // switching panels would otherwise still quote every provider with the view
+  // gone. Leaving drops the queued call and invalidates any request in flight.
+  let quotesDisposed = false
+  onScopeDispose(() => {
+    quotesDisposed = true
+    latestQuotesRequestId++
+  })
 
   const quoteExpiresAt = ref<number | null>(null)
 
@@ -1001,6 +1009,7 @@ export function useSwapModule(): SwapModuleBindings {
   // stay until the new ones land, and the picked provider is kept if it still
   // quotes.
   const fetchQuotes = async ({ keepCurrent = false } = {}) => {
+    if (quotesDisposed) return
     if (!fromTokenSelected.value || !toTokenSelected.value || isSameToken.value)
       return
     // The debounced call reads the amount when it fires, not when it was
