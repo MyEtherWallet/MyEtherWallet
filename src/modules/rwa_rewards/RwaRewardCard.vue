@@ -193,12 +193,8 @@ const effectiveStatus = computed(() =>
 const effectiveStatusText = computed(() =>
   isTradeCard.value ? tradeStatusText.value : props.statusText,
 )
-// The trade card's own status closes its button; the parent can close it as
-// well (a claim being posted).
 const effectivePrimaryDisabled = computed(() =>
-  isTradeCard.value
-    ? tradeStatus.value !== 'ongoing' || !!props.primaryDisabled
-    : props.primaryDisabled,
+  isTradeCard.value ? tradeStatus.value !== 'ongoing' : props.primaryDisabled,
 )
 
 const clickPrimary = () => {
