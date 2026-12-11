@@ -761,9 +761,10 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
   let fillRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
   /**
-   * Called on a disconnect, and before every new poll. Nothing may land for
-   * the wallet that left after this: the read waiting on a fill is dropped
-   * with the poll, and a read already in flight is no longer taken.
+   * Called before every new poll, and by `clearWallet` on a disconnect.
+   * Nothing may land for the wallet that left after this: the read waiting on
+   * a fill is dropped with the poll, and a read already in flight is no
+   * longer taken.
    */
   const stopPolling = () => {
     if (pollTimer) {
@@ -775,6 +776,33 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
       fillRefreshTimer = null
     }
     oldestLiveInfoRead = infoReadsIssued + 1
+  }
+
+  /**
+   * Called when the wallet is disconnected. `stopPolling` alone leaves the
+   * store answering for the wallet that left: its entries, its refusal and
+   * its review, or, if it left before its answer came, a wait that nothing
+   * would end. This hands the state back to a visitor with no wallet: the
+   * season block is kept, everything about the wallet goes, and the season is
+   * read again without an address. A no-op while no wallet has been asked
+   * about, so it costs nothing at startup.
+   */
+  const clearWallet = () => {
+    stopPolling()
+    if (!currentAddress) return
+    currentAddress = ''
+    hasWalletAnswer.value = true
+    // A read for the wallet may still be out. It is stale now and will not
+    // lower this itself.
+    isLoading.value = false
+    error.value = null
+    accessBlock.value = null
+    isRegionBlocked.value = false
+    const season = seasonBlock.value
+    info.value = season
+      ? { ...emptyBuckets(), info: { ...season, under_review: false } }
+      : null
+    void fetchCampaignInfo()
   }
 
   /**
@@ -1350,6 +1378,7 @@ export const useHoldingsStore = defineStore('holdingsStore', () => {
     dismiss,
     startPolling,
     stopPolling,
+    clearWallet,
     pending,
     qualified,
     claimed,

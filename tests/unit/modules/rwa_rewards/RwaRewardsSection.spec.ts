@@ -54,11 +54,22 @@ vi.mock('@/stores/holdingsStore', async () => {
   }
 })
 
+// The trade card's Claim button: what the rewards store says of the selected
+// wallet's trades.
+const hasClaimableTradeReward = ref(false)
+const isClaimingTradeReward = ref(false)
+const tradeClaimed = ref(false)
+const claimTradeRewards = vi.fn()
+
 vi.mock('@/stores/rewardsStore', async () => {
   const { defineStore } = await import('pinia')
   const { ref: r } = await import('vue')
   return {
     useRewardsStore: defineStore('rewards', () => ({
+      hasClaimableTradeReward,
+      isClaimingTradeReward,
+      claimTradeRewards,
+      rewardAsset: r('USDC'),
       minSpendTrade: r('50'),
       isBanned: r(false),
       isEligible: r(true),
@@ -69,7 +80,7 @@ vi.mock('@/stores/rewardsStore', async () => {
       minRwaBalanceUsd: r(100),
       holdDurationLabel: r('2 weeks'),
       rewardAmount: r('5'),
-      tradeClaimed: r(false),
+      tradeClaimed,
       tradeNoRewards: r(false),
       tradeRemainingCount: r(null),
     })),
@@ -461,6 +472,103 @@ describe('RwaRewardsSection — hold card', () => {
       'Clicked_Reward_Offer_CTA',
       expect.objectContaining({ campaign: 'hold', round: 2 }),
     )
+  })
+})
+
+describe('RwaRewardsSection — trade card', () => {
+  const TRADE = '[data-test="rwa-offer-card-trade"]'
+  const tradeButton = () => mountSection().get(TRADE).findAll('button')[0]!
+  const clickedCta = () =>
+    trackRewardsAndOffersEvent.mock.calls.map(([, payload]) => payload.cta)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    document.body.innerHTML = '<div id="app"></div>'
+    setActivePinia(createPinia())
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    hasClaimableTradeReward.value = false
+    isClaimingTradeReward.value = false
+    tradeClaimed.value = false
+    isWatchOnly.value = false
+  })
+
+  afterEach(() => {
+    mounted.forEach(w => w.unmount())
+    mounted = []
+  })
+
+  it('leads to a trade while there is no reward to claim', async () => {
+    const button = tradeButton()
+    expect(button.text()).toBe('Trade')
+
+    await button.trigger('click')
+
+    expect(openPanel).toHaveBeenCalledWith('trade')
+    expect(claimTradeRewards).not.toHaveBeenCalled()
+    expect(clickedCta()).toEqual(['trade'])
+  })
+
+  it('offers the claim in place of the trade once a reward is claimable', async () => {
+    hasClaimableTradeReward.value = true
+    const button = tradeButton()
+    expect(button.text()).toBe('Claim 5 USDC')
+
+    await button.trigger('click')
+
+    expect(claimTradeRewards).toHaveBeenCalledTimes(1)
+    expect(openPanel).not.toHaveBeenCalled()
+    expect(clickedCta()).toEqual(['claim'])
+  })
+
+  it('turns into the claim as a trade becomes claimable, without a remount', async () => {
+    const button = tradeButton()
+    expect(button.text()).toBe('Trade')
+
+    hasClaimableTradeReward.value = true
+    await nextTick()
+
+    expect(button.text()).toBe('Claim 5 USDC')
+  })
+
+  // No signature is needed for it, unlike the hold reward.
+  it('claims for a watch-only address without sending it to log in', async () => {
+    hasClaimableTradeReward.value = true
+    isWatchOnly.value = true
+
+    await tradeButton().trigger('click')
+
+    expect(claimTradeRewards).toHaveBeenCalledTimes(1)
+    expect(openAccessDialog).not.toHaveBeenCalled()
+  })
+
+  it('takes no second press while the claim is being posted', async () => {
+    hasClaimableTradeReward.value = true
+    isClaimingTradeReward.value = true
+    const button = tradeButton()
+
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+
+    expect(claimTradeRewards).not.toHaveBeenCalled()
+    expect(clickedCta()).toEqual([])
+  })
+
+  it('keeps its button closed for a wallet that already has its reward', async () => {
+    tradeClaimed.value = true
+    const button = tradeButton()
+
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+
+    expect(openPanel).not.toHaveBeenCalled()
+    expect(claimTradeRewards).not.toHaveBeenCalled()
   })
 })
 

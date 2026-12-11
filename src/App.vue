@@ -175,7 +175,7 @@ watch(
   () => walletAddress.value,
   newWallet => {
     if (newWallet) holdingsStore.startPolling(newWallet)
-    else holdingsStore.stopPolling()
+    else holdingsStore.clearWallet()
   },
   { immediate: true },
 )

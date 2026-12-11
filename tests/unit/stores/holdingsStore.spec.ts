@@ -2466,6 +2466,129 @@ describe('holdingsStore — a buy the server registered', () => {
     })
   })
 
+  // What the app calls when the wallet is disconnected: the store goes back
+  // to answering for a visitor with no wallet.
+  describe('when the wallet is cleared', () => {
+    const withAddress = (fetchMock: ReturnType<typeof vi.fn>) =>
+      fetchMock.mock.calls.filter(c => String(c[0]).includes('address'))
+    const seasonWide = (fetchMock: ReturnType<typeof vi.fn>) =>
+      fetchMock.mock.calls.filter(c => !String(c[0]).includes('address'))
+
+    it('forgets the entries of the wallet that left and offers the season again', async () => {
+      const fetchMock = answers(ok(body([pendingEntry()])), ok(body()))
+      const store = useHoldingsStore()
+      await store.fetchInfo(ADDRESS)
+      expect(store.status).toBe('holding')
+      expect(store.canEarnReward).toBe(false)
+
+      store.clearWallet()
+
+      expect(store.pending).toHaveLength(0)
+      expect(store.hasReward).toBe(false)
+      expect(store.isEntryUsed).toBe(false)
+      expect(store.status).toBe('default')
+      expect(store.canEarnReward).toBe(true)
+      // The season is read again, with no address.
+      await vi.waitFor(() => expect(seasonWide(fetchMock)).toHaveLength(1))
+    })
+
+    it('offers the season again when the wallet left before its answer came', async () => {
+      const late = deferred<ReturnType<typeof ok>>()
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(ok(body()))
+        .mockReturnValueOnce(late.promise)
+        .mockResolvedValue(ok(body()))
+      vi.stubGlobal('fetch', fetchMock)
+      const store = useHoldingsStore()
+      await store.fetchCampaignInfo()
+      const read = store.fetchInfo(ADDRESS)
+      expect(store.canEarnReward).toBe(false)
+
+      store.clearWallet()
+      expect(store.canEarnReward).toBe(true)
+
+      // The answer about the wallet that left is not taken.
+      late.resolve(ok(body([pendingEntry()])))
+      await read
+      await vi.waitFor(() => expect(store.isLoading).toBe(false))
+      expect(store.pending).toHaveLength(0)
+      expect(store.canEarnReward).toBe(true)
+    })
+
+    it('drops the refusal and the review of the wallet that left', async () => {
+      answers(ok(body([], seasonThree({ under_review: true }))), ok(body()))
+      const store = useHoldingsStore()
+      await store.fetchInfo(ADDRESS)
+      expect(store.isUnderReview).toBe(true)
+
+      store.clearWallet()
+
+      expect(store.isUnderReview).toBe(false)
+      expect(store.isCampaignVisible).toBe(true)
+    })
+
+    it('does not carry a wallet refused for the season over to the visitor', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockImplementation((url: string) =>
+          Promise.resolve(
+            String(url).includes('address')
+              ? fail(403, { msg: 'Address is banned' })
+              : ok(body()),
+          ),
+        )
+      vi.stubGlobal('fetch', fetchMock)
+      const store = useHoldingsStore()
+      await store.fetchInfo(ADDRESS)
+      expect(store.status).toBe('notEligible')
+
+      store.clearWallet()
+
+      expect(store.status).toBe('default')
+      expect(store.canEarnReward).toBe(true)
+    })
+
+    it('still makes the next wallet wait for its own answer', async () => {
+      const fetchMock = answers(ok(body()), ok(body()))
+      const store = useHoldingsStore()
+      await store.fetchInfo(ADDRESS)
+      store.clearWallet()
+      await vi.waitFor(() => expect(seasonWide(fetchMock)).toHaveLength(1))
+      fetchMock.mockReturnValue(new Promise(() => {}))
+
+      void store.fetchInfo(OTHER_ADDRESS)
+
+      expect(store.canEarnReward).toBe(false)
+    })
+
+    it('stops asking about the wallet that left', async () => {
+      vi.useFakeTimers()
+      const fetchMock = answers(ok(body()))
+      const store = useHoldingsStore()
+      store.startPolling(ADDRESS)
+      await vi.advanceTimersByTimeAsync(0)
+      store.refreshAfterFill()
+
+      store.clearWallet()
+      fetchMock.mockClear()
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+
+      expect(withAddress(fetchMock)).toEqual([])
+    })
+
+    it('asks nothing while no wallet has been connected', async () => {
+      const fetchMock = answers(ok(body()))
+      const store = useHoldingsStore()
+
+      store.clearWallet()
+      await Promise.resolve()
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(store.canEarnReward).toBe(false)
+    })
+  })
+
   // The poll, the read after a fill and the re-read after a refused claim can
   // all be out for one wallet, and the network does not keep them in order.
   describe('two reads of one wallet answered out of order', () => {

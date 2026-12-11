@@ -25,10 +25,11 @@
           :description="
             $t('rwaRewards.trade_description', { minSpendTrade: minSpendTrade })
           "
-          :primary-label="$t('rwaRewards.trade')"
-          primary-cta="trade"
+          :primary-label="tradeCardCta.label"
+          :primary-cta="tradeCardCta.id"
+          :primary-disabled="isClaimingTradeReward"
           :secondary-label="$t('rwaRewards.more_info')"
-          @primary="onTradeCampaign"
+          @primary="onTradePrimary"
           @secondary="onTradeInfo"
         />
         <rwa-reward-card
@@ -162,7 +163,13 @@ const { isWatchOnly } = storeToRefs(useWalletStore())
 const { openAccessDialog } = useAccessStore()
 
 const rewardsStore = useRewardsStore()
-const { minSpendTrade } = storeToRefs(rewardsStore)
+const {
+  minSpendTrade,
+  rewardAmount,
+  rewardAsset,
+  hasClaimableTradeReward,
+  isClaimingTradeReward,
+} = storeToRefs(rewardsStore)
 
 const track = ref<HTMLElement | null>(null)
 const canScrollLeft = ref(false)
@@ -197,6 +204,29 @@ const onBuy = () => walletMenuStore.openPanel('purchase')
 const onMoreInfo = () => holdingsStore.openModal()
 const onTradeInfo = () => {
   isTradeInfoOpen.value = true
+}
+
+// The trade card's button: "Trade", or "Claim 5 USDC" once a trade of this
+// wallet's has a reward to ask for. `id` is what analytics gets.
+const tradeCardCta = computed<{ label: string; id: string }>(() =>
+  hasClaimableTradeReward.value
+    ? {
+        label: t('rwaRewards.claim_amount', {
+          amount: `${rewardAmount.value} ${rewardAsset.value}`,
+        }),
+        id: 'claim',
+      }
+    : { label: t('rwaRewards.trade'), id: 'trade' },
+)
+
+const onTradePrimary = () => {
+  if (!hasClaimableTradeReward.value) {
+    onTradeCampaign()
+    return
+  }
+  // No signature is asked for, so a watch-only address can claim too. The
+  // store shows the outcome.
+  void rewardsStore.claimTradeRewards()
 }
 
 // Null for a missing or unparseable date, so callers can drop the copy rather
