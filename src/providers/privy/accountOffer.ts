@@ -7,44 +7,44 @@
 
 /**
  * Whether a user can add a passkey: the button in Settings › Login methods
- * and the prompt on Home. On since 2026-12-10 ("enable passkey mfa"); it was
- * off by design's call of 2026-11-19. Off, an account that already has a
- * passkey still sees it, can remove it, and is still asked for it when its
- * wallet signs.
+ * and the prompt on Home. Off ("hide passkey and mfa integration for now",
+ * 2026-12-11); it was on for one day. An account that already has a passkey
+ * is still asked for it when its wallet signs.
  */
-export const passkeysOffered = (): boolean => true
+export const passkeysOffered = (): boolean => false
 
 /**
  * Whether a user can add an authenticator app as a check on the wallet, in
- * Settings › Login methods. On since 2026-12-10 ("enable passkey, sms, and
- * authenticator mfa"). Off, an account that already has the check still sees
- * it, can remove it, and is still asked for it when its wallet signs.
+ * Settings › Login methods. Off since 2026-12-11, with the passkeys. An
+ * account that already has the check is still asked for it when its wallet
+ * signs.
  */
-export const authenticatorCheckOffered = (): boolean => true
+export const authenticatorCheckOffered = (): boolean => false
 
 /**
  * Whether a user can add a phone number, for a code by text message, as a
- * check on the wallet. On since 2026-12-10, and off it behaves as the
+ * check on the wallet. Off since 2026-12-11, and it behaves as the
  * authenticator app does. Privy allows a text message as a check only while
  * it is not also a way to log in.
  */
-export const smsCheckOffered = (): boolean => true
+export const smsCheckOffered = (): boolean => false
 
 /**
  * Whether Settings shows "Login methods" to a connected Privy account: the
  * row, and the screen behind it (how the account logs in, its passkeys and
- * its code checks). On with the checks, which are added, listed and removed
- * there; it was off
- * from 2026-12-02 ("hide the login methods tab").
+ * its code checks). Off since 2026-12-11, as it was from 2026-12-02 ("hide
+ * the login methods tab") until the checks were turned on for a day. Off, an
+ * account that already has a passkey or a code check has nowhere in the app
+ * to see or remove it.
  */
-export const loginMethodsOffered = (): boolean => true
+export const loginMethodsOffered = (): boolean => false
 
 /**
- * Whether Log in/Sign Up offers logging in with a passkey. On since
- * 2026-12-10 ("enable passkey logins but not for sign up"): a passkey logs in
- * to the account it was added to, and never creates one.
+ * Whether Log in/Sign Up offers logging in with a passkey. Off since
+ * 2026-12-11, with the passkeys. On, a passkey logs in to the account it was
+ * added to, and never creates one.
  */
-export const passkeyLoginOffered = (): boolean => true
+export const passkeyLoginOffered = (): boolean => false
 
 /**
  * Whether the account menu shows "Buy crypto" and "Deposit from wallet" to

@@ -10,27 +10,28 @@ import {
 } from '@/providers/privy/accountOffer'
 
 // Whoever turns one on or off changes it here, in the open, and not by
-// accident. Passkeys were turned on on 2026-12-10; the fund cards are still
-// off by design's call of 2026-11-19.
+// accident. Passkeys and the wallet checks were on for one day, 2026-12-10,
+// and hidden again on 2026-12-11; the fund cards are still off by design's
+// call of 2026-11-19.
 describe('what the Privy account offers', () => {
-  it('offers adding a passkey', () => {
-    expect(passkeysOffered()).toBe(true)
+  it('does not offer adding a passkey', () => {
+    expect(passkeysOffered()).toBe(false)
   })
 
-  it('shows Login methods in Settings, where the passkeys are kept', () => {
-    expect(loginMethodsOffered()).toBe(true)
+  it('does not show Login methods in Settings', () => {
+    expect(loginMethodsOffered()).toBe(false)
   })
 
-  it('offers logging in with a passkey', () => {
-    expect(passkeyLoginOffered()).toBe(true)
+  it('does not offer logging in with a passkey', () => {
+    expect(passkeyLoginOffered()).toBe(false)
   })
 
-  it('offers an authenticator app as a check on the wallet', () => {
-    expect(authenticatorCheckOffered()).toBe(true)
+  it('does not offer an authenticator app as a check on the wallet', () => {
+    expect(authenticatorCheckOffered()).toBe(false)
   })
 
-  it('offers a text message code as a check on the wallet', () => {
-    expect(smsCheckOffered()).toBe(true)
+  it('does not offer a text message code as a check on the wallet', () => {
+    expect(smsCheckOffered()).toBe(false)
   })
 
   it('does not offer the fund cards in the account menu', () => {
