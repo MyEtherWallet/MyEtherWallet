@@ -332,8 +332,7 @@
     "incompatible_addresses": "Incompatible Addresses"
   },
   "select_chain": {
-    "title": "Select Network",
-    "search_placeholder": "Search by Name",
+    "title": "Select network",
     "incompatible_tooltip": "To access these networks, use a different wallet or install the Enkrypt browser extension",
     "incompatible_title": "Networks incompatible with your address"
   },

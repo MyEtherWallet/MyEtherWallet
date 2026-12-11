@@ -330,7 +330,6 @@
   },
   "select_chain": {
     "title": "Seleccionar red",
-    "search_placeholder": "Buscar por nombre",
     "incompatible_tooltip": "Para acceder a estas redes, usa otra billetera o instala la extensión de navegador Enkrypt",
     "incompatible_title": "Redes incompatibles con tu dirección"
   },

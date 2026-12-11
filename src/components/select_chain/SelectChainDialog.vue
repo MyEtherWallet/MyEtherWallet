@@ -1,107 +1,103 @@
 <template>
   <!-- Dialog with chains list -->
-  <app-modal
+  <AppModal
     v-if="isLoadedChains"
     v-model="openDialog"
     :title="$t('select_chain.title')"
+    :class="['h-full sm:h-[654px]', MODAL_HEADER_CLASS]"
   >
-    <div
-      class="relative h-[70vh] sm:h-[500px] px-4 sm:px-6 pb-6 overflow-y-auto mew-scrollbar"
-    >
-      <!-- Search -->
-      <div class="sticky top-0 bg-white z-20">
-        <app-searchbar
-          v-model="searchInput"
-          variant="outline"
-          class="mb-2"
-          :placeholder="$t('select_chain.search_placeholder')"
-        />
-        <app-divider class="-mt-1 mb-1" />
+    <div class="flex h-full flex-col">
+      <div class="flex-none px-4 pt-1.5 pb-6 sm:px-6">
+        <AppSearchbar v-model="searchInput" variant="default" />
       </div>
-      <!-- Search Result-->
+
       <div
-        v-if="searchResults.length || notSupportedChains.length"
-        class="flex flex-col gap-1"
+        class="mew-scrollbar flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-6 sm:px-6"
       >
-        <button
-          v-for="chain in searchResults"
-          :key="chain.name"
-          class="flex items-center justify-between px-4 py-3 cursor-pointer hoverNoBG rounded-20 box-border transition-colors animate-fade-in"
-          :class="[
-            chain.name === selectedChain?.name
-              ? 'bg-background-brand-subtle'
-              : 'bg-transparent hoverBGWhite',
-          ]"
-          @click="setSelectedChain(chain)"
-        >
-          <div class="flex justify-between items-center w-full">
-            <div class="flex items-center">
-              <div class="relative mr-4 overflow-visible">
-                <img
-                  v-if="chain.icon"
-                  class="w-9 h-9 rounded-full object-contain shadow-button bg-white"
-                  :src="chain.icon"
-                  alt=""
-                  aria-hidden="true"
-                />
-                <div
-                  v-else
-                  class="w-9 h-9 rounded-full bg-background-default-hover shadow-button"
-                ></div>
-              </div>
-              <span class="text-s-17 text-black">{{ chain.nameLong }}</span>
-            </div>
-            <AppIcon
-              name="check"
-              variant="filled"
-              v-if="chain.name === selectedChain?.name"
-              class="text-text-brand"
-            />
-          </div>
-        </button>
-        <div
-          v-if="notSupportedChains.length"
-          class="flex items-center gap-1 pl-5 pt-5 pb-1"
-        >
-          <app-tooltip :text="$t('select_chain.incompatible_tooltip')">
-            <p class="text-s-16 font-medium text-text-subtle">
-              {{ $t('select_chain.incompatible_title') }}
-            </p></app-tooltip
+        <template v-if="searchResults.length || notSupportedChains.length">
+          <div
+            v-if="searchResults.length"
+            role="list"
+            class="flex flex-col gap-0.5"
           >
-        </div>
-        <div
-          v-for="chain in notSupportedChains"
-          :key="chain.name"
-          class="flex items-center justify-between px-4 py-3 rounded-20 box-border opacity-50"
-        >
-          <div class="flex justify-between items-center w-full">
-            <div class="flex items-center">
-              <div class="relative mr-4 overflow-visible">
-                <img
-                  v-if="chain.icon"
-                  class="w-9 h-9 rounded-full object-contain shadow-button bg-white"
-                  :src="chain.icon"
-                  alt=""
-                  aria-hidden="true"
-                />
-                <div
-                  v-else
-                  class="w-9 h-9 rounded-full bg-background-default-hover shadow-button"
-                ></div>
-              </div>
-              <span class="text-s-17 text-black">{{ chain.nameLong }}</span>
+            <div
+              v-for="chain in searchResults"
+              :key="chain.name"
+              role="listitem"
+            >
+              <AppCell
+                data-testid="select-chain-row"
+                inset
+                :title="chain.nameLong"
+                :right-accessory="
+                  chain.name === selectedChain?.name
+                    ? SELECTED_ACCESSORY
+                    : undefined
+                "
+                :aria-current="
+                  chain.name === selectedChain?.name ? 'true' : undefined
+                "
+                @click="setSelectedChain(chain)"
+              >
+                <template #avatar="{ size }">
+                  <AppAvatar
+                    type="network"
+                    :size="size"
+                    :url="chain.icon || null"
+                    :chain="chain.icon ? chain.name : undefined"
+                  />
+                </template>
+              </AppCell>
             </div>
           </div>
-        </div>
-      </div>
-      <!-- Search not found-->
-      <div v-else>
-        <div class="flex justify-center mt-10 h-[400px] text-text-subtle">
-          <p>{{ $t('common.not_found.chains') }}</p>
-        </div>
+
+          <section
+            v-if="notSupportedChains.length"
+            data-testid="select-chain-incompatible"
+            class="flex flex-col gap-2"
+            :aria-label="$t('select_chain.incompatible_title')"
+          >
+            <AppTooltip :text="$t('select_chain.incompatible_tooltip')">
+              <p class="text-text-base text-text-subtle">
+                {{ $t('select_chain.incompatible_title') }}
+              </p>
+            </AppTooltip>
+            <div role="list" class="flex flex-col gap-0.5">
+              <div
+                v-for="chain in notSupportedChains"
+                :key="chain.name"
+                role="listitem"
+              >
+                <AppCell
+                  data-testid="select-chain-row"
+                  inset
+                  disabled
+                  :title="chain.nameLong"
+                >
+                  <template #avatar="{ size }">
+                    <AppAvatar
+                      type="network"
+                      :size="size"
+                      :url="chain.icon || null"
+                      :chain="chain.icon ? chain.name : undefined"
+                    />
+                  </template>
+                </AppCell>
+              </div>
+            </div>
+          </section>
+        </template>
+
+        <p
+          v-else
+          data-testid="select-chain-empty"
+          class="py-10 text-center text-text-base text-text-subtle"
+        >
+          {{ $t('common.not_found.chains') }}
+        </p>
       </div>
     </div>
-  </app-modal>
+  </AppModal>
 </template>
 
 <script setup lang="ts">
@@ -130,11 +126,18 @@ import { type Chain } from '@/mew_api/types'
 import AppModal from '@/components/modal/AppModal.vue'
 import AppSearchbar from '@/components/AppSearchbar.vue'
 import AppTooltip from '@/components/tooltip/AppTooltip.vue'
+import AppCell from '@/components/cell/AppCell.vue'
+import AppAvatar from '@/components/avatar/AppAvatar.vue'
+import type { CellRightAccessory } from '@/components/cell/cellSizes'
+import { MODAL_HEADER_CLASS } from '@/components/token_selector/tokenSelector'
 import { ALL_CHAINS } from './helpers'
 import configs from '@/configs'
 
-import AppIcon from '@/components/icon/AppIcon.vue'
-import AppDivider from '@/components/divider/AppDivider.vue'
+const SELECTED_ACCESSORY: CellRightAccessory = {
+  kind: 'icon',
+  icon: 'check-circle',
+}
+
 const prop = defineProps({
   selectedChain: {
     type: Object as () => Chain | null,
