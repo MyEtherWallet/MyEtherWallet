@@ -1,8 +1,12 @@
 <template>
   <div
-    class="relative h-screen overflow-hidden"
+    class="relative h-dvh overflow-hidden"
     :inert="isAreaHidden || undefined"
   >
+    <!-- h-dvh, not h-screen: on a phone 100vh is the height with the browser's
+         bars hidden, so with them showing the shell would be taller than the
+         screen and the whole page would scroll under the fixed header and
+         panels. -->
     <!-- <welcome-dialog v-if="!isDevMode" /> -->
     <!-- 24/7 announcement dialog disabled; only the tooltip is used, gated to
          show 3 days after the RWA announcement is closed -->

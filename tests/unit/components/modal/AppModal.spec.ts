@@ -516,6 +516,124 @@ describe('AppModal', () => {
     })
   })
 
+  // The keyboard shrinks only the visual viewport; the layout viewport, and
+  // with it the `fixed inset-0` backdrop, keeps its height.
+  describe('on-screen keyboard', () => {
+    const LAYOUT_HEIGHT = 800
+    let viewport: EventTarget & {
+      height: number
+      offsetLeft: number
+      offsetTop: number
+      pageLeft: number
+      pageTop: number
+      scale: number
+    }
+
+    const moveViewport = async (
+      next: Partial<typeof viewport>,
+      event: 'resize' | 'scroll' = 'resize',
+    ) => {
+      Object.assign(viewport, next)
+      viewport.dispatchEvent(new Event(event))
+      await nextTick()
+    }
+    const keyboardInset = () =>
+      backdrop().style.getPropertyValue('--modal-keyboard-inset')
+
+    beforeEach(() => {
+      viewport = Object.assign(new EventTarget(), {
+        height: LAYOUT_HEIGHT,
+        offsetLeft: 0,
+        offsetTop: 0,
+        pageLeft: 0,
+        pageTop: 0,
+        scale: 1,
+      })
+      vi.stubGlobal('visualViewport', viewport)
+      // The dialog store puts a panned page back; jsdom cannot scroll.
+      vi.stubGlobal('scrollTo', vi.fn())
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(
+        LAYOUT_HEIGHT,
+      )
+      // jsdom has no scrollIntoView.
+      Element.prototype.scrollIntoView = vi.fn()
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    })
+
+    it('leaves the backdrop alone while the whole page is visible', async () => {
+      mountModal()
+      await flushPromises()
+      expect(keyboardInset()).toBe('0px')
+    })
+
+    it('pads the bottom of the backdrop in by the keyboard, and back', async () => {
+      mountModal()
+      await flushPromises()
+      await moveViewport({ height: 460 })
+      expect(keyboardInset()).toBe('340px')
+      await moveViewport({ height: LAYOUT_HEIGHT })
+      expect(keyboardInset()).toBe('0px')
+    })
+
+    it('reads a keyboard that is already up when it opens', async () => {
+      viewport.height = 460
+      mountModal()
+      await flushPromises()
+      expect(keyboardInset()).toBe('340px')
+    })
+
+    it('does not mistake a pinch zoom for a keyboard', async () => {
+      mountModal()
+      await flushPromises()
+      await moveViewport({ height: 400, offsetTop: 100, scale: 2 })
+      expect(keyboardInset()).toBe('0px')
+    })
+
+    // Chasing a panned page squeezed the panel on iOS: the further the page
+    // went, the less room was left. The page is put back instead (dialogStore).
+    it('keeps its size when the browser pans the page', async () => {
+      mountModal()
+      await flushPromises()
+      await moveViewport({ height: 460 })
+      await moveViewport({ offsetTop: 120 }, 'scroll')
+      expect(keyboardInset()).toBe('340px')
+    })
+
+    it('keeps the focused field in view when the keyboard resizes the panel', async () => {
+      mountModal({}, { default: '<input data-test="field" />' })
+      await flushPromises()
+      const field = document.querySelector<HTMLElement>('[data-test="field"]')!
+      expect(document.activeElement).toBe(field)
+
+      await moveViewport({ height: 460 })
+      expect(field.scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(field.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+    })
+
+    it('listens for viewport resizes only while open', async () => {
+      const resizes = (spy: { mock: { calls: unknown[][] } }) =>
+        spy.mock.calls.filter(([type]) => type === 'resize')
+      const add = vi.spyOn(viewport, 'addEventListener')
+      const remove = vi.spyOn(viewport, 'removeEventListener')
+      const wrapper = mountModal({ modelValue: false })
+      await flushPromises()
+      expect(resizes(add)).toHaveLength(0)
+
+      await wrapper.setProps({ modelValue: true })
+      await flushPromises()
+      expect(resizes(add)).toHaveLength(1)
+
+      await wrapper.setProps({ modelValue: false })
+      await flushPromises()
+      expect(resizes(remove)).toHaveLength(1)
+    })
+  })
+
   describe('transitions', () => {
     it('emits opened after enter and closed after leave', async () => {
       const wrapper = mount(AppModal, {
@@ -528,6 +646,34 @@ describe('AppModal', () => {
       await vi.waitFor(() => expect(wrapper.emitted('opened')).toHaveLength(1))
       await wrapper.setProps({ modelValue: false })
       await vi.waitFor(() => expect(wrapper.emitted('closed')).toHaveLength(1))
+    })
+
+    // WebKit on iOS takes a field focused under a fully transparent ancestor
+    // for a hidden one, and from then on a drag on the modal's list scrolls
+    // the page behind it while the on-screen keyboard is up.
+    it('is not fully transparent at the moment it focuses the first control', async () => {
+      let classesAtFocus: string[] = []
+      const onFocusIn = () => {
+        classesAtFocus = Array.from(backdrop().classList)
+      }
+      document.addEventListener('focusin', onFocusIn)
+      const wrapper = mount(AppModal, {
+        props: { modelValue: false, title: 'T' },
+        slots: { default: '<input data-test="field" />' },
+        attachTo: '#app',
+        global: { plugins: [i18n], stubs: { transition: false } },
+      })
+      mounted.push(wrapper)
+      await wrapper.setProps({ modelValue: true })
+      await flushPromises()
+      document.removeEventListener('focusin', onFocusIn)
+
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-test="field"]'),
+      )
+      // Still fading in when focus lands.
+      expect(classesAtFocus).toContain('transition-opacity')
+      expect(classesAtFocus).not.toContain('opacity-0')
     })
   })
 })
