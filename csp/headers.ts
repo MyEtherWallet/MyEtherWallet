@@ -17,6 +17,15 @@ const PAGES_LINE_LIMIT = 2000
 const ENFORCED_HEADER = 'Content-Security-Policy'
 const REPORT_ONLY_HEADER = 'Content-Security-Policy-Report-Only'
 
+/**
+ * The older header for what `frame-ancestors 'none'` says, for browsers and
+ * tools that only read this one. A browser that knows both follows
+ * `frame-ancestors`. DENY, not SAMEORIGIN: the app does not frame its own
+ * pages either.
+ */
+const FRAMING_HEADER = 'X-Frame-Options'
+const FRAMING = 'DENY'
+
 type Directive = [name: string, sources: string[]]
 
 const written = (directives: Directive[]): string =>
@@ -126,8 +135,8 @@ export const reportOnlyPolicy = (scriptHashes: string[]): string => {
 
 /**
  * The `_headers` file for the built pages: one rule for every path, carrying
- * the enforced part, and the whole policy as report-only with the inline
- * scripts of all the pages allowed.
+ * the enforced part, the older framing header, and the whole policy as
+ * report-only with the inline scripts of all the pages allowed.
  *
  * @param pages the built HTML of each page, as it will be served
  * @throws if a line is longer than Cloudflare Pages accepts, since Pages
@@ -138,6 +147,7 @@ export const headersFile = (pages: string[]): string => {
   const lines = [
     '/*',
     `  ${ENFORCED_HEADER}: ${enforcedPolicy()}`,
+    `  ${FRAMING_HEADER}: ${FRAMING}`,
     `  ${REPORT_ONLY_HEADER}: ${reportOnlyPolicy(hashes)}`,
   ]
   const tooLong = lines.find(line => line.length > PAGES_LINE_LIMIT)

@@ -163,14 +163,22 @@ describe('the _headers file Cloudflare Pages reads', () => {
     expect(lines.filter(line => line && !line.startsWith(' '))).toEqual(['/*'])
   })
 
-  it('sends one enforced header and one report-only header', () => {
+  it('sends the enforced policy, the framing header and the report-only policy', () => {
     const headers = lines
       .filter(line => line.startsWith('  '))
       .map(line => line.trim().split(':')[0])
     expect(headers).toEqual([
       'Content-Security-Policy',
+      'X-Frame-Options',
       'Content-Security-Policy-Report-Only',
     ])
+  })
+
+  // The older header for the same rule as `frame-ancestors 'none'`, for
+  // browsers and tools that only read this one. DENY, not SAMEORIGIN: the app
+  // does not frame its own pages either.
+  it('tells older browsers that no site may frame the app', () => {
+    expect(header('X-Frame-Options')).toBe('DENY')
   })
 
   it('enforces only the enforced part', () => {
