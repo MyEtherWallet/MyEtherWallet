@@ -9,6 +9,7 @@ import basicSsl from '@vitejs/plugin-basic-ssl'
 import { viteCommonjs } from '@originjs/vite-plugin-commonjs'
 import wasm from 'vite-plugin-wasm'
 import tailwindcss from '@tailwindcss/vite'
+import { headersFile } from './csp/headers'
 
 process.env.VITE_APP_VERSION = version
 
@@ -77,6 +78,38 @@ ${PUBLIC_ROUTES.map(
   }
 }
 
+/**
+ * Content Security Policy.
+ *
+ * Writes `_headers` into the build, the file Cloudflare Pages reads response
+ * headers from. It is written here and not kept in /public because the policy
+ * allows the pages' inline scripts by hash, and a hash is only right for the
+ * HTML as it is built: editing an inline script changes it. The policy itself
+ * is in csp/headers.ts, and is report-only.
+ */
+function cspHeadersPlugin(): Plugin {
+  return {
+    name: 'mew-csp-headers',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      const pages = Object.values(bundle).flatMap(file =>
+        file.type === 'asset' && file.fileName.endsWith('.html')
+          ? [String(file.source)]
+          : [],
+      )
+      // No pages means this ran before the HTML was built: say so, and do not
+      // ship a policy that allows none of the inline scripts.
+      if (!pages.length) this.error('No built HTML to write the CSP for')
+      this.emitFile({
+        type: 'asset',
+        fileName: '_headers',
+        source: headersFile(pages),
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   server: {
@@ -84,6 +117,7 @@ export default defineConfig({
   },
   plugins: [
     geoAssetsPlugin(),
+    cspHeadersPlugin(),
     tailwindcss(),
     vue(),
     viteCommonjs({ skipPreBuild: true }),

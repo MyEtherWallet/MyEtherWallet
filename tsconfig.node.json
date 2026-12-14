@@ -10,7 +10,9 @@
     "vitest.config.*",
     "cypress.config.*",
     "nightwatch.conf.*",
-    "playwright.config.*"
+    "playwright.config.*",
+    // Build-time code that vite.config imports.
+    "csp/**/*"
   ],
   "compilerOptions": {
     // Project
