@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto'
  * vite.config.ts). Build-time code: it is never part of the app bundle.
  *
  * Two headers are sent. The whole policy goes out as REPORT-ONLY: the
- * browser reports what it would block (in the console) and blocks nothing.
+ * browser reports what it would block (in the console, and to Sentry) and
+ * blocks nothing.
  * A small part of it is also ENFORCED (see `ENFORCED`). Moving a directive
  * from the first to the second is a separate decision each time.
  */
@@ -42,6 +43,32 @@ const ENFORCED: Directive[] = [
   ['base-uri', ["'self'"]],
 ]
 
+/**
+ * Where the browser sends each violation: the security endpoint of the app's
+ * own Sentry project (the one in `MEW_SENTRY_DSN`; the key is that DSN's
+ * public key). Given by the project's Settings › Security Headers page.
+ */
+const SENTRY_SECURITY_ENDPOINT =
+  'https://o382951.ingest.us.sentry.io/api/4511061868347392/security/?sentry_key=3779ba7db0670350a396d35fbeb766c0'
+
+/** What a build says about itself in its reports. */
+export type BuildInfo = {
+  /** `production` or `dev`, as `VITE_BUILD_MODE` has it. */
+  environment: string
+  /** The Sentry release, as the app's own Sentry setup names it. */
+  release: string
+}
+
+/**
+ * The address violations are reported to, tagged with the build's
+ * environment and release so branch builds can be told from production.
+ * Every value is encoded: a space, comma or semicolon would end the address
+ * early inside the header.
+ */
+export const reportUri = ({ environment, release }: BuildInfo): string =>
+  `${SENTRY_SECURITY_ENDPOINT}&sentry_environment=${encodeURIComponent(environment)}` +
+  `&sentry_release=${encodeURIComponent(release)}`
+
 /** The enforced part of the policy. */
 export const enforcedPolicy = (): string => written(ENFORCED)
 
@@ -53,6 +80,13 @@ const WALLETCONNECT_VERIFY = [
   'https://verify.walletconnect.com',
   'https://verify.walletconnect.org',
 ]
+
+/**
+ * Trezor Connect (through @enkryptcom/hw-wallets) talks to the device from a
+ * hidden frame on Trezor's own site. Found by reading the built bundle on
+ * 2026-12-14, not by a test with a device.
+ */
+const TREZOR = 'https://connect.trezor.io'
 
 /**
  * The Intercom support messenger, from Intercom's own CSP guide: the loader
@@ -106,7 +140,7 @@ export const inlineScriptHashes = (html: string): string[] => {
  * and NFT pictures in `img-src`. Those are to be narrowed from the reports.
  */
 export const reportOnlyPolicy = (scriptHashes: string[]): string => {
-  const frames = [PRIVY, ...WALLETCONNECT_VERIFY, ...INTERCOM.frames]
+  const frames = [PRIVY, ...WALLETCONNECT_VERIFY, TREZOR, ...INTERCOM.frames]
   const directives: Directive[] = [
     ['default-src', ["'self'"]],
     // Our own files, the page's inline scripts by hash, WebAssembly
@@ -139,16 +173,20 @@ export const reportOnlyPolicy = (scriptHashes: string[]): string => {
  * report-only with the inline scripts of all the pages allowed.
  *
  * @param pages the built HTML of each page, as it will be served
+ * @param build what the reports say about this build
  * @throws if a line is longer than Cloudflare Pages accepts, since Pages
  *   would drop it and with it the whole policy
  */
-export const headersFile = (pages: string[]): string => {
+export const headersFile = (pages: string[], build: BuildInfo): string => {
   const hashes = [...new Set(pages.flatMap(inlineScriptHashes))]
+  // `report-uri` is the older of the two reporting directives and the one
+  // every browser still follows.
+  const report = `report-uri ${reportUri(build)}`
   const lines = [
     '/*',
-    `  ${ENFORCED_HEADER}: ${enforcedPolicy()}`,
+    `  ${ENFORCED_HEADER}: ${enforcedPolicy()}; ${report}`,
     `  ${FRAMING_HEADER}: ${FRAMING}`,
-    `  ${REPORT_ONLY_HEADER}: ${reportOnlyPolicy(hashes)}`,
+    `  ${REPORT_ONLY_HEADER}: ${reportOnlyPolicy(hashes)}; ${report}`,
   ]
   const tooLong = lines.find(line => line.length > PAGES_LINE_LIMIT)
   if (tooLong) {

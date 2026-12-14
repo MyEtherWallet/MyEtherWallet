@@ -88,10 +88,16 @@ ${PUBLIC_ROUTES.map(
  * is in csp/headers.ts: a small part is enforced, the whole is report-only.
  */
 function cspHeadersPlugin(): Plugin {
+  // Reports are tagged the way src/configs.ts reads the build mode: anything
+  // but `production` is `dev`.
+  let environment = 'dev'
   return {
     name: 'mew-csp-headers',
     apply: 'build',
     enforce: 'post',
+    configResolved(config) {
+      if (config.env.VITE_BUILD_MODE === 'production') environment = 'production'
+    },
     generateBundle(_options, bundle) {
       const pages = Object.values(bundle).flatMap(file =>
         file.type === 'asset' && file.fileName.endsWith('.html')
@@ -104,7 +110,11 @@ function cspHeadersPlugin(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: '_headers',
-        source: headersFile(pages),
+        source: headersFile(pages, {
+          environment,
+          // The release name src/main.ts gives Sentry.
+          release: `myetherwallet@${version}`,
+        }),
       })
     },
   }

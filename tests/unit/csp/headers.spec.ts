@@ -4,6 +4,7 @@ import {
   headersFile,
   inlineScriptHashes,
   reportOnlyPolicy,
+  reportUri,
 } from '../../../csp/headers'
 
 // SHA-256 of the exact text between the tags, worked out apart from the code
@@ -80,6 +81,13 @@ describe('the policy', () => {
     ).toBe(true)
   })
 
+  // Trezor Connect talks to the device from a hidden frame on Trezor's site.
+  it('lets Trezor’s frame load', () => {
+    expect(directive(policy, 'frame-src')).toContain(
+      'https://connect.trezor.io',
+    )
+  })
+
   // The support messenger: its loader, the code the loader fetches, the
   // frame it shows help articles in, and its fonts and sounds.
   it('lets the Intercom messenger load', () => {
@@ -145,6 +153,39 @@ describe('the part of the policy the browser enforces', () => {
   })
 })
 
+// Where the browser sends what the policy blocks or would block: the app's
+// own Sentry project, the one its errors already go to.
+describe('where violations are reported', () => {
+  const url = reportUri({
+    environment: 'production',
+    release: 'myetherwallet@7.0.0',
+  })
+
+  it('is the Sentry project’s security endpoint', () => {
+    expect(
+      url.startsWith(
+        'https://o382951.ingest.us.sentry.io/api/4511061868347392/security/?sentry_key=',
+      ),
+    ).toBe(true)
+  })
+
+  // So reports from branch builds can be told from production's, and a
+  // report from an old cached page from the current release's.
+  it('says which environment and release the page was built for', () => {
+    const query = new URL(url).searchParams
+    expect(query.get('sentry_environment')).toBe('production')
+    expect(query.get('sentry_release')).toBe('myetherwallet@7.0.0')
+  })
+
+  // A space, comma or semicolon would end the address early inside the
+  // header and silently send the reports nowhere.
+  it('is one unbroken token inside the header', () => {
+    const odd = reportUri({ environment: 'a b;c', release: 'x,y z' })
+    expect(odd).not.toMatch(/[\s;,]/)
+    expect(new URL(odd).searchParams.get('sentry_environment')).toBe('a b;c')
+  })
+})
+
 describe('the _headers file Cloudflare Pages reads', () => {
   const header = (name: string): string => {
     const line = lines.find(each => each.trim().startsWith(`${name}:`))
@@ -156,7 +197,8 @@ describe('the _headers file Cloudflare Pages reads', () => {
     "<html><script>console.log('hi')</script></html>",
     `<html><script>console.log('hi')</script><script type="module">import "./x"</script></html>`,
   ]
-  const lines = headersFile(pages).split('\n')
+  const build = { environment: 'dev', release: 'myetherwallet@7.0.0' }
+  const lines = headersFile(pages, build).split('\n')
 
   it('applies one rule to every path', () => {
     expect(lines[0]).toBe('/*')
@@ -182,14 +224,16 @@ describe('the _headers file Cloudflare Pages reads', () => {
   })
 
   it('enforces only the enforced part', () => {
-    expect(header('Content-Security-Policy')).toBe(enforcedPolicy())
+    expect(header('Content-Security-Policy')).toBe(
+      `${enforcedPolicy()}; report-uri ${reportUri(build)}`,
+    )
   })
 
   // Report-only: the browser reports what this would block and blocks
   // nothing. It is the whole policy, the enforced part included.
   it('keeps the whole policy in the report-only header', () => {
     expect(header('Content-Security-Policy-Report-Only')).toBe(
-      reportOnlyPolicy([TIGHT, MODULE]),
+      `${reportOnlyPolicy([TIGHT, MODULE])}; report-uri ${reportUri(build)}`,
     )
   })
 
@@ -207,7 +251,7 @@ describe('the _headers file Cloudflare Pages reads', () => {
       { length: 40 },
       (_, index) => `<script>console.log(${index})</script>`,
     ).join('')
-    expect(() => headersFile([many])).toThrow(/2,?000/)
+    expect(() => headersFile([many], build)).toThrow(/2,?000/)
   })
 
   it('keeps today’s policy inside that limit', () => {
