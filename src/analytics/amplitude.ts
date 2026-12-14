@@ -126,6 +126,8 @@ import { shutdown as shutdownSessionReplay } from '@amplitude/session-replay-bro
 
 export type AmplitudeAnalyticsOptions = {
   amplitude: ReturnType<typeof createInstance>
+  /** Told the region check's answer each time it is reported. */
+  onRegionVerdict?: (isRestricted: boolean) => void
 }
 
 /** The values of an identify's `set` operations, by property name. */
@@ -146,9 +148,12 @@ export class Analytics {
    */
   private unsentUserProperties: UserPropertyValues = {}
 
+  private readonly onRegionVerdict: AmplitudeAnalyticsOptions['onRegionVerdict']
+
   constructor(opts: AmplitudeAnalyticsOptions) {
-    const { amplitude } = opts
+    const { amplitude, onRegionVerdict } = opts
     this.amplitude = amplitude
+    this.onRegionVerdict = onRegionVerdict
   }
 
   /**
@@ -398,6 +403,9 @@ export class Analytics {
    * @param isRestricted   Whether trading is restricted in the user's region
    */
   setIsRegionRestricted(isRestricted: boolean): void {
+    // First, so an event already waiting on the answer goes out ahead of the
+    // identify below and carries the value itself.
+    this.onRegionVerdict?.(isRestricted)
     const identify = new Identify()
     identify.set('isRegionRestricted', isRestricted)
     this.identifyUser(identify)
