@@ -49,6 +49,7 @@ import useBalanceHandler from './utils/balanceHandler'
 import { useStocksStore } from '@/stores/stocksStore'
 import { useSwapStore } from '@/stores/swapStore'
 import { useAnalyticsStore } from '@/stores/analyticsStore'
+import { useGlobalStore } from '@/stores/globalStore'
 import { analytics } from '@/analytics'
 import { useRewardsStore } from '@/stores/rewardsStore'
 import { useHoldingsStore } from '@/stores/holdingsStore'
@@ -87,6 +88,8 @@ const isLoadingComplete = ref(false)
 
 const popupStore = useAnalyticsStore()
 const { consent } = storeToRefs(popupStore)
+const { fetchedTradingThisSession, isTradingRestrictedInRegion } =
+  storeToRefs(useGlobalStore())
 watch(
   () => consent.value,
   (newVal, oldVal) => {
@@ -94,6 +97,13 @@ watch(
       analytics.setUserProperties({
         ...userProperties.value,
         network: selectedChain.value?.name,
+        // The region check is made once per page load and can answer while the
+        // user is still opted out, which drops its identify. Left out until
+        // the check has answered: before that the store only holds its
+        // fail-closed default, not a verdict.
+        isRegionRestricted: fetchedTradingThisSession.value
+          ? isTradingRestrictedInRegion.value
+          : undefined,
       })
     }
   },
