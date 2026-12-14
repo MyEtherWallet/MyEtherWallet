@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { defineComponent, h, nextTick, ref, watch } from 'vue'
+import { defineComponent, h, ref, watch } from 'vue'
 import { Chart } from 'chart.js'
 import HistoryChart from '@/modules/portfolio/components/history/HistoryChart.vue'
 
@@ -70,9 +70,7 @@ describe('HistoryChart', () => {
     await flushPromises()
 
     points.value = [...points.value, { timestamp: 3, value: 11 }]
-    await nextTick()
     await flushPromises()
-    await new Promise(r => setTimeout(r))
 
     expect(show.value).toBe(false)
     expect(rejections.map(String)).toEqual([])
