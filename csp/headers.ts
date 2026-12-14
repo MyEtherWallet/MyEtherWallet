@@ -5,15 +5,36 @@ import { createHash } from 'node:crypto'
  * `_headers` file that Cloudflare Pages reads (see `cspHeadersPlugin` in
  * vite.config.ts). Build-time code: it is never part of the app bundle.
  *
- * The policy is sent as REPORT-ONLY: the browser reports what it would block
- * (in the console) and blocks nothing. Turning a directive into an enforced
- * one is a separate, later change.
+ * Two headers are sent. The whole policy goes out as REPORT-ONLY: the
+ * browser reports what it would block (in the console) and blocks nothing.
+ * A small part of it is also ENFORCED (see `ENFORCED`). Moving a directive
+ * from the first to the second is a separate decision each time.
  */
 
 /** Cloudflare Pages drops a `_headers` line longer than this, name included. */
 const PAGES_LINE_LIMIT = 2000
 
-const HEADER = 'Content-Security-Policy-Report-Only'
+const ENFORCED_HEADER = 'Content-Security-Policy'
+const REPORT_ONLY_HEADER = 'Content-Security-Policy-Report-Only'
+
+type Directive = [name: string, sources: string[]]
+
+const written = (directives: Directive[]): string =>
+  directives.map(([name, sources]) => `${name} ${sources.join(' ')}`).join('; ')
+
+/**
+ * What the browser enforces, since 2026-12-14. None of these changes what the
+ * app loads: the app is never meant to be shown inside another site's frame,
+ * and it has no `<object>`, `<embed>` or `<base>` tag.
+ */
+const ENFORCED: Directive[] = [
+  ['frame-ancestors', ["'none'"]],
+  ['object-src', ["'none'"]],
+  ['base-uri', ["'self'"]],
+]
+
+/** The enforced part of the policy. */
+export const enforcedPolicy = (): string => written(ENFORCED)
 
 /** Privy's wallet iframe and API. No base domain is set on the Privy app. */
 const PRIVY = 'https://auth.privy.io'
@@ -77,7 +98,7 @@ export const inlineScriptHashes = (html: string): string[] => {
  */
 export const reportOnlyPolicy = (scriptHashes: string[]): string => {
   const frames = [PRIVY, ...WALLETCONNECT_VERIFY, ...INTERCOM.frames]
-  const directives: Array<[string, string[]]> = [
+  const directives: Directive[] = [
     ['default-src', ["'self'"]],
     // Our own files, the page's inline scripts by hash, WebAssembly
     // (vite-plugin-wasm), and the one outside script the app loads: Intercom.
@@ -97,20 +118,16 @@ export const reportOnlyPolicy = (scriptHashes: string[]): string => {
     ['child-src', ["'self'", 'blob:', ...frames]],
     ['worker-src', ["'self'", 'blob:']],
     ['manifest-src', ["'self'"]],
-    ['object-src', ["'none'"]],
-    ['base-uri', ["'self'"]],
     ['form-action', ["'self'"]],
-    // The app is never meant to be shown inside another site's frame.
-    ['frame-ancestors', ["'none'"]],
+    ...ENFORCED,
   ]
-  return directives
-    .map(([name, sources]) => `${name} ${sources.join(' ')}`)
-    .join('; ')
+  return written(directives)
 }
 
 /**
  * The `_headers` file for the built pages: one rule for every path, carrying
- * the policy with the inline scripts of all the pages allowed.
+ * the enforced part, and the whole policy as report-only with the inline
+ * scripts of all the pages allowed.
  *
  * @param pages the built HTML of each page, as it will be served
  * @throws if a line is longer than Cloudflare Pages accepts, since Pages
@@ -118,7 +135,11 @@ export const reportOnlyPolicy = (scriptHashes: string[]): string => {
  */
 export const headersFile = (pages: string[]): string => {
   const hashes = [...new Set(pages.flatMap(inlineScriptHashes))]
-  const lines = ['/*', `  ${HEADER}: ${reportOnlyPolicy(hashes)}`]
+  const lines = [
+    '/*',
+    `  ${ENFORCED_HEADER}: ${enforcedPolicy()}`,
+    `  ${REPORT_ONLY_HEADER}: ${reportOnlyPolicy(hashes)}`,
+  ]
   const tooLong = lines.find(line => line.length > PAGES_LINE_LIMIT)
   if (tooLong) {
     throw new Error(

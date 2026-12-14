@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  enforcedPolicy,
   headersFile,
   inlineScriptHashes,
   reportOnlyPolicy,
@@ -120,7 +121,37 @@ describe('the policy', () => {
   })
 })
 
+// Enforced since 2026-12-14. These three cannot change what the app loads:
+// the app is never shown in another site's frame, and it has no <object>,
+// <embed> or <base> tag.
+describe('the part of the policy the browser enforces', () => {
+  const names = enforcedPolicy()
+    .split(';')
+    .map(part => part.trim().split(/\s+/)[0])
+
+  it('keeps other sites from framing the app', () => {
+    expect(directive(enforcedPolicy(), 'frame-ancestors')).toEqual(["'none'"])
+  })
+
+  it('closes the plugin and base-tag routes', () => {
+    expect(directive(enforcedPolicy(), 'object-src')).toEqual(["'none'"])
+    expect(directive(enforcedPolicy(), 'base-uri')).toEqual(["'self'"])
+  })
+
+  // Anything else here would start blocking scripts, frames or requests
+  // that have only been watched in report-only so far.
+  it('enforces nothing else', () => {
+    expect(names.sort()).toEqual(['base-uri', 'frame-ancestors', 'object-src'])
+  })
+})
+
 describe('the _headers file Cloudflare Pages reads', () => {
+  const header = (name: string): string => {
+    const line = lines.find(each => each.trim().startsWith(`${name}:`))
+    if (!line) throw new Error(`No ${name} header`)
+    return line.slice(line.indexOf(':') + 1).trim()
+  }
+
   const pages = [
     "<html><script>console.log('hi')</script></html>",
     `<html><script>console.log('hi')</script><script type="module">import "./x"</script></html>`,
@@ -132,17 +163,30 @@ describe('the _headers file Cloudflare Pages reads', () => {
     expect(lines.filter(line => line && !line.startsWith(' '))).toEqual(['/*'])
   })
 
-  // Report-only: the browser reports what the policy would block and blocks
-  // nothing. Enforcing is a later, separate decision.
-  it('sends the policy as report-only, and never as an enforced one', () => {
+  it('sends one enforced header and one report-only header', () => {
     const headers = lines
       .filter(line => line.startsWith('  '))
       .map(line => line.trim().split(':')[0])
-    expect(headers).toEqual(['Content-Security-Policy-Report-Only'])
+    expect(headers).toEqual([
+      'Content-Security-Policy',
+      'Content-Security-Policy-Report-Only',
+    ])
+  })
+
+  it('enforces only the enforced part', () => {
+    expect(header('Content-Security-Policy')).toBe(enforcedPolicy())
+  })
+
+  // Report-only: the browser reports what this would block and blocks
+  // nothing. It is the whole policy, the enforced part included.
+  it('keeps the whole policy in the report-only header', () => {
+    expect(header('Content-Security-Policy-Report-Only')).toBe(
+      reportOnlyPolicy([TIGHT, MODULE]),
+    )
   })
 
   it('allows the inline scripts of every page, each once', () => {
-    const policy = lines[1].slice(lines[1].indexOf(':') + 1)
+    const policy = header('Content-Security-Policy-Report-Only')
     const scripts = directive(policy, 'script-src')
     expect(scripts.filter(source => source === TIGHT)).toHaveLength(1)
     expect(scripts).toContain(MODULE)

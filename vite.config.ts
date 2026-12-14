@@ -85,7 +85,7 @@ ${PUBLIC_ROUTES.map(
  * headers from. It is written here and not kept in /public because the policy
  * allows the pages' inline scripts by hash, and a hash is only right for the
  * HTML as it is built: editing an inline script changes it. The policy itself
- * is in csp/headers.ts, and is report-only.
+ * is in csp/headers.ts: a small part is enforced, the whole is report-only.
  */
 function cspHeadersPlugin(): Plugin {
   return {
