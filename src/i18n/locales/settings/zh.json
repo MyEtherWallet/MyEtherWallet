@@ -39,6 +39,7 @@
       "clipboard_failed": "无法清空剪贴板。请复制其他内容以替换其中的内容。",
       "return": "返回 MEW Portfolio",
       "error": "无法获取您的助记词，请重试。",
+      "wrong_account": "您登录的账户与您的钱包 {address} 所属的账户不同，因此未显示其助记词，并且您已在此页面退出登录。请使用该钱包对应的账户登录。",
       "try_again": "重试"
     },
     "passkeys": "通行密钥",

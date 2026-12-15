@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { tabHoldsPrivyData, tabStorage } from '@/providers/privy/tabStorage'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import {
+  OAUTH_STATE_KEY,
+  startedOAuthState,
+  tabHoldsPrivyData,
+  tabStorage,
+} from '@/providers/privy/tabStorage'
 
 describe('tabStorage', () => {
   beforeEach(() => {
@@ -76,5 +83,47 @@ describe('tabHoldsPrivyData', () => {
     })
 
     expect(tabHoldsPrivyData()).toBe(false)
+  })
+})
+
+describe('startedOAuthState', () => {
+  beforeEach(() => sessionStorage.clear())
+  afterEach(() => vi.restoreAllMocks())
+
+  it('is the state of the Google login the SDK began in this tab', async () => {
+    await tabStorage.put(OAUTH_STATE_KEY, 'state-1')
+
+    expect(startedOAuthState()).toBe('state-1')
+  })
+
+  it('is nothing for a tab that began no Google login', () => {
+    expect(startedOAuthState()).toBeUndefined()
+  })
+
+  it('is nothing for a stored value that is no state', async () => {
+    await tabStorage.put(OAUTH_STATE_KEY, { not: 'a state' })
+
+    expect(startedOAuthState()).toBeUndefined()
+  })
+
+  it('is nothing, without throwing, when storage is blocked or holds what cannot be read', () => {
+    sessionStorage.setItem(OAUTH_STATE_KEY, 'not json')
+    expect(startedOAuthState()).toBeUndefined()
+
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    expect(startedOAuthState()).toBeUndefined()
+  })
+
+  // The name is the SDK's own, not part of its public API. If an upgrade
+  // renames it, this fails and the name is brought up to date with it.
+  it('reads the place the installed SDK keeps that state', () => {
+    const built = readFileSync(
+      resolve('node_modules/@privy-io/js-sdk-core/dist/esm/index.mjs'),
+      'utf8',
+    )
+
+    expect(built).toContain(`\`${OAUTH_STATE_KEY}\``)
   })
 })

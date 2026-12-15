@@ -7,6 +7,8 @@ import { createRoot, type Root } from 'react-dom/client'
 const privy = vi.hoisted(() => ({
   ready: true,
   authenticated: false,
+  /** The account that is logged in, as the SDK describes it. */
+  user: null as unknown,
   error: null as Error | null,
   login: vi.fn(),
   logout: vi.fn(),
@@ -18,6 +20,7 @@ vi.mock('@privy-io/react-auth', () => ({
   usePrivy: () => ({
     ready: privy.ready,
     authenticated: privy.authenticated,
+    user: privy.user,
     error: privy.error,
     logout: () => privy.logout(),
   }),
@@ -53,6 +56,20 @@ const button = (label: string) =>
 const press = (label: string) => act(async () => button(label)!.click())
 const setUrl = (search: string) =>
   window.history.replaceState({}, '', `/wallet-export.html${search}`)
+const ETHEREUM = '0x52908400098527886E0F7030069857D2E4169EE7'
+const BITCOIN = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'
+const OTHER_ETHEREUM = '0x8617E340B3D01FA5F11F306F4090FD50E238070D'
+/** A Privy account with these wallets of its own, as the SDK describes it. */
+const accountWith = (...addresses: string[]) => ({
+  linkedAccounts: [
+    { type: 'email', address: 'ada@example.com' },
+    ...addresses.map(address => ({
+      type: 'wallet',
+      walletClientType: 'privy',
+      address,
+    })),
+  ],
+})
 const GOOGLE_RETURN =
   '?privy_oauth_state=s1&privy_oauth_code=c1&privy_oauth_provider=google'
 const NOT_READY = new Error('Wallet not ready for export')
@@ -67,6 +84,7 @@ beforeEach(async () => {
   setUrl('')
   privy.ready = true
   privy.authenticated = false
+  privy.user = null
   privy.error = null
   privy.onLoginError = undefined
   privy.logout.mockImplementation(async () => {
@@ -301,6 +319,173 @@ describe('the wallet export page', () => {
         a => a.textContent === 'Try again',
       )
       expect(again?.getAttribute('href')).toBe('/wallet-export.html')
+    })
+  })
+
+  // Settings opens the page for the wallet that is connected there. Whoever
+  // logs in here could be logged in to another account of theirs, and would
+  // then save a phrase that is not the one of the wallet they are using.
+  describe('opened for a wallet', () => {
+    const openedFor = (address: string) => setUrl(`#for=${address}`)
+    const logInAs = async (account: unknown) => {
+      await press('Log in')
+      privy.authenticated = true
+      privy.user = account
+      await render()
+    }
+    const alert = () => host.querySelector('[role="alert"]')?.textContent
+
+    it.each([
+      ['its Ethereum wallet', ETHEREUM],
+      ['its Bitcoin wallet', BITCOIN],
+      ['its wallet, written in other capitals', ETHEREUM.toLowerCase()],
+    ])(
+      "opens Privy's export screen for a login to the account of %s",
+      async (_wallet, address) => {
+        openedFor(address)
+        await load()
+
+        await logInAs(accountWith(ETHEREUM, BITCOIN))
+
+        expect(privy.exportWallet).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('shows nothing for a login to another account, ends it and says why', async () => {
+      openedFor(ETHEREUM)
+      await load()
+
+      await logInAs(accountWith(OTHER_ETHEREUM))
+
+      expect(privy.exportWallet).not.toHaveBeenCalled()
+      expect(privy.logout).toHaveBeenCalledTimes(1)
+      expect(alert()).toContain('different account')
+      // Which wallet is meant, without the whole address.
+      expect(alert()).toContain('0x5290…9EE7')
+    })
+
+    it('shows nothing for an account that only has that address linked from elsewhere', async () => {
+      openedFor(ETHEREUM)
+      await load()
+
+      await logInAs({
+        linkedAccounts: [
+          { type: 'wallet', walletClientType: 'metamask', address: ETHEREUM },
+        ],
+      })
+
+      expect(privy.exportWallet).not.toHaveBeenCalled()
+    })
+
+    it('shows nothing when Privy does not say whose login it is', async () => {
+      openedFor(ETHEREUM)
+      await load()
+
+      await logInAs(null)
+
+      expect(privy.exportWallet).not.toHaveBeenCalled()
+      expect(privy.logout).toHaveBeenCalledTimes(1)
+    })
+
+    it('lets the visitor log in again, and shows the phrase for the right account', async () => {
+      openedFor(ETHEREUM)
+      await load()
+      await logInAs(accountWith(OTHER_ETHEREUM))
+      await render()
+
+      await logInAs(accountWith(ETHEREUM))
+
+      expect(privy.login).toHaveBeenCalledTimes(2)
+      expect(privy.exportWallet).toHaveBeenCalledTimes(1)
+      expect(host.querySelector('[role="alert"]')).toBeNull()
+    })
+
+    // Privy sends the browser back to the address the login left from. With
+    // the wallet still in it, that would be an address Privy does not know.
+    it('takes the wallet out of the address before anyone logs in', async () => {
+      openedFor(ETHEREUM)
+
+      await load()
+
+      expect(window.location.hash).toBe('')
+      expect(window.location.pathname).toBe('/wallet-export.html')
+    })
+
+    it('still knows the wallet on the return from Google', async () => {
+      openedFor(ETHEREUM)
+      await load()
+      await press('Log in')
+      // The browser left for Google and is back, logged in to another account.
+      setUrl(GOOGLE_RETURN)
+      privy.authenticated = true
+      privy.user = accountWith(OTHER_ETHEREUM)
+
+      await load()
+
+      expect(privy.exportWallet).not.toHaveBeenCalled()
+      expect(alert()).toContain('different account')
+    })
+
+    it('keeps the reply from Google in the address when it takes the wallet out', async () => {
+      setUrl(`${GOOGLE_RETURN}#for=${ETHEREUM}`)
+
+      await load()
+
+      expect(window.location.search).toBe(GOOGLE_RETURN)
+      expect(window.location.hash).toBe('')
+    })
+
+    it('goes to the error screen, with the login out of this browser, when the other account cannot be logged out', async () => {
+      localStorage.setItem('privy:token', '"left behind"')
+      privy.logout.mockRejectedValue(new Error('offline'))
+      openedFor(ETHEREUM)
+      await load()
+
+      await logInAs(accountWith(OTHER_ETHEREUM))
+
+      expect(privy.exportWallet).not.toHaveBeenCalled()
+      expect(localStorage.getItem('privy:token')).toBeNull()
+      expect(alert()).toContain("We couldn't get your Recovery Phrase")
+    })
+
+    // The other rule still holds: a login is used only if it was just made
+    // here. One that turns up after a refusal was made somewhere else.
+    it('ends a login that turns up after a refusal without Log in being pressed, even to the right account', async () => {
+      openedFor(ETHEREUM)
+      await load()
+      await logInAs(accountWith(OTHER_ETHEREUM))
+      await render()
+
+      privy.authenticated = true
+      privy.user = accountWith(ETHEREUM)
+      await render()
+
+      expect(privy.exportWallet).not.toHaveBeenCalled()
+      expect(privy.logout).toHaveBeenCalledTimes(2)
+    })
+
+    it('still checks the login when the tab cannot keep the wallet', async () => {
+      const blocked = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new DOMException('blocked', 'SecurityError')
+        })
+      openedFor(ETHEREUM)
+      await load()
+
+      await logInAs(accountWith(OTHER_ETHEREUM))
+      blocked.mockRestore()
+
+      expect(privy.exportWallet).not.toHaveBeenCalled()
+    })
+
+    it('checks nothing when what the address names is no wallet', async () => {
+      setUrl('#for=<script>')
+      await load()
+
+      await logInAs(accountWith(OTHER_ETHEREUM))
+
+      expect(privy.exportWallet).toHaveBeenCalledTimes(1)
     })
   })
 

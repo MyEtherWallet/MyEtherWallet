@@ -39,6 +39,7 @@
       "clipboard_failed": "We couldn't clear the clipboard. To replace what is on it, copy something else.",
       "return": "Return to MEW Portfolio",
       "error": "We couldn't get your Recovery Phrase. Please try again.",
+      "wrong_account": "You logged in to a different account than the one your wallet {address} belongs to, so its Recovery Phrase was not shown and you were logged out of this page. Log in with the account you use for that wallet.",
       "try_again": "Try again"
     },
     "passkeys": "Passkeys",

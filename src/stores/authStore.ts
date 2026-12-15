@@ -22,7 +22,10 @@ import type {
 import type { PasskeyLoginProof } from '@/providers/privy/passkey'
 import { passkeysOf } from '@/providers/privy/passkeyList'
 import { phoneNumberOf } from '@/providers/privy/phoneNumber'
-import { tabHoldsPrivyData } from '@/providers/privy/tabStorage'
+import {
+  startedOAuthState,
+  tabHoldsPrivyData,
+} from '@/providers/privy/tabStorage'
 import type { PrivySession, PrivyUser } from '@/providers/privy/user'
 import {
   walletChecksOf,
@@ -86,9 +89,21 @@ const importPrivy = async () => {
 type PrivyModules = Awaited<ReturnType<typeof importPrivy>>
 /** The modules once loaded, for the parts that must not wait on a network call. */
 let loadedModules: PrivyModules | undefined
+/**
+ * The one import of the modules, shared by every caller, overlapping ones
+ * included. An import that failed is forgotten, so a later caller can retry.
+ */
+let importing: Promise<PrivyModules> | undefined
+const importPrivyOnce = (): Promise<PrivyModules> => {
+  importing ??= importPrivy().catch((error: unknown) => {
+    importing = undefined
+    throw error
+  })
+  return importing
+}
 
 const loadPrivy = async (): Promise<PrivyModules> => {
-  loadedModules = await importPrivy()
+  loadedModules = await importPrivyOnce()
   await loadedModules.ready()
   // From here on Privy may hold a wallet request until the user passes their
   // check (a passkey, or a code); without an answer that request waits out a
@@ -257,6 +272,22 @@ export const useAuthStore = defineStore('authStore', () => {
     settledOptIn = null
     error.value = null
     passkeyAdded.value = false
+  }
+
+  /**
+   * The login being completed, if any, as something to wait for.
+   *
+   * Privy cannot be told to call a login off, and its answer becomes the
+   * tab's login whenever it comes: on top of a login made in the meantime,
+   * whose wallet the user is by then using. So one login is completed at a
+   * time. The next one waits for it, however it ends, and then ends what it
+   * left in the tab like any other login found there (`dropExistingLogin`).
+   */
+  let completing: Promise<unknown> = Promise.resolve()
+  const oneLoginAtATime = <T>(complete: () => Promise<T>): Promise<T> => {
+    const mine = completing.then(complete)
+    completing = mine.catch(() => undefined)
+    return mine
   }
 
   /** Run a Privy step, recording its error code before rethrowing. */
@@ -463,20 +494,35 @@ export const useAuthStore = defineStore('authStore', () => {
       return url
     })
 
-  /** Finish a Google login with the code and state from the callback URL. */
+  /**
+   * Finish a Google login with the code and state from the callback URL.
+   *
+   * A reply that answers no Google login begun in this tab is refused before
+   * anything else is done. Privy refuses it as well, but is only asked once
+   * the login still in the tab has been ended, and anyone can make a link to
+   * the callback page.
+   */
   const completeOAuth = (code: string, state: string): Promise<void> =>
     attempt(async () => {
-      await dropExistingLogin()
-      const loaded = await loadPrivy()
-      const session = await loaded.privy.auth.oauth.loginWithCode(
-        code,
-        state,
-        undefined,
-        undefined,
-        'login-or-sign-up',
-        NO_WALLET_AT_LOGIN,
-      )
-      applySession(session, 'google', loaded)
+      if (startedOAuthState() !== state) {
+        throw Object.assign(
+          new Error('The reply answers no Google login begun in this tab'),
+          { code: 'pkce_state_code_mismatch' },
+        )
+      }
+      await oneLoginAtATime(async () => {
+        await dropExistingLogin()
+        const loaded = await loadPrivy()
+        const session = await loaded.privy.auth.oauth.loginWithCode(
+          code,
+          state,
+          undefined,
+          undefined,
+          'login-or-sign-up',
+          NO_WALLET_AT_LOGIN,
+        )
+        applySession(session, 'google', loaded)
+      })
     })
 
   const sendEmailCode = (email: string): Promise<void> =>
@@ -486,17 +532,19 @@ export const useAuthStore = defineStore('authStore', () => {
     })
 
   const loginWithEmailCode = (email: string, otp: string): Promise<void> =>
-    attempt(async () => {
-      await dropExistingLogin()
-      const loaded = await loadPrivy()
-      const session = await loaded.privy.auth.email.loginWithCode(
-        email,
-        otp,
-        'login-or-sign-up',
-        NO_WALLET_AT_LOGIN,
-      )
-      applySession(session, 'email', loaded)
-    })
+    attempt(() =>
+      oneLoginAtATime(async () => {
+        await dropExistingLogin()
+        const loaded = await loadPrivy()
+        const session = await loaded.privy.auth.email.loginWithCode(
+          email,
+          otp,
+          'login-or-sign-up',
+          NO_WALLET_AT_LOGIN,
+        )
+        applySession(session, 'email', loaded)
+      }),
+    )
 
   /**
    * Log in with a passkey, to the account it was added to. A passkey never
@@ -526,15 +574,18 @@ export const useAuthStore = defineStore('authStore', () => {
         throw e
       }
       if (!stillWanted()) return 'cancelled'
-      await dropExistingLogin()
-      const session = await loaded.privy.auth.passkey.loginWithPasskey(
-        proof.assertion,
-        proof.challenge,
-        proof.relyingParty,
-        NO_WALLET_AT_LOGIN,
-      )
-      applySession(session, loaded.loginMethodOf(session.user), loaded)
-      return 'logged_in'
+      // Not the browser's prompt above: that waits on the user, not on Privy.
+      return oneLoginAtATime(async () => {
+        await dropExistingLogin()
+        const session = await loaded.privy.auth.passkey.loginWithPasskey(
+          proof.assertion,
+          proof.challenge,
+          proof.relyingParty,
+          NO_WALLET_AT_LOGIN,
+        )
+        applySession(session, loaded.loginMethodOf(session.user), loaded)
+        return 'logged_in' as const
+      })
     })
 
   /**
@@ -763,14 +814,16 @@ export const useAuthStore = defineStore('authStore', () => {
 
   /** Reuse the login still valid in this tab. Only ever on the user's say-so. */
   const continueWithExistingLogin = (): Promise<void> =>
-    attempt(async () => {
-      const login = await liveLogin()
-      if (!login?.user) throw new Error('No Privy login to continue with')
-      applyUser(login.user, login.loaded)
-      isNew.value = false
-      loginMethod.value = login.loaded.loginMethodOf(login.user)
-      readEmailUpdates()
-    })
+    attempt(() =>
+      oneLoginAtATime(async () => {
+        const login = await liveLogin()
+        if (!login?.user) throw new Error('No Privy login to continue with')
+        applyUser(login.user, login.loaded)
+        isNew.value = false
+        loginMethod.value = login.loaded.loginMethodOf(login.user)
+        readEmailUpdates()
+      }),
+    )
 
   /** Drop the login still valid in this tab so another account can log in. */
   const useDifferentAccount = (): Promise<void> => attempt(dropLogin)

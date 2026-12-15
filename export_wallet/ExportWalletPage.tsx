@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useExportWallet, useLogin, usePrivy } from '@privy-io/react-auth'
 import configs from '@/configs'
 import { exportPageMessages } from './messages'
+import { ownsWallet, shortAddress, takeOpenedFor } from './openedFor'
 import { forgetSdkSession } from './sdkSession'
 
 /**
@@ -83,13 +84,20 @@ const takeReturnFromLogin = (): boolean => {
 const wait = (ms: number): Promise<void> =>
   new Promise(resolve => setTimeout(resolve, ms))
 
-type Step = 'starting' | 'login' | 'showing' | 'done' | 'error'
+type Step =
+  | 'starting'
+  | 'login'
+  | 'showing'
+  | 'done'
+  | 'error'
+  /** The login is to another account than the wallet's: see `openedFor`. */
+  | 'wrong_account'
 
 const BUTTON =
   'flex h-12 w-full cursor-pointer items-center justify-center rounded-full bg-background-brand px-6 text-s-16 font-semibold text-white transition-colors hover:bg-background-brand-hover'
 
 export const ExportWalletPage = () => {
-  const { ready, authenticated, error, logout } = usePrivy()
+  const { ready, authenticated, user, error, logout } = usePrivy()
   const { exportWallet } = useExportWallet()
   const [step, setStep] = useState<Step>('starting')
   /** Whether the user has had this page clear the clipboard, and how it went. */
@@ -103,13 +111,20 @@ export const ExportWalletPage = () => {
    */
   const freshLogin = useRef<boolean | null>(null)
   if (freshLogin.current === null) freshLogin.current = takeReturnFromLogin()
+  /**
+   * The wallet Settings opened this page for, or null when the page was
+   * opened by its address alone. Read once: reading takes it out of the
+   * address.
+   */
+  const openedFor = useRef<string | null | undefined>(undefined)
+  if (openedFor.current === undefined) openedFor.current = takeOpenedFor()
   /** Privy's export screen is open, or about to be, for the current login. */
   const showing = useRef(false)
   // The SDK hands out new functions on every render, and `exportWallet` only
   // works once it has been rebuilt around a ready wallet: always call the
   // latest ones.
-  const sdk = useRef({ logout, exportWallet })
-  sdk.current = { logout, exportWallet }
+  const sdk = useRef({ logout, exportWallet, user })
+  sdk.current = { logout, exportWallet, user }
   const t = exportPageMessages()
 
   const { login } = useLogin({
@@ -140,6 +155,18 @@ export const ExportWalletPage = () => {
       // visit, or made in another tab. End it. Whoever is here logs in
       // themselves before a phrase is shown.
       void sdk.current.logout().catch(() => setStep('error'))
+      return
+    }
+    if (openedFor.current && !ownsWallet(sdk.current.user, openedFor.current)) {
+      // A login made here, to another account than the one whose wallet the
+      // page was opened for. Its phrase is not the one asked for: end the
+      // login and say so. The visitor can log in again, to the right one.
+      freshLogin.current = false
+      setStep('wrong_account')
+      void sdk.current.logout().catch(() => {
+        forgetSdkSession()
+        setStep('error')
+      })
       return
     }
 
@@ -259,6 +286,22 @@ export const ExportWalletPage = () => {
           <a href={configs.WALLET_EXPORT_PAGE} className={BUTTON}>
             {t.try_again}
           </a>
+        </>
+      )
+    }
+    if (step === 'wrong_account') {
+      return (
+        <>
+          {title}
+          <p role="alert" className="text-text-base">
+            {t.wrong_account.replace(
+              '{address}',
+              shortAddress(openedFor.current ?? ''),
+            )}
+          </p>
+          <button type="button" className={BUTTON} onClick={startLogin}>
+            {t.log_in}
+          </button>
         </>
       )
     }

@@ -195,6 +195,10 @@ const userWithWallet = userWith([emailAccount, walletAccount])
 const userWithBitcoin = userWith([emailAccount, bitcoinAccount])
 const userWithBoth = userWith([emailAccount, walletAccount, bitcoinAccount])
 
+/** Put the tab in the state leaving for Google leaves behind. */
+const leftForGoogle = (state = 'state-1') =>
+  sessionStorage.setItem('privy:state_code', JSON.stringify(state))
+
 /** Put the tab in the state a completed login leaves behind. */
 const holdLogin = (user: unknown) => {
   sessionStorage.setItem('privy:token', '"tok"')
@@ -309,6 +313,8 @@ describe('authStore', () => {
   })
 
   describe('completeOAuth', () => {
+    beforeEach(() => leftForGoogle('state-1'))
+
     it('logs out a login still valid in the tab before it completes the Google login', async () => {
       holdLogin(userWithWallet)
       fake.privy.auth.oauth.loginWithCode.mockResolvedValue({
@@ -349,18 +355,178 @@ describe('authStore', () => {
 
     it('records the error code of a failed Google login and stays logged out', async () => {
       fake.privy.auth.oauth.loginWithCode.mockRejectedValue(
-        Object.assign(new Error('mismatch'), {
-          code: 'pkce_state_code_mismatch',
-        }),
+        Object.assign(new Error('refused'), { code: 'invalid_data' }),
       )
       const store = useAuthStore()
 
-      await expect(store.completeOAuth('code-1', 'bad')).rejects.toThrow(
-        'mismatch',
+      await expect(store.completeOAuth('code-1', 'state-1')).rejects.toThrow(
+        'refused',
       )
 
-      expect(store.error).toBe('pkce_state_code_mismatch')
+      expect(store.error).toBe('invalid_data')
       expect(store.status).not.toBe('authenticated')
+    })
+
+    // Anyone can make a link to the callback page. One that answers no
+    // Google login begun in this tab must not cost the user the login the
+    // tab still holds: Privy refuses such a reply, but only once asked.
+    describe('a reply that answers no Google login begun in this tab', () => {
+      it.each([
+        ['another state', () => leftForGoogle('state-1')],
+        ['no login begun at all', () => sessionStorage.clear()],
+      ])('ends no login and asks Privy nothing: %s', async (_case, arrange) => {
+        arrange()
+        holdLogin(userWithWallet)
+        const store = useAuthStore()
+
+        await expect(
+          store.completeOAuth('code-x', 'state-of-a-stranger'),
+        ).rejects.toThrow()
+
+        expect(fake.privy.auth.logout).not.toHaveBeenCalled()
+        expect(fake.privy.auth.oauth.loginWithCode).not.toHaveBeenCalled()
+        expect(await store.findExistingLogin()).toEqual({
+          email: 'ada@example.com',
+        })
+      })
+
+      it('is recorded as the mismatch it is', async () => {
+        const store = useAuthStore()
+
+        await store
+          .completeOAuth('code-x', 'state-of-a-stranger')
+          .catch(() => undefined)
+
+        expect(store.error).toBe('pkce_state_code_mismatch')
+        expect(store.status).not.toBe('authenticated')
+      })
+    })
+  })
+
+  // Privy cannot be told to call a login off, and its answer becomes the
+  // tab's login whenever it comes. An answer that came after a newer login
+  // was made would replace that login in the tab, and with it the wallet the
+  // user is by then using.
+  describe('a login Privy has not answered yet', () => {
+    const googleUser = userWith([
+      { type: 'google_oauth', email: 'ada@gmail.example' },
+      walletAccount,
+    ])
+    /** A Google login Privy has been asked for, answered when the test says so. */
+    const stalledGoogleLogin = async () => {
+      let answer!: () => void
+      let refuse!: (error: Error) => void
+      fake.privy.auth.oauth.loginWithCode.mockReturnValue(
+        new Promise((resolve, reject) => {
+          answer = () => {
+            // Its tokens are the tab's from here on.
+            holdLogin(googleUser)
+            resolve({ user: googleUser, is_new_user: false })
+          }
+          refuse = reject
+        }),
+      )
+      leftForGoogle('state-1')
+      const store = useAuthStore()
+      const login = store.completeOAuth('code-1', 'state-1')
+      await vi.waitFor(() =>
+        expect(fake.privy.auth.oauth.loginWithCode).toHaveBeenCalled(),
+      )
+      return { store, login, answer, refuse }
+    }
+    beforeEach(() => {
+      fake.privy.auth.email.loginWithCode.mockResolvedValue({
+        user: userWithWallet,
+        is_new_user: false,
+      })
+    })
+
+    it('keeps a later login waiting', async () => {
+      const { store } = await stalledGoogleLogin()
+
+      void store.loginWithEmailCode('ada@example.com', '123456')
+      await settled()
+
+      expect(fake.privy.auth.email.loginWithCode).not.toHaveBeenCalled()
+    })
+
+    it('is ended in the tab before the later login is made, which then stands', async () => {
+      const { store, login, answer } = await stalledGoogleLogin()
+      const later = store.loginWithEmailCode('ada@example.com', '123456')
+
+      answer()
+      await login
+      await later
+
+      expect(fake.privy.auth.logout).toHaveBeenCalledTimes(1)
+      expect(fake.privy.auth.logout.mock.invocationCallOrder[0]).toBeLessThan(
+        fake.privy.auth.email.loginWithCode.mock.invocationCallOrder[0],
+      )
+      expect(store.status).toBe('authenticated')
+      expect(store.email).toBe('ada@example.com')
+      expect(store.loginMethod).toBe('email')
+    })
+
+    // What the sign-in flow does with a Google login that answers after its
+    // time was up: it drops it. The login made meanwhile is not what goes.
+    it('can be dropped as it answers without taking the later login with it', async () => {
+      const { store, login, answer } = await stalledGoogleLogin()
+      const later = store.loginWithEmailCode('ada@example.com', '123456')
+
+      answer()
+      await login
+      await store.useDifferentAccount()
+      await later
+
+      expect(store.status).toBe('authenticated')
+      expect(store.email).toBe('ada@example.com')
+    })
+
+    it('does not hold the later login back once it has failed', async () => {
+      const { store, login, refuse } = await stalledGoogleLogin()
+      const later = store.loginWithEmailCode('ada@example.com', '123456')
+
+      refuse(new Error('offline'))
+      await login.catch(() => undefined)
+      await later
+
+      expect(store.status).toBe('authenticated')
+      expect(store.email).toBe('ada@example.com')
+    })
+
+    it('keeps "Continue as" waiting too', async () => {
+      const { store } = await stalledGoogleLogin()
+      holdLogin(userWithWallet)
+
+      void store.continueWithExistingLogin().catch(() => undefined)
+      await settled()
+
+      expect(store.status).not.toBe('authenticated')
+    })
+
+    it('keeps a passkey login waiting once the passkey is proven', async () => {
+      fake.passkeyLoginProof.mockResolvedValue({
+        assertion: { id: 'bmV3', rawId: 'bmV3', type: 'public-key' },
+        challenge: 'bG9naW4',
+        relyingParty: 'https://localhost:8080',
+      })
+      const { store } = await stalledGoogleLogin()
+
+      void store.loginWithPasskey().catch(() => undefined)
+      await settled()
+
+      expect(fake.passkeyLoginProof).toHaveBeenCalledTimes(1)
+      expect(fake.privy.auth.passkey.loginWithPasskey).not.toHaveBeenCalled()
+    })
+
+    it('does not keep a code from being sent, or Google from being left for', async () => {
+      const { store } = await stalledGoogleLogin()
+
+      await store.sendEmailCode('ada@example.com')
+      await store.startGoogleLogin()
+
+      expect(fake.privy.auth.email.sendCode).toHaveBeenCalledTimes(1)
+      expect(fake.privy.auth.oauth.generateURL).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -2134,6 +2300,7 @@ describe('authStore', () => {
         is_new_user: false,
       })
       const store = useAuthStore()
+      leftForGoogle('state-1')
 
       await store.completeOAuth('code-1', 'state-1')
       await settled()

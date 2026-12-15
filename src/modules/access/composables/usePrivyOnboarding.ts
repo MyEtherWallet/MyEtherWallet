@@ -47,6 +47,13 @@ const resendError = ref<string | null>(null)
 const inFlight = ref<symbol | null>(null)
 /** The modal was dismissed during wallet setup: finish without the opt-in. */
 let dismissedDuringSetup = false
+/**
+ * A login is being connected from a screen that stays as it is meanwhile:
+ * "Continue as", or "Try again" after a wallet error. The state does not say
+ * so, and closing the modal then is closing it on a login whose wallet is
+ * not connected yet (see `cancel`).
+ */
+let connectingLogin = false
 let run = 0
 let resendTimer: ReturnType<typeof setInterval> | undefined
 
@@ -88,6 +95,7 @@ const reset = (): void => {
   run += 1
   inFlight.value = null
   dismissedDuringSetup = false
+  connectingLogin = false
   stopResendCooldown()
   state.value = 'entry'
   email.value = ''
@@ -244,15 +252,21 @@ export const usePrivyOnboarding = () => {
   const continueAsExisting = (): Promise<void> =>
     exclusive(async () => {
       const token = run
+      connectingLogin = true
       try {
-        await auth.continueWithExistingLogin()
-      } catch {
-        if (token === run) fail('generic')
-        return
+        try {
+          await auth.continueWithExistingLogin()
+        } catch {
+          if (token === run) fail('generic')
+          return
+        }
+        if (token !== run) return
+        track(OnboardingEvent.LOGIN_SUCCEEDED, { isNew: false })
+        await afterLogin(token, Promise.resolve())
+      } finally {
+        // Only this pass's own mark: a later pass has set its own by now.
+        if (token === run) connectingLogin = false
       }
-      if (token !== run) return
-      track(OnboardingEvent.LOGIN_SUCCEEDED, { isNew: false })
-      await afterLogin(token, Promise.resolve())
     })
 
   const useDifferentAccount = (): Promise<void> =>
@@ -499,8 +513,14 @@ export const usePrivyOnboarding = () => {
         return
       }
       run += 1
+      const token = run
       errorKind.value = null
-      await afterLogin(run, Promise.resolve())
+      connectingLogin = true
+      try {
+        await afterLogin(token, Promise.resolve())
+      } finally {
+        if (token === run) connectingLogin = false
+      }
     })
 
   /**
@@ -508,7 +528,9 @@ export const usePrivyOnboarding = () => {
    * link elsewhere). On the opt-in screen that means "create account only".
    * During wallet setup the setup is left to finish and then ends quietly. A
    * login whose wallet was never connected is dropped, so nothing carries on
-   * in the background.
+   * in the background: the auth store stops a connection whose login has
+   * ended. That goes for a wallet being connected by "Continue as" or "Try
+   * again" as well.
    */
   const cancel = async (): Promise<void> => {
     const leaving = state.value
@@ -521,6 +543,7 @@ export const usePrivyOnboarding = () => {
       return
     }
     const dropLogin =
+      connectingLogin ||
       LOGGED_IN_WITHOUT_WALLET.includes(leaving) ||
       (leaving === 'error' && errorKind.value === 'wallet')
     if (!IDLE_STATES.includes(leaving)) {

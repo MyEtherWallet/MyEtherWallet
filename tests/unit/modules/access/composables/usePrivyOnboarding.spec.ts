@@ -1059,5 +1059,160 @@ describe('usePrivyOnboarding', () => {
 
       expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
     })
+
+    // "Continue as" and "Try again" connect the wallet from screens that
+    // stay as they are meanwhile. Closing the modal then is closing it on a
+    // login whose wallet is not connected yet, like on the screens above.
+    describe('while a wallet is being connected', () => {
+      /** The "Continue as" screen, for a user who has a wallet. */
+      const offeredToContinue = async () => {
+        mocked('findExistingLogin').mockResolvedValue({
+          email: 'ada@example.com',
+        })
+        await flow.enter()
+        expect(flow.state.value).toBe('existing_login')
+        loginSucceeds('continueWithExistingLogin', true)
+      }
+      /** The wallet error screen, for a user who has a wallet. */
+      const walletErrorShown = async () => {
+        loginSucceeds('completeOAuth', true)
+        mocked('provisionWallet').mockRejectedValueOnce(
+          coded('embedded_wallet_webview_not_loaded'),
+        )
+        const pending = flow.resumeGoogle('code-1', 'state-1')
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+        await pending
+        expect(flow.errorKind.value).toBe('wallet')
+      }
+
+      it('drops the login when closed during "Continue as", and nothing is connected behind it', async () => {
+        await offeredToContinue()
+        const connecting = deferred()
+        mocked('provisionWallet').mockReturnValue(connecting.promise)
+        const pending = flow.continueAsExisting()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(fake.auth.provisionWallet).toHaveBeenCalledTimes(1)
+
+        await flow.cancel()
+        // The auth store stops a connection whose login has ended.
+        connecting.reject(new Error('The Privy login ended'))
+        await pending
+
+        expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
+        expect(flow.state.value).toBe('entry')
+        expect(flow.errorKind.value).toBeNull()
+        expect(fake.addToastMessage).not.toHaveBeenCalled()
+      })
+
+      it('drops the login when closed while Privy is still asked for it', async () => {
+        await offeredToContinue()
+        const asking = deferred()
+        mocked('continueWithExistingLogin').mockReturnValue(asking.promise)
+        const pending = flow.continueAsExisting()
+
+        await flow.cancel()
+        asking.resolve(undefined)
+        await pending
+
+        expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
+        expect(fake.auth.provisionWallet).not.toHaveBeenCalled()
+        expect(flow.state.value).toBe('entry')
+      })
+
+      it('drops the login when closed during "Try again" after a wallet error', async () => {
+        await walletErrorShown()
+        const connecting = deferred()
+        mocked('provisionWallet').mockReturnValue(connecting.promise)
+        const pending = flow.retry()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(fake.auth.provisionWallet).toHaveBeenCalledTimes(2)
+
+        await flow.cancel()
+        connecting.reject(new Error('The Privy login ended'))
+        await pending
+
+        expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
+        expect(flow.state.value).toBe('entry')
+        expect(flow.errorKind.value).toBeNull()
+      })
+
+      it('still drops the login when an earlier "Continue as", closed since, ends meanwhile', async () => {
+        await offeredToContinue()
+        const earlier = deferred()
+        mocked('continueWithExistingLogin').mockReturnValueOnce(earlier.promise)
+        const closed = flow.continueAsExisting()
+        await flow.cancel()
+        // The modal is opened again, and "Continue as" chosen again.
+        await offeredToContinue()
+        const connecting = deferred()
+        mocked('provisionWallet').mockReturnValue(connecting.promise)
+        const pending = flow.continueAsExisting()
+        await vi.advanceTimersByTimeAsync(0)
+        earlier.resolve(undefined)
+        await closed
+
+        await flow.cancel()
+        connecting.reject(new Error('The Privy login ended'))
+        await pending
+
+        expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(2)
+      })
+
+      it('keeps the login when "Continue as" is closed before the user chose it', async () => {
+        await offeredToContinue()
+
+        await flow.cancel()
+
+        expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+      })
+
+      it('keeps the login when closed on the error of a "Continue as" that found none', async () => {
+        await offeredToContinue()
+        mocked('continueWithExistingLogin').mockRejectedValue(
+          new Error('No Privy login to continue with'),
+        )
+        await flow.continueAsExisting()
+        expect(flow.errorKind.value).toBe('generic')
+
+        await flow.cancel()
+
+        expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+      })
+
+      it('ends nothing when the modal is opened and closed again after the wallet was connected', async () => {
+        await offeredToContinue()
+        const pending = flow.continueAsExisting()
+        await vi.runAllTimersAsync()
+        await pending
+        expect(flow.state.value).toBe('done')
+
+        await flow.cancel()
+
+        expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+      })
+
+      it('ends nothing when the modal is closed after "Try again" connected the wallet', async () => {
+        await walletErrorShown()
+        await flow.retry()
+        expect(flow.state.value).toBe('done')
+
+        await flow.cancel()
+
+        expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+      })
+
+      it('does not log out twice when closed during "Use a different account"', async () => {
+        await offeredToContinue()
+        const logout = deferred()
+        mocked('useDifferentAccount').mockReturnValue(logout.promise)
+        const leaving = flow.useDifferentAccount()
+
+        await flow.cancel()
+        logout.resolve(undefined)
+        await leaving
+
+        expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
+      })
+    })
   })
 })

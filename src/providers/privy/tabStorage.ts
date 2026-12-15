@@ -19,6 +19,26 @@ export const tabStorage: Storage = {
   getKeys: () => Object.keys(sessionStorage),
 }
 
+/**
+ * Where the SDK keeps the state of the Google login it began in this tab,
+ * until that login is completed. The name is the SDK's own and not part of
+ * its public API; a test checks it against the installed SDK.
+ */
+export const OAUTH_STATE_KEY = 'privy:state_code'
+
+/**
+ * The state a reply from Google must carry to answer a login begun in this
+ * tab, or undefined when none was begun (or storage cannot be read).
+ */
+export const startedOAuthState = (): string | undefined => {
+  try {
+    const state: unknown = tabStorage.get(OAUTH_STATE_KEY)
+    return typeof state === 'string' && state ? state : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Every key the Privy SDK writes through the adapter starts with this. */
 const STORAGE_PREFIX = 'privy:'
 

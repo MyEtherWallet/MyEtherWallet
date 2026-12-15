@@ -463,8 +463,10 @@ describe('TheSettingsPopup', () => {
       await flushPromises()
 
       // No opener: the page gets nothing of this tab, not even its storage.
+      // It is told which wallet it is opened for, so that it shows the phrase
+      // of that wallet's account and of no other.
       expect(openWindow.mock.calls).toEqual([
-        ['/wallet-export.html', '_blank', 'noopener'],
+        [`/wallet-export.html#for=${ADDRESS}`, '_blank', 'noopener'],
       ])
       expect(h.track).toHaveBeenCalledWith('Recovery_Phrase_Export_Opened')
       expect(isInert(main(w))).toBe(false)
@@ -522,7 +524,7 @@ describe('TheSettingsPopup', () => {
         await flushPromises()
 
         expect(openWindow.mock.calls).toEqual([
-          ['/wallet-export.html', '_blank', 'noopener'],
+          [`/wallet-export.html#for=${ADDRESS}`, '_blank', 'noopener'],
         ])
       })
 

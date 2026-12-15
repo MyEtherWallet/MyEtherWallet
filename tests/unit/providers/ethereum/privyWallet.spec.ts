@@ -117,13 +117,42 @@ describe('PrivyWallet', () => {
     await expect(wallet.disconnect()).resolves.toBe(false)
   })
 
-  it('signs a message through the embedded wallet provider', async () => {
+  // Privy signs a `0x…` parameter as the bytes it spells and anything else
+  // as text. The wallet hands over the text's own bytes, so what is signed
+  // is always the message as the user sees it.
+  it('signs a message through the embedded wallet provider, as its text', async () => {
     const { wallet, request } = build({ request: async () => '0xsigned' })
 
     expect(await wallet.SignMessage({ message: 'hello' })).toBe('0xsigned')
     expect(request).toHaveBeenCalledWith({
       method: 'personal_sign',
-      params: ['hello', ADDRESS],
+      // "hello"
+      params: ['0x68656c6c6f', ADDRESS],
+    })
+  })
+
+  // As the app's other wallets do (private key, recovery phrase, hardware,
+  // WalletConnect): the ten characters are signed, not the four bytes.
+  it('signs a message that looks like hex as the text it is', async () => {
+    const { wallet, request } = build({ request: async () => '0xsigned' })
+
+    await wallet.SignMessage({ message: '0xdeadbeef' })
+
+    expect(request).toHaveBeenCalledWith({
+      method: 'personal_sign',
+      // "0xdeadbeef", character by character
+      params: ['0x30786465616462656566', ADDRESS],
+    })
+  })
+
+  it('signs a message in any script as its UTF-8 bytes', async () => {
+    const { wallet, request } = build({ request: async () => '0xsigned' })
+
+    await wallet.SignMessage({ message: 'é✓' })
+
+    expect(request).toHaveBeenCalledWith({
+      method: 'personal_sign',
+      params: ['0xc3a9e29c93', ADDRESS],
     })
   })
 

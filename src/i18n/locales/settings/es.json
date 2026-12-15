@@ -39,6 +39,7 @@
       "clipboard_failed": "No pudimos borrar el portapapeles. Para reemplazar su contenido, copia otra cosa.",
       "return": "Volver a MEW Portfolio",
       "error": "No pudimos obtener tu frase de recuperación. Inténtalo de nuevo.",
+      "wrong_account": "Iniciaste sesión en una cuenta distinta de la cuenta a la que pertenece tu billetera {address}, así que no se mostró su frase de recuperación y se cerró tu sesión en esta página. Inicia sesión con la cuenta que usas para esa billetera.",
       "try_again": "Intentar de nuevo"
     },
     "passkeys": "Llaves de acceso",

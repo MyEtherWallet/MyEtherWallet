@@ -1,4 +1,5 @@
 import { bytesToHex } from '@ethereumjs/util'
+import { stringToHex } from 'viem'
 import type { EIP712TypedData } from '@1inch/limit-order-sdk'
 import BaseEvmWallet from './baseEvmWallet'
 import { parseSerializedTx, type ParsedTransaction } from './utils'
@@ -187,13 +188,21 @@ class PrivyWallet extends BaseEvmWallet {
     }
   }
 
+  /**
+   * Sign a message as the text it is, like the app's other wallets.
+   *
+   * Privy signs a parameter that starts with `0x` as the bytes it spells and
+   * anything else as text. Handed over as it came, a message such as
+   * "0xdeadbeef" would be signed as four bytes while the screen shows ten
+   * characters. So the text's own bytes go over, spelled as hex.
+   */
   override async SignMessage(options: {
     message: string
     options?: unknown
   }): Promise<HexPrefixedString> {
     const signature = await this.request({
       method: 'personal_sign',
-      params: [options.message, this.address],
+      params: [stringToHex(options.message), this.address],
     })
     return signature as HexPrefixedString
   }

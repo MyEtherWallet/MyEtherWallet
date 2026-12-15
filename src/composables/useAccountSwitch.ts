@@ -13,6 +13,7 @@ import {
 import type { Chain, ChainType } from '@/mew_api/types'
 import { WalletType } from '@/providers/types'
 import { useAuthStore } from '@/stores/authStore'
+import i18n from '@/i18n'
 
 export function useAccountSwitch() {
   const walletStore = useWalletStore()
@@ -34,8 +35,10 @@ export function useAccountSwitch() {
     walletStore.rememberActiveAddress(account.chainType, account.address)
     globalStore.setSelectedNetwork(target.name)
     toastStore.addToastMessage({
-      text: 'Network switched',
-      textSecondary: `Switched to ${target.nameLong ?? target.name} to view this address`,
+      text: i18n.global.t('common.network_switched_title'),
+      textSecondary: i18n.global.t('common.network_switched_to_view', {
+        network: target.nameLong ?? target.name,
+      }),
       type: ToastType.Info,
     })
   }

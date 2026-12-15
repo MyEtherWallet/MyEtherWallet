@@ -602,7 +602,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { ToastType } from '@/types/notification'
 import { loginMethodsOffered } from '@/providers/privy/accountOffer'
-import configs from '@/configs'
+import { walletExportLink } from '@/utils/walletExportLink'
 import { analytics } from '@/analytics'
 import { AccountSecurityEvent } from '@/analytics/events'
 import { getFiatIcon } from '@/utils/fiatIcons'
@@ -756,8 +756,9 @@ const openPhrase = () => {
 }
 const openExportPage = () => {
   // Its own tab, with no opener: the page gets nothing of this one, and this
-  // tab's wallet stays connected behind it.
-  window.open(configs.WALLET_EXPORT_PAGE, '_blank', 'noopener')
+  // tab's wallet stays connected behind it. The link names the connected
+  // wallet, so the page shows the phrase of that wallet's account only.
+  window.open(walletExportLink(walletAddress.value), '_blank', 'noopener')
   void analytics.trackAccountSecurityEvent(
     AccountSecurityEvent.RECOVERY_PHRASE_EXPORT_OPENED,
   )
