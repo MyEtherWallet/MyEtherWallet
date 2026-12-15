@@ -138,6 +138,8 @@
         "description": "Please check {email} for a code from Privy",
         "incorrect": "Incorrect code. Please try again.",
         "too_many": "Too many attempts, request a new code",
+        "unverified": "We couldn't check this code. Please try again.",
+        "resend_failed": "We couldn't send a new code. Please try again.",
         "no_email": "Didn't get an email?",
         "resend": "Resend code",
         "resend_in": "Resend code in {seconds}s",

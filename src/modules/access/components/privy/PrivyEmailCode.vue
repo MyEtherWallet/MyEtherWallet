@@ -37,6 +37,7 @@
         <AppInputFeedback
           type="error"
           :message="
+            errorMessage ??
             t(
               locked
                 ? 'access_wallet.social.code.too_many'
@@ -61,6 +62,14 @@
           }}
         </AppBaseButton>
       </p>
+      <!-- Provisional: Figma has no frame for a code that could not be sent. -->
+      <div v-if="resendError" class="w-fit max-w-full text-left">
+        <AppInputFeedback
+          data-testid="resend-error"
+          type="error"
+          :message="resendError"
+        />
+      </div>
     </template>
   </PrivyScreen>
 </template>
@@ -86,6 +95,10 @@ const props = defineProps<{
   resendIn: number
   /** No attempts left on this code: a new one must be requested. */
   locked: boolean
+  /** Why the code was refused, in words. Without it: an incorrect code. */
+  errorMessage?: string
+  /** Why a new code could not be sent, in words, if one could not. */
+  resendError?: string
   /** A code is being checked or sent: nothing can be typed meanwhile. */
   busy?: boolean
 }>()

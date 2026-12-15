@@ -46,6 +46,12 @@ const deferred = <T = undefined>() => {
 }
 const mocked = (name: string) => fake.auth[name] as ReturnType<typeof vi.fn>
 const events = () => fake.track.mock.calls.map(call => call[0])
+/** Privy refuses a step: the auth store keeps the error's code and rethrows. */
+const refuses = (name: string, code: string) =>
+  mocked(name).mockImplementation(async () => {
+    fake.auth.error = code
+    throw coded(code)
+  })
 
 /** A login that succeeds, for a user who does or does not have a wallet. */
 const loginSucceeds = (action: string, hasWallet: boolean) => {
@@ -571,6 +577,166 @@ describe('usePrivyOnboarding', () => {
       flow.back()
 
       expect(flow.state.value).toBe('entry')
+    })
+  })
+
+  describe('a code that could not be checked or sent', () => {
+    /** The code screen, with the resend cooldown over. */
+    const onCodeScreen = async () => {
+      await flow.chooseEmail('ada@example.com')
+      await vi.advanceTimersByTimeAsync(RESEND_COOLDOWN_SECONDS * 1000)
+    }
+
+    it('calls a code Privy refuses an incorrect code', async () => {
+      await onCodeScreen()
+      refuses('loginWithEmailCode', 'invalid_credentials')
+
+      await flow.submitCode('000000')
+
+      expect(flow.codeError.value).toBe('access_wallet.social.code.incorrect')
+    })
+
+    it.each(['unknown', 'client_request_timeout', 'user_limit_reached'])(
+      'does not call a %s failure an incorrect code',
+      async code => {
+        await onCodeScreen()
+        refuses('loginWithEmailCode', code)
+
+        await flow.submitCode('123456')
+
+        expect(flow.state.value).toBe('email.code.error')
+        expect(flow.codeError.value).toBe(
+          'access_wallet.social.code.unverified',
+        )
+        expect(flow.codeLocked.value).toBe(false)
+      },
+    )
+
+    it('asks for a new code when Privy takes no more attempts', async () => {
+      await onCodeScreen()
+      refuses('loginWithEmailCode', 'too_many_requests')
+
+      await flow.submitCode('000000')
+
+      expect(flow.codeError.value).toBe('access_wallet.social.code.too_many')
+      expect(flow.codeLocked.value).toBe(true)
+    })
+
+    it('says so when a new code could not be sent', async () => {
+      await onCodeScreen()
+      refuses('sendEmailCode', 'unknown')
+
+      await flow.resendCode()
+
+      expect(flow.resendError.value).toBe(
+        'access_wallet.social.code.resend_failed',
+      )
+    })
+
+    it('says to wait when Privy sends no more codes for now', async () => {
+      await onCodeScreen()
+      refuses('sendEmailCode', 'too_many_requests')
+
+      await flow.resendCode()
+
+      expect(flow.resendError.value).toBe(
+        'access_wallet.social.error.rate_limited',
+      )
+    })
+
+    it('leaves the code screen as it was when a new code could not be sent', async () => {
+      await onCodeScreen()
+      refuses('loginWithEmailCode', 'too_many_requests')
+      await flow.submitCode('000000')
+      refuses('sendEmailCode', 'unknown')
+
+      await flow.resendCode()
+
+      // No new code went out: the old one stays locked, nothing counts down,
+      // and resending can be tried again at once.
+      expect(flow.state.value).toBe('email.code.error')
+      expect(flow.codeLocked.value).toBe(true)
+      expect(flow.resendIn.value).toBe(0)
+      expect(events()).not.toContain('Onboarding_Email_Code_Resent')
+    })
+
+    it('drops the resend error once a new code went out', async () => {
+      await onCodeScreen()
+      refuses('sendEmailCode', 'unknown')
+      await flow.resendCode()
+      mocked('sendEmailCode').mockImplementation(async () => undefined)
+
+      await flow.resendCode()
+
+      expect(flow.resendError.value).toBeNull()
+      expect(flow.resendIn.value).toBe(RESEND_COOLDOWN_SECONDS)
+    })
+
+    it('drops the resend error while a new code is being sent', async () => {
+      await onCodeScreen()
+      refuses('sendEmailCode', 'unknown')
+      await flow.resendCode()
+      const sending = deferred()
+      mocked('sendEmailCode').mockReturnValue(sending.promise)
+
+      const resending = flow.resendCode()
+
+      expect(flow.resendError.value).toBeNull()
+      sending.resolve(undefined)
+      await resending
+    })
+
+    it('drops the resend error when a code is entered', async () => {
+      await onCodeScreen()
+      refuses('sendEmailCode', 'unknown')
+      await flow.resendCode()
+      refuses('loginWithEmailCode', 'invalid_credentials')
+
+      await flow.submitCode('000000')
+
+      expect(flow.resendError.value).toBeNull()
+    })
+
+    it('shows no error of a code request the user has left behind', async () => {
+      await onCodeScreen()
+      const sending = deferred()
+      mocked('sendEmailCode').mockReturnValue(sending.promise)
+      const resending = flow.resendCode()
+
+      flow.back()
+      fake.auth.error = 'unknown'
+      sending.reject(coded('unknown'))
+      await resending
+
+      expect(flow.resendError.value).toBeNull()
+    })
+
+    it("starts the next code without the last one's errors", async () => {
+      await onCodeScreen()
+      refuses('loginWithEmailCode', 'unknown')
+      await flow.submitCode('123456')
+      refuses('sendEmailCode', 'unknown')
+      await flow.resendCode()
+      flow.back()
+      mocked('sendEmailCode').mockImplementation(async () => undefined)
+
+      await flow.chooseEmail('ada@example.com')
+
+      expect(flow.codeError.value).toBeNull()
+      expect(flow.resendError.value).toBeNull()
+    })
+
+    it('forgets both errors when the flow starts over', async () => {
+      await onCodeScreen()
+      refuses('loginWithEmailCode', 'unknown')
+      await flow.submitCode('123456')
+      refuses('sendEmailCode', 'unknown')
+      await flow.resendCode()
+
+      flow.reset()
+
+      expect(flow.codeError.value).toBeNull()
+      expect(flow.resendError.value).toBeNull()
     })
   })
 

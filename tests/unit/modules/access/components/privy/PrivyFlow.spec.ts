@@ -11,6 +11,8 @@ const flow = vi.hoisted(() => ({
   emailError: undefined as unknown as Ref<string | null>,
   resendIn: undefined as unknown as Ref<number>,
   codeLocked: undefined as unknown as Ref<boolean>,
+  codeError: undefined as unknown as Ref<string | null>,
+  resendError: undefined as unknown as Ref<string | null>,
   busy: undefined as unknown as Ref<boolean>,
   enter: vi.fn(),
   continueAsExisting: vi.fn(),
@@ -65,7 +67,13 @@ const i18n = createI18n({
   messages: {
     en: {
       access_wallet: {
-        social: { existing: { title: 'Continue as {email}?' } },
+        social: {
+          existing: { title: 'Continue as {email}?' },
+          code: {
+            unverified: 'Could not check this code',
+            resend_failed: 'Could not send a new code',
+          },
+        },
       },
     },
   },
@@ -92,6 +100,8 @@ describe('PrivyFlow', () => {
     flow.emailError = ref(null)
     flow.resendIn = ref(0)
     flow.codeLocked = ref(false)
+    flow.codeError = ref(null)
+    flow.resendError = ref(null)
     flow.busy = ref(false)
   })
   afterEach(() => wrapper?.unmount())
@@ -271,6 +281,33 @@ describe('PrivyFlow', () => {
     expect(code.props('email')).toBe('ada@example.com')
     expect(flow.submitCode).toHaveBeenCalledWith('123456')
     expect(flow.resendCode).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the code screen, in words, why the code was refused', () => {
+    flow.codeError.value = 'access_wallet.social.code.unverified'
+    const w = mountFlow('email.code.error')
+
+    expect(
+      w.getComponent({ name: 'PrivyEmailCode' }).props('errorMessage'),
+    ).toBe('Could not check this code')
+  })
+
+  it('tells the code screen, in words, that a new code could not be sent', () => {
+    flow.resendError.value = 'access_wallet.social.code.resend_failed'
+    const w = mountFlow('email.code')
+
+    expect(
+      w.getComponent({ name: 'PrivyEmailCode' }).props('resendError'),
+    ).toBe('Could not send a new code')
+  })
+
+  it('gives the code screen no errors when there are none', () => {
+    const code = mountFlow('email.code').getComponent({
+      name: 'PrivyEmailCode',
+    })
+
+    expect(code.props('errorMessage')).toBeUndefined()
+    expect(code.props('resendError')).toBeUndefined()
   })
 
   it.each([

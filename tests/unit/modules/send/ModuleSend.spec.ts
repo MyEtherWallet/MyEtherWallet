@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { Hardfork } from '@ethereumjs/common'
 import { FeeMarketEIP1559Transaction } from '@ethereumjs/tx'
@@ -16,6 +16,16 @@ const h = vi.hoisted(() => ({
   setAmount: (() => undefined) as (value: string) => void,
   addToastMessage: vi.fn(),
   isWatchOnly: null as unknown as { value: boolean },
+}))
+
+/**
+ * Stands in for the check of a Bitcoin transaction against the review. The
+ * real one reads the transaction's bytes, which the Bitcoin library refuses
+ * under jsdom; it has its own spec, run under Node.
+ */
+const btc = vi.hoisted(() => ({ matchesReviewed: vi.fn(() => true) }))
+vi.mock('@/providers/bitcoin/reviewedTransfer', () => ({
+  matchesReviewedBitcoinTransfer: btc.matchesReviewed,
 }))
 
 const SIGNER = '0x1111111111111111111111111111111111111111'
@@ -140,6 +150,7 @@ vi.mock('pinia', async importOriginal => {
 })
 
 import ModuleSend from '@/modules/send/ModuleSend.vue'
+import { useChainsStore } from '@/stores/chainsStore'
 
 const AppEnterAmount = {
   name: 'AppEnterAmount',
@@ -501,6 +512,127 @@ describe('ModuleSend review', () => {
       const { wallet } = tampered('LEDGER')
 
       const w = await reviewWith(wallet)
+
+      expect(review(w).props('modelValue')).toBe(true)
+    })
+  })
+
+  // The same on Bitcoin, where the fee is part of what is compared: it is
+  // whatever the transaction's outputs leave of its inputs.
+  describe('a Bitcoin transaction that is not the one the form describes', () => {
+    // The mocked store hands out plain refs (see the chainsStore mock).
+    const chains = useChainsStore() as unknown as {
+      selectedChain: { value: Record<string, string> }
+      isEvmChain: { value: boolean }
+      isBitcoinChain: { value: boolean }
+    }
+    const UNSIGNED = '70736274ff'
+
+    beforeEach(() => {
+      chains.selectedChain.value = { name: 'BITCOIN', type: 'BITCOIN' }
+      chains.isEvmChain.value = false
+      chains.isBitcoinChain.value = true
+      btc.matchesReviewed.mockReset().mockReturnValue(true)
+    })
+    afterEach(() => {
+      chains.selectedChain.value = {
+        name: 'ETHEREUM',
+        chainID: '1',
+        type: 'EVM',
+      }
+      chains.isEvmChain.value = true
+      chains.isBitcoinChain.value = false
+    })
+
+    /** A Bitcoin wallet whose API quotes a fee of 964 for the chosen priority. */
+    const bitcoinWallet = (walletType: string) => {
+      const SignTransaction = vi.fn(() => Promise.resolve({ signed: '0xsig' }))
+      const wallet = {
+        getAddress: vi.fn(() => Promise.resolve(SIGNER)),
+        getWalletType: () => walletType,
+        getProvider: () => 'BITCOIN',
+        getBtcGasFee: vi.fn(() =>
+          Promise.resolve({
+            quoteId: 'q1',
+            fees: { ECONOMY: { nativeFeeTotal: '964' } },
+          }),
+        ),
+        getSignableTransaction: vi.fn(() =>
+          Promise.resolve({ serialized: UNSIGNED }),
+        ),
+        SignTransaction,
+      }
+      return { wallet, SignTransaction }
+    }
+    const reviewBitcoinWith = (wallet: unknown) =>
+      reviewWith(wallet as ReturnType<typeof makeWallet>)
+    const review = (w: ReturnType<typeof mount>) =>
+      w.findComponent(EvmTransactionConfirmation)
+
+    it('is compared with the recipient, the amount, the sender and the fee the review shows', async () => {
+      const { wallet } = bitcoinWallet('PRIVY')
+
+      await reviewBitcoinWith(wallet)
+
+      // 0.1 BTC to TO from SIGNER, as `reviewWith` fills the form in.
+      expect(btc.matchesReviewed).toHaveBeenCalledWith(UNSIGNED, 'BITCOIN', {
+        to: TO,
+        amount: '10000000',
+        changeAddress: SIGNER,
+        fee: '964',
+      })
+    })
+
+    it('opens the review for a Privy wallet when it is the transfer', async () => {
+      const { wallet, SignTransaction } = bitcoinWallet('PRIVY')
+
+      const w = await reviewBitcoinWith(wallet)
+
+      expect(review(w).props('modelValue')).toBe(true)
+      expect(review(w).props('signedTx')).toBe(UNSIGNED)
+      expect(SignTransaction).not.toHaveBeenCalled()
+    })
+
+    it('is refused for a Privy wallet, and no review opens over it', async () => {
+      btc.matchesReviewed.mockReturnValue(false)
+      const { wallet } = bitcoinWallet('PRIVY')
+
+      const w = await reviewBitcoinWith(wallet)
+
+      expect(review(w).props('modelValue')).toBe(false)
+      expect(review(w).props('signedTx')).toBe('')
+      expect(h.addToastMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ text: 'send.toast.tx_mismatch' }),
+      )
+    })
+
+    it('is never signed by a private key or recovery phrase wallet', async () => {
+      btc.matchesReviewed.mockReturnValue(false)
+      for (const type of ['PRIVATE_KEY', 'MNEMONIC']) {
+        const { wallet, SignTransaction } = bitcoinWallet(type)
+
+        const w = await reviewBitcoinWith(wallet)
+
+        expect(SignTransaction).not.toHaveBeenCalled()
+        expect(review(w).props('modelValue')).toBe(false)
+        w.unmount()
+      }
+    })
+
+    it('is signed by a private key wallet when it is the transfer', async () => {
+      const { wallet, SignTransaction } = bitcoinWallet('PRIVATE_KEY')
+
+      const w = await reviewBitcoinWith(wallet)
+
+      expect(SignTransaction).toHaveBeenCalledWith(UNSIGNED)
+      expect(review(w).props('signedTx')).toBe('0xsig')
+    })
+
+    it('is left to the wallet’s own screen when the wallet has one', async () => {
+      btc.matchesReviewed.mockReturnValue(false)
+      const { wallet } = bitcoinWallet('LEDGER')
+
+      const w = await reviewBitcoinWith(wallet)
 
       expect(review(w).props('modelValue')).toBe(true)
     })

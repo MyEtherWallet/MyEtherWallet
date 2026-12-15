@@ -108,6 +108,8 @@
     :status="codeStatus"
     :resend-in="resendIn"
     :locked="codeLocked"
+    :error-message="codeError ? t(codeError) : undefined"
+    :resend-error="resendError ? t(resendError) : undefined"
     :busy="busy"
     @complete="submitCode"
     @resend="resendCode()"
@@ -222,6 +224,8 @@ const {
   emailError,
   resendIn,
   codeLocked,
+  codeError,
+  resendError,
   busy,
   enter,
   continueAsExisting,

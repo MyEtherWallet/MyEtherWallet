@@ -123,6 +123,47 @@ describe('PrivyEmailCode', () => {
     expect(cells(w)[0].attributes('disabled')).toBeDefined()
   })
 
+  it('shows the error it is given in place of the incorrect-code message', () => {
+    const w = mountCode({
+      status: 'error',
+      errorMessage: 'We could not check this code',
+    })
+
+    expect(w.text()).toContain('We could not check this code')
+    expect(w.text()).not.toContain('access_wallet.social.code.incorrect')
+  })
+
+  it('shows no code error while the code is not refused', () => {
+    const w = mountCode({ errorMessage: 'We could not check this code' })
+
+    expect(w.text()).not.toContain('We could not check this code')
+  })
+
+  it('says under the resend link that a new code could not be sent', () => {
+    const w = mountCode({ resendError: 'We could not send a new code' })
+
+    const shown = w.get('[data-testid="resend-error"]')
+    expect(shown.text()).toBe('We could not send a new code')
+    expect(shown.attributes('role')).toBe('alert')
+  })
+
+  it('shows the resend error beside a refused code too', () => {
+    const w = mountCode({
+      status: 'error',
+      locked: true,
+      resendError: 'We could not send a new code',
+    })
+
+    expect(w.text()).toContain('access_wallet.social.code.too_many')
+    expect(w.text()).toContain('We could not send a new code')
+  })
+
+  it('shows no resend error when there is none', () => {
+    expect(mountCode().find('[data-testid="resend-error"]').exists()).toBe(
+      false,
+    )
+  })
+
   it('emits resend when the cooldown is over', async () => {
     const w = mountCode()
 

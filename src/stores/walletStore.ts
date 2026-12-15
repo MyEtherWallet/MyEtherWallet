@@ -17,7 +17,8 @@ import { isAddressChainTypeMismatch } from '@/utils/addressUtils'
 import { useToastStore } from './toastStore'
 import { ToastType } from '@/types/notification'
 import type BaseEvmWallet from '@/providers/ethereum/baseEvmWallet'
-import type { WalletType } from '@/providers/types'
+import { WalletType } from '@/providers/types'
+import { privyWalletOffered } from '@/providers/privy/accountOffer'
 import { checkAddressRestriction } from '@/modules/trade/providers/ondoHelpers'
 import {
   analytics,
@@ -335,7 +336,22 @@ export const useWalletStore = defineStore('walletStore', () => {
         type: ToastType.Success,
       })
     }
-    if (newChain && newChain.type !== oldChain?.type) {
+    // The Privy wallet is a wallet of the networks it is offered on only.
+    // Its Bitcoin wallet is one of Bitcoin itself, and the networks that
+    // work like Bitcoin here are of the same type, so the check below would
+    // leave it a signing wallet on one of them. It goes watch-only, at once
+    // and not when the saved address has been loaded. The login stays, as
+    // it does after a reload.
+    const leavesPrivyWalletBehind =
+      !!newChain &&
+      !privyWalletOffered(newChain) &&
+      !isWatchOnly.value &&
+      wallet.value?.getWalletType() === WalletType.PRIVY
+    if (leavesPrivyWalletBehind) isWatchOnly.value = true
+    if (
+      newChain &&
+      (newChain.type !== oldChain?.type || leavesPrivyWalletBehind)
+    ) {
       setWatchOnlyIfExist()
     }
     if (newChain && isEvmChain.value && wallet.value && !isWatchOnly.value) {

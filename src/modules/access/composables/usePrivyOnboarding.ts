@@ -39,6 +39,10 @@ const resendIn = ref(0)
 /** Privy refused more attempts on this code: a new one must be requested. */
 const codeLocked = ref(false)
 const codeAttempts = ref(0)
+/** i18n key of why the last code entered did not log the user in, if any. */
+const codeError = ref<string | null>(null)
+/** i18n key of why a new code could not be sent, if one could not. */
+const resendError = ref<string | null>(null)
 /** The user action still waiting on Privy, if any: one at a time. */
 const inFlight = ref<symbol | null>(null)
 /** The modal was dismissed during wallet setup: finish without the opt-in. */
@@ -55,6 +59,8 @@ const LOGGED_IN_WITHOUT_WALLET: OnboardingState[] = [
 const IDLE_STATES: OnboardingState[] = ['entry', 'existing_login', 'done']
 const CODE_ENTRY_STATES: OnboardingState[] = ['email.code', 'email.code.error']
 const TOO_MANY_ATTEMPTS = /too_many|max_attempts|exceeded/
+/** Privy's answer to a code that is wrong or has expired. */
+const WRONG_CODE = 'invalid_credentials'
 
 const wait = (ms: number): Promise<void> =>
   new Promise(resolve => setTimeout(resolve, ms))
@@ -91,6 +97,8 @@ const reset = (): void => {
   resendIn.value = 0
   codeLocked.value = false
   codeAttempts.value = 0
+  codeError.value = null
+  resendError.value = null
 }
 
 /**
@@ -357,6 +365,8 @@ export const usePrivyOnboarding = () => {
       email.value = address
       codeAttempts.value = 0
       codeLocked.value = false
+      codeError.value = null
+      resendError.value = null
       track(OnboardingEvent.EMAIL_CODE_SENT)
       state.value = 'email.code'
       startResendCooldown()
@@ -369,12 +379,22 @@ export const usePrivyOnboarding = () => {
       // Leave the error state while this code is checked, so a second wrong
       // code enters it again and the screen reacts to it like the first.
       state.value = 'email.code'
+      resendError.value = null
       try {
         await auth.loginWithEmailCode(email.value, code)
       } catch {
         if (token !== run) return
         codeAttempts.value += 1
         codeLocked.value = TOO_MANY_ATTEMPTS.test(auth.error ?? '')
+        // Only Privy's refusal of the code itself is an incorrect code. A
+        // request that never got an answer says nothing about the code.
+        if (codeLocked.value) {
+          codeError.value = 'access_wallet.social.code.too_many'
+        } else if (auth.error === WRONG_CODE) {
+          codeError.value = 'access_wallet.social.code.incorrect'
+        } else {
+          codeError.value = 'access_wallet.social.code.unverified'
+        }
         track(OnboardingEvent.EMAIL_CODE_FAILED, {
           attempt: codeAttempts.value,
         })
@@ -397,9 +417,15 @@ export const usePrivyOnboarding = () => {
     exclusive(async () => {
       if (resendIn.value > 0 || !email.value) return
       const token = run
+      resendError.value = null
       try {
         await auth.sendEmailCode(email.value)
       } catch {
+        if (token !== run) return
+        // No new code went out, so the screen stays as it is and says so.
+        resendError.value = TOO_MANY_ATTEMPTS.test(auth.error ?? '')
+          ? 'access_wallet.social.error.rate_limited'
+          : 'access_wallet.social.code.resend_failed'
         return
       }
       if (token !== run) return
@@ -524,6 +550,8 @@ export const usePrivyOnboarding = () => {
     emailError,
     resendIn,
     codeLocked,
+    codeError,
+    resendError,
     busy,
     isPersistent,
     backTarget,

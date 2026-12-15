@@ -138,6 +138,8 @@
         "description": "请查看 {email} 中来自 Privy 的确认码",
         "incorrect": "确认码不正确，请重试。",
         "too_many": "尝试次数过多，请重新获取确认码",
+        "unverified": "无法验证该确认码，请重试。",
+        "resend_failed": "无法发送新的确认码，请重试。",
         "no_email": "没有收到邮件？",
         "resend": "重新发送确认码",
         "resend_in": "{seconds} 秒后可重新发送",

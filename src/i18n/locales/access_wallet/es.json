@@ -138,6 +138,8 @@
         "description": "Revisa {email} para ver el código de Privy",
         "incorrect": "Código incorrecto. Inténtalo de nuevo.",
         "too_many": "Demasiados intentos, solicita un código nuevo",
+        "unverified": "No pudimos comprobar este código. Inténtalo de nuevo.",
+        "resend_failed": "No pudimos enviar un código nuevo. Inténtalo de nuevo.",
         "no_email": "¿No recibiste el correo?",
         "resend": "Reenviar código",
         "resend_in": "Reenviar código en {seconds} s",

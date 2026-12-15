@@ -135,6 +135,7 @@ import {
   isInAppSigner,
 } from '@/utils/walletUtils'
 import { matchesReviewedTransfer } from '@/providers/ethereum/utils'
+import { matchesReviewedBitcoinTransfer } from '@/providers/bitcoin/reviewedTransfer'
 import { formatUnits } from 'viem'
 import { safeParseUnits } from '@/utils/unit'
 import { watchDebounced } from '@vueuse/core'
@@ -684,17 +685,36 @@ const buildSignedTx = async (quoteId: string): Promise<boolean | null> => {
     // A wallet that signs inside the app shows no screen of its own: before
     // it signs, here or on confirm, the transaction the API built must be
     // the transfer this form describes.
-    if (isEvmChain.value && isInAppSigner(wallet.value)) {
+    if (
+      isInAppSigner(wallet.value) &&
+      (isEvmChain.value || isBitcoinChain.value)
+    ) {
       const reviewed = gasFeeTxEstimate.value
-      const isReviewedTransfer =
-        reviewed !== undefined &&
-        'to' in reviewed &&
-        reviewed.to !== null &&
-        matchesReviewedTransfer(
-          serialized as HexPrefixedString,
-          String(selectedChain.value?.chainID ?? ''),
-          { to: reviewed.to, value: reviewed.value, data: reviewed.data },
-        )
+      // The fee as the review shows it (see `networkFeeCrypto`).
+      const shownFee = gasFees.value?.fees[selectedFee.value]
+      const isReviewedTransfer = isEvmChain.value
+        ? reviewed !== undefined &&
+          'to' in reviewed &&
+          reviewed.to !== null &&
+          matchesReviewedTransfer(
+            serialized as HexPrefixedString,
+            String(selectedChain.value?.chainID ?? ''),
+            { to: reviewed.to, value: reviewed.value, data: reviewed.data },
+          )
+        : // On Bitcoin the fee is whatever the outputs leave of the inputs,
+          // so it is compared too, with where the rest goes back to.
+          reviewed !== undefined &&
+          'fromAddresses' in reviewed &&
+          matchesReviewedBitcoinTransfer(
+            serialized,
+            selectedChain.value?.name ?? '',
+            {
+              to: reviewed.outputs?.[0]?.address ?? '',
+              amount: String(reviewed.outputs?.[0]?.amount ?? ''),
+              changeAddress: reviewed.changeAddress ?? '',
+              fee: shownFee?.nativeValue || shownFee?.nativeFeeTotal || '',
+            },
+          )
       if (!isReviewedTransfer) {
         if (isStale()) return null
         analytics.trackSendErrorEvent(SendEventError.SIGN_ERROR, {
