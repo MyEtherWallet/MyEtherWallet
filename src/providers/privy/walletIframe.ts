@@ -54,6 +54,21 @@ export const mountWalletIframe = (): void => {
   frame = iframe
 }
 
+/**
+ * Start the iframe afresh: one that did not load, or that stopped answering,
+ * never recovers by itself. It is done through the SDK, which forgets that
+ * the iframe was ready, fails what was still waiting on it, and has the
+ * poster above load the wallet URL again. With no iframe there is nothing to
+ * start afresh, and one is mounted.
+ */
+export const reloadWalletIframe = (): void => {
+  if (!frame) {
+    mountWalletIframe()
+    return
+  }
+  privy.embeddedWallet.reload()
+}
+
 /** Remove the iframe and stop relaying. Called when the Privy wallet disconnects. */
 export const teardownWalletIframe = (): void => {
   if (onWindowMessage) window.removeEventListener('message', onWindowMessage)

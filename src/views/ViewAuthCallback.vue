@@ -3,17 +3,15 @@
 </template>
 <script setup lang="ts">
 // Where Privy sends the browser back after a Google login (MEW-2289). The
-// page arrives from outside the app with the OAuth code in the query string:
-// leave this URL for the page the user started from (which also drops the
-// code from the address bar), reopen the connect modal on its sign-up view,
-// and let the login flow finish there.
+// page arrives from outside the app with the OAuth code and state in the
+// query string. They are out of the address before the router has read it
+// and held in memory (see `oauthReply`), so they are taken from there: leave
+// this URL for the page the user started from, reopen the connect modal on
+// its sign-up view, and let the login flow finish there.
 import { onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  OAUTH_CODE_PARAM,
-  OAUTH_STATE_PARAM,
-  RETURN_TO_KEY,
-} from '@/modules/access/common/privyOnboarding'
+import { takeOAuthReply } from '@/modules/access/common/oauthReply'
+import { RETURN_TO_KEY } from '@/modules/access/common/privyOnboarding'
 import { usePrivyOnboarding } from '@/modules/access/composables/usePrivyOnboarding'
 import { ROUTES_AUTH, ROUTES_MAIN } from '@/router/routeNames'
 import { useAccessStore } from '@/stores/accessStore'
@@ -56,8 +54,7 @@ const takeReturnTo = (): string => {
 }
 
 onMounted(async () => {
-  const code = queryString(OAUTH_CODE_PARAM)
-  const state = queryString(OAUTH_STATE_PARAM)
+  const { code, state } = takeOAuthReply() ?? {}
   // Started before the modal opens, so it opens on "Verifying…" rather than
   // the entry screen. The flow keeps its own state; this view is gone by then.
   if (code && state) void resumeGoogle(code, state)

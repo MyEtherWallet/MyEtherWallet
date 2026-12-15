@@ -10,6 +10,7 @@ import { viteCommonjs } from '@originjs/vite-plugin-commonjs'
 import wasm from 'vite-plugin-wasm'
 import tailwindcss from '@tailwindcss/vite'
 import { headersFile } from './csp/headers'
+import { productionEnvError } from './build_checks/productionEnv'
 
 process.env.VITE_APP_VERSION = version
 
@@ -120,12 +121,29 @@ function cspHeadersPlugin(): Plugin {
   }
 }
 
+/**
+ * Stops a production build that was not given what production needs, before
+ * anything is built. Each of those values has a fallback that is right for a
+ * test build and silently wrong in production (build_checks/productionEnv.ts).
+ */
+function productionEnvPlugin(): Plugin {
+  return {
+    name: 'mew-production-env',
+    apply: 'build',
+    configResolved(config) {
+      const error = productionEnvError(config.env)
+      if (error) throw new Error(error)
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   server: {
     port: 8080,
   },
   plugins: [
+    productionEnvPlugin(),
     geoAssetsPlugin(),
     cspHeadersPlugin(),
     tailwindcss(),

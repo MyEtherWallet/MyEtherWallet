@@ -5,6 +5,7 @@ const WALLET_URL = 'https://auth.privy.io/apps/app-1/embedded-wallets'
 const fake = vi.hoisted(() => ({
   setMessagePoster: vi.fn(),
   onMessage: vi.fn(),
+  reload: vi.fn(),
 }))
 
 vi.mock('@/providers/privy/client', () => ({
@@ -13,12 +14,14 @@ vi.mock('@/providers/privy/client', () => ({
     embeddedWallet: {
       getURL: () => 'https://auth.privy.io/apps/app-1/embedded-wallets',
       onMessage: fake.onMessage,
+      reload: fake.reload,
     },
   },
 }))
 
 import {
   mountWalletIframe,
+  reloadWalletIframe,
   teardownWalletIframe,
 } from '@/providers/privy/walletIframe'
 
@@ -41,6 +44,9 @@ describe('walletIframe', () => {
   beforeEach(() => {
     fake.setMessagePoster.mockClear()
     fake.onMessage.mockClear()
+    // As the SDK does: forget what it knew of the iframe (not modelled here),
+    // then have the poster it was given load the iframe again.
+    fake.reload.mockReset().mockImplementation(() => poster().reload())
   })
 
   afterEach(() => {
@@ -105,6 +111,36 @@ describe('walletIframe', () => {
     poster().reload()
 
     expect(frame().src).toBe(WALLET_URL)
+  })
+
+  describe('starting afresh an iframe that did not load or stopped answering', () => {
+    it('goes through the SDK, which loads the wallet URL in it again', () => {
+      mountWalletIframe()
+      frame().src = 'about:blank'
+
+      reloadWalletIframe()
+
+      // Through the SDK, not around it: only the SDK can forget that the
+      // iframe it knew was ready and fail what was still waiting on it.
+      expect(fake.reload).toHaveBeenCalledTimes(1)
+      expect(frame().src).toBe(WALLET_URL)
+    })
+
+    it('keeps the one iframe and its wiring', () => {
+      mountWalletIframe()
+
+      reloadWalletIframe()
+
+      expect(document.querySelectorAll('iframe')).toHaveLength(1)
+      expect(fake.setMessagePoster).toHaveBeenCalledTimes(1)
+    })
+
+    it('mounts the iframe when there is none to start afresh', () => {
+      reloadWalletIframe()
+
+      expect(frame().src).toBe(WALLET_URL)
+      expect(fake.reload).not.toHaveBeenCalled()
+    })
   })
 
   it('forwards iframe messages to the SDK, parsing string payloads', () => {

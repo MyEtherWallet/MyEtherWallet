@@ -12,7 +12,8 @@
     "nightwatch.conf.*",
     "playwright.config.*",
     // Build-time code that vite.config imports.
-    "csp/**/*"
+    "csp/**/*",
+    "build_checks/**/*"
   ],
   "compilerOptions": {
     // Project

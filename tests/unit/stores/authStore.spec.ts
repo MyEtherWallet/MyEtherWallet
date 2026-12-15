@@ -17,6 +17,7 @@ const fake = vi.hoisted(() => ({
   },
   privyReady: vi.fn(),
   mountWalletIframe: vi.fn(),
+  reloadWalletIframe: vi.fn(),
   teardownWalletIframe: vi.fn(),
   chain: {
     selectedChain: undefined as
@@ -82,6 +83,7 @@ vi.mock('@/providers/privy/client', () => ({
 }))
 vi.mock('@/providers/privy/walletIframe', () => ({
   mountWalletIframe: fake.mountWalletIframe,
+  reloadWalletIframe: fake.reloadWalletIframe,
   teardownWalletIframe: fake.teardownWalletIframe,
 }))
 vi.mock('@/stores/walletStore', () => ({
@@ -621,6 +623,75 @@ describe('authStore', () => {
       expect(fake.privy.embeddedWallet.create).toHaveBeenCalledTimes(1)
       expect(fake.walletStore.setWallet).toHaveBeenCalledTimes(1)
       expect(store.error).toBeNull()
+    })
+
+    // An iframe that did not load, or stopped answering, never recovers by
+    // itself: every further try would wait on it and fail the same way.
+    describe('after a connection that failed', () => {
+      const failOnce = () =>
+        fake.privy.embeddedWallet.getEthereumProvider.mockRejectedValueOnce(
+          new Error('Embedded wallet WebView failed to become ready'),
+        )
+
+      it('starts the wallet iframe afresh for the next try', async () => {
+        const store = await loggedInStore(userWithWallet)
+        failOnce()
+        await expect(store.provisionWallet()).rejects.toThrow()
+        expect(fake.reloadWalletIframe).not.toHaveBeenCalled()
+
+        await store.provisionWallet()
+
+        expect(fake.reloadWalletIframe).toHaveBeenCalledTimes(1)
+        expect(fake.walletStore.setWallet).toHaveBeenCalledTimes(1)
+      })
+
+      it('starts it afresh before it asks the iframe for anything', async () => {
+        const store = await loggedInStore(userWithWallet)
+        failOnce()
+        await expect(store.provisionWallet()).rejects.toThrow()
+
+        await store.provisionWallet()
+
+        expect(
+          fake.reloadWalletIframe.mock.invocationCallOrder[0],
+        ).toBeLessThan(
+          fake.privy.embeddedWallet.getEthereumProvider.mock
+            .invocationCallOrder[1],
+        )
+      })
+
+      it('starts it afresh again when the next try fails too', async () => {
+        const store = await loggedInStore(userWithWallet)
+        failOnce()
+        await expect(store.provisionWallet()).rejects.toThrow()
+        failOnce()
+        await expect(store.provisionWallet()).rejects.toThrow()
+
+        await store.provisionWallet()
+
+        expect(fake.reloadWalletIframe).toHaveBeenCalledTimes(2)
+      })
+
+      it('leaves the iframe alone once a connection has worked', async () => {
+        const store = await loggedInStore(userWithWallet)
+        failOnce()
+        await expect(store.provisionWallet()).rejects.toThrow()
+        await store.provisionWallet()
+
+        await store.provisionWallet()
+
+        expect(fake.reloadWalletIframe).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    it('leaves a working wallet iframe alone when the wallet is connected again', async () => {
+      const store = await loggedInStore(userWithWallet)
+      await store.provisionWallet()
+
+      await store.provisionWallet()
+
+      expect(fake.reloadWalletIframe).not.toHaveBeenCalled()
+      expect(fake.mountWalletIframe).toHaveBeenCalledTimes(2)
     })
 
     it('gives the connected wallet a disconnect that ends the Privy login', async () => {

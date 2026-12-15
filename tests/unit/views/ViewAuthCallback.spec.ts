@@ -29,10 +29,25 @@ vi.mock('@/modules/access/composables/usePrivyOnboarding', () => ({
 
 import ViewAuthCallback from '@/views/ViewAuthCallback.vue'
 import { RETURN_TO_KEY } from '@/modules/access/common/privyOnboarding'
+import {
+  holdOAuthReply,
+  takeOAuthReply,
+} from '@/modules/access/common/oauthReply'
 
 let wrapper: VueWrapper | undefined
-const land = async (query: Record<string, unknown>, returnTo?: string) => {
-  route.query = query
+/**
+ * Open the app on the callback address, as the return from Google does. The
+ * reply is out of the address before the router reads it (see
+ * `createAppHistory`), so the route has only what is left.
+ */
+const land = async (query: Record<string, string>, returnTo?: string) => {
+  window.history.replaceState(
+    null,
+    '',
+    `/auth/callback?${new URLSearchParams(query)}`,
+  )
+  holdOAuthReply()
+  route.query = Object.fromEntries(new URLSearchParams(window.location.search))
   if (returnTo !== undefined) sessionStorage.setItem(RETURN_TO_KEY, returnTo)
   wrapper = mount(ViewAuthCallback)
   await flushPromises()
@@ -43,13 +58,33 @@ describe('ViewAuthCallback', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     sessionStorage.clear()
+    takeOAuthReply()
   })
   afterEach(() => wrapper?.unmount())
 
-  it('finishes the Google login with the code and state from the URL', async () => {
+  it('finishes the Google login with the code and state the page was opened with', async () => {
     await land(WITH_CODE, '/stocks?tab=all')
 
     expect(flow.resumeGoogle).toHaveBeenCalledWith('code-1', 'state-1')
+  })
+
+  it('uses a reply once: a second visit to the callback finishes nothing', async () => {
+    await land(WITH_CODE, '/stocks?tab=all')
+    wrapper?.unmount()
+    flow.resumeGoogle.mockClear()
+
+    wrapper = mount(ViewAuthCallback)
+    await flushPromises()
+
+    expect(flow.resumeGoogle).not.toHaveBeenCalled()
+    expect(flow.failGoogle).toHaveBeenCalledWith('missing_code')
+  })
+
+  it('reports a failed Google login when the reply has a code and no state', async () => {
+    await land({ privy_oauth_code: 'code-1' }, '/stocks')
+
+    expect(flow.resumeGoogle).not.toHaveBeenCalled()
+    expect(flow.failGoogle).toHaveBeenCalledWith('missing_code')
   })
 
   it('leaves the callback URL for the page the user started from', async () => {

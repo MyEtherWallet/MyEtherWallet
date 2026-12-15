@@ -642,13 +642,28 @@ export const useAuthStore = defineStore('authStore', () => {
   }
 
   /**
+   * A wallet connection failed, and Privy's wallet iframe may be why: one
+   * that did not load, or stopped answering, fails every request after the
+   * SDK has waited fifteen seconds on it, and nothing brings it back. The
+   * failure does not say whether it was the iframe, so after any failure the
+   * next connection starts the iframe afresh. A login that ends takes the
+   * iframe away, and the next connection then mounts a new one.
+   */
+  let walletFrameSuspect = false
+  const suspectWalletFrame = (failure: unknown): never => {
+    walletFrameSuspect = true
+    throw failure
+  }
+
+  /**
    * Connect the embedded wallet of a network, creating it first for a user
    * who has none: the Bitcoin wallet on Bitcoin, the Ethereum wallet on every
    * EVM network.
    *
    * Safe to retry. Privy is asked for the user before anything is created,
    * because a create whose answer was lost has still made the wallet, and the
-   * create itself carries a key that makes repeating it harmless.
+   * create itself carries a key that makes repeating it harmless. A retry
+   * starts the wallet iframe afresh (see `walletFrameSuspect`).
    *
    * @param chain network the wallet is connected on; defaults to the
    *   selected one
@@ -669,7 +684,12 @@ export const useAuthStore = defineStore('authStore', () => {
       if (!privyWalletOffered(network) || (!onBitcoin && !network.chainID)) {
         throw new Error('No chain to connect the wallet on')
       }
-      loaded.mountWalletIframe()
+      if (walletFrameSuspect) {
+        walletFrameSuspect = false
+        loaded.reloadWalletIframe()
+      } else {
+        loaded.mountWalletIframe()
+      }
 
       const latest = await loaded.privy.user.get().then(
         result => result.user,
@@ -730,7 +750,7 @@ export const useAuthStore = defineStore('authStore', () => {
       }
       walletAddress.value = address
       hasWallet.value = true
-    })
+    }).catch(suspectWalletFrame)
 
   /** The email of a login still valid in this tab, to offer "Continue as". */
   const findExistingLogin = async (): Promise<{

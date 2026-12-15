@@ -40,6 +40,11 @@ const WALLET_READY_TIMEOUT_MS = 15_000
 const WALLET_READY_RETRY_MS = 500
 /** How the SDK words "the wallet is not ready yet", which is not a failure. */
 const WALLET_NOT_READY = 'Wallet not ready for export'
+/**
+ * The error code the SDK reports when its login window is closed with no
+ * login made (`PrivyErrorCode.USER_EXITED_AUTH_FLOW`).
+ */
+const LOGIN_WINDOW_CLOSED = 'exited_auth_flow'
 
 const markLoginStarted = (): void => {
   try {
@@ -94,7 +99,7 @@ export const ExportWalletPage = () => {
   /**
    * A login was just made on this page and has not shown an export yet. Set
    * by the Log in button, or by the return from Google; taken away when the
-   * login window is dismissed and when the export screen opens.
+   * login window is closed without a login and when the export screen opens.
    */
   const freshLogin = useRef<boolean | null>(null)
   if (freshLogin.current === null) freshLogin.current = takeReturnFromLogin()
@@ -108,8 +113,12 @@ export const ExportWalletPage = () => {
   const t = exportPageMessages()
 
   const { login } = useLogin({
-    // The login window was closed, or the login failed: nothing was made.
-    onError: () => {
+    // The SDK reports every failed attempt here, and after most of them its
+    // window stays open for another: a wrong email code, then the right one,
+    // is a login made on this page. Only the window closing with no login
+    // made ends what the Log in button started.
+    onError: code => {
+      if (String(code) !== LOGIN_WINDOW_CLOSED) return
       freshLogin.current = false
       clearLoginMark()
     },

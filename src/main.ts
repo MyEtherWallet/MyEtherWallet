@@ -48,6 +48,7 @@ import {
   isWalletConnectSubscribeInterruptedError,
   isWatchOnlyWalletSignError,
 } from '@/sentry/extensionNoise'
+import { piniaStateForSentry, VUE_ERROR_OPTIONS } from '@/sentry/privacy'
 import { isTransientRpcError } from '@/modules/trade/common/transientRpcError'
 import {
   CHUNK_LOAD_ERROR_MESSAGES,
@@ -213,6 +214,7 @@ if (dsn && process.env.NODE_ENV === 'production') {
         block: ['[data-private]'],
       }),
       vueIntegration({
+        ...VUE_ERROR_OPTIONS,
         tracingOptions: {
           trackComponents: true,
         },
@@ -243,29 +245,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
 const pinia = createPinia()
 pinia.use(
   createSentryPiniaPlugin({
-    // Strip the live wallet instance from the walletStore state before it is
-    // attached to Sentry events. The wallet holds provider/account internals
-    // (and potentially sensitive material) that must never leave the client.
-    stateTransformer: state => {
-      const walletStore = state.walletStore as
-        Record<string, unknown> | undefined
-      if (walletStore && 'wallet' in walletStore) {
-        return {
-          ...state,
-          walletStore: {
-            ...walletStore,
-            wallet: '[Filtered]',
-          },
-          purchase: null,
-          chainsStore: {
-            ...(state.chainsStore as Record<string, unknown> | undefined),
-            allChains: null, // too large to send
-            chains: null, // too large to send
-          },
-        }
-      }
-      return state
-    },
+    // Everything the stores hold goes to Sentry with an event unless it is
+    // taken out here: see `piniaStateForSentry` for what is.
+    stateTransformer: piniaStateForSentry,
   }),
 )
 

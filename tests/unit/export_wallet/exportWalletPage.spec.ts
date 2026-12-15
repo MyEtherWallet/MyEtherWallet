@@ -12,7 +12,7 @@ const privy = vi.hoisted(() => ({
   logout: vi.fn(),
   exportWallet: vi.fn(),
   /** What the page asked to hear about the login modal. */
-  onLoginError: undefined as (() => void) | undefined,
+  onLoginError: undefined as ((code: string) => void) | undefined,
 }))
 vi.mock('@privy-io/react-auth', () => ({
   usePrivy: () => ({
@@ -21,7 +21,7 @@ vi.mock('@privy-io/react-auth', () => ({
     error: privy.error,
     logout: () => privy.logout(),
   }),
-  useLogin: (callbacks?: { onError?: () => void }) => {
+  useLogin: (callbacks?: { onError?: (code: string) => void }) => {
     privy.onLoginError = callbacks?.onError
     return { login: (options: unknown) => privy.login(options) }
   },
@@ -56,6 +56,10 @@ const setUrl = (search: string) =>
 const GOOGLE_RETURN =
   '?privy_oauth_state=s1&privy_oauth_code=c1&privy_oauth_provider=google'
 const NOT_READY = new Error('Wallet not ready for export')
+/** How the SDK reports that the login window was closed with no login made. */
+const LOGIN_WINDOW_CLOSED = 'exited_auth_flow'
+/** How it reports a wrong email code; its login window stays open. */
+const WRONG_CODE = 'invalid_credentials'
 
 beforeEach(async () => {
   sessionStorage.clear()
@@ -118,6 +122,28 @@ describe('the wallet export page', () => {
       await render()
 
       expect(privy.exportWallet).toHaveBeenCalledTimes(1)
+    })
+
+    // A wrong code is an error to the SDK, and its window stays open for
+    // another try: the login that follows is still the one made here.
+    it('opens it for the login that follows a wrong email code', async () => {
+      await render()
+      await press('Log in')
+      await act(async () => privy.onLoginError?.(WRONG_CODE))
+      privy.authenticated = true
+
+      await render()
+
+      expect(privy.exportWallet).toHaveBeenCalledTimes(1)
+    })
+
+    it('still knows the return from Google after a wrong email code in the same window', async () => {
+      await render()
+      await press('Log in')
+
+      await act(async () => privy.onLoginError?.(WRONG_CODE))
+
+      expect(sessionStorage.getItem(LOGIN_STARTED_KEY)).not.toBeNull()
     })
 
     it("opens it on the return from Google's login", async () => {
@@ -318,7 +344,7 @@ describe('the wallet export page', () => {
     it('is ended when the visitor closed the login window and a login appears later', async () => {
       await render()
       await press('Log in')
-      await act(async () => privy.onLoginError?.())
+      await act(async () => privy.onLoginError?.(LOGIN_WINDOW_CLOSED))
       // Another tab logged in meanwhile.
       privy.authenticated = true
 
@@ -326,6 +352,18 @@ describe('the wallet export page', () => {
 
       expectEndedWithoutExport()
       expect(sessionStorage.getItem(LOGIN_STARTED_KEY)).toBeNull()
+    })
+
+    it('is ended when the window was closed after a wrong code and a login appears later', async () => {
+      await render()
+      await press('Log in')
+      await act(async () => privy.onLoginError?.(WRONG_CODE))
+      await act(async () => privy.onLoginError?.(LOGIN_WINDOW_CLOSED))
+      privy.authenticated = true
+
+      await render()
+
+      expectEndedWithoutExport()
     })
 
     it('is not used for a second export once it has shown one', async () => {
