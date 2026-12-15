@@ -52,6 +52,7 @@ const i18n = createI18n({
     en: {
       access_wallet: {
         social: { terms: 'By logging in I agree to the {terms} & {privacy}' },
+        sign_up: { or_connect_wallet: 'or connect wallet' },
       },
     },
   },
@@ -155,6 +156,94 @@ describe('AccessSignUp', () => {
       access.selectedChain = { type: 'SOLANA', name: 'SOLANA' }
 
       expect(passkeyBtn(mountSignUp()).exists()).toBe(false)
+    })
+  })
+
+  describe('how the screen is laid out', () => {
+    const el = (w: VueWrapper, testId: string) =>
+      w.get(`[data-testid="${testId}"]`).element
+    const loginCard = (w: VueWrapper) => el(w, 'google').closest('section')!
+    const walletCard = (w: VueWrapper) =>
+      el(w, 'wallet-row').closest('section')!
+    const terms = (w: VueWrapper) => el(w, 'terms-link').closest('p')!
+    const comesAfter = (later: Element, earlier: Element) =>
+      Boolean(
+        earlier.compareDocumentPosition(later) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      )
+
+    it('gives the wallets a card of their own, apart from Google and email', () => {
+      const w = mountSignUp()
+
+      expect(walletCard(w)).not.toBe(loginCard(w))
+      expect(comesAfter(walletCard(w), loginCard(w))).toBe(true)
+    })
+
+    it('puts "or connect wallet" between the two cards', () => {
+      const w = mountSignUp()
+      const or = w.get('[data-testid="or-connect-wallet"]')
+
+      expect(or.text()).toBe('or connect wallet')
+      expect(or.element.closest('section')).toBeNull()
+      expect(comesAfter(or.element, loginCard(w))).toBe(true)
+      expect(comesAfter(walletCard(w), or.element)).toBe(true)
+    })
+
+    it('has no "or connect wallet" where the wallets are all that is offered', () => {
+      access.selectedChain = { type: 'SOLANA', name: 'SOLANA' }
+
+      const w = mountSignUp()
+
+      expect(w.find('[data-testid="or-connect-wallet"]').exists()).toBe(false)
+    })
+
+    it('has no "or connect wallet" for someone who came to create a wallet', () => {
+      const w = mountSignUp({ createWallet: true })
+
+      expect(w.find('[data-testid="or-connect-wallet"]').exists()).toBe(false)
+    })
+
+    it('says who protects the login under the email field, in the login card', () => {
+      const w = mountSignUp()
+      const protectedBy = el(w, 'protected-by')
+
+      expect(loginCard(w).contains(protectedBy)).toBe(true)
+      expect(comesAfter(protectedBy, w.get('input[type="email"]').element)).toBe(
+        true,
+      )
+      expect(protectedBy.querySelector('img[alt="Privy"]')).not.toBeNull()
+    })
+
+    it('says it once, and not in the wallet card', () => {
+      const w = mountSignUp()
+
+      expect(w.findAll('img[alt="Privy"]')).toHaveLength(1)
+      expect(walletCard(w).querySelector('img[alt="Privy"]')).toBeNull()
+    })
+
+    it('keeps the terms at the very bottom, outside the cards', () => {
+      const w = mountSignUp()
+
+      expect(terms(w).closest('section')).toBeNull()
+      expect(w.element.lastElementChild).toBe(terms(w))
+    })
+
+    it('keeps the terms at the very bottom under the wallets to download', () => {
+      const w = mountSignUp({ createWallet: true })
+
+      expect(terms(w).closest('section')).toBeNull()
+      expect(w.element.lastElementChild).toBe(terms(w))
+      expect(comesAfter(terms(w), el(w, 'download-enkrypt'))).toBe(true)
+    })
+
+    // The terms are those of the Google / email login.
+    it('shows no terms where Google and email are not offered', () => {
+      access.selectedChain = { type: 'SOLANA', name: 'SOLANA' }
+
+      const w = mountSignUp()
+
+      expect(w.find('[data-testid="terms-link"]').exists()).toBe(false)
+      expect(w.find('img[alt="Privy"]').exists()).toBe(false)
     })
   })
 
