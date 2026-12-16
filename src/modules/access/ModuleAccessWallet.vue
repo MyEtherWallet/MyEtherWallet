@@ -175,6 +175,11 @@ watch(currentView, view => {
 })
 /** Its entry screens lead back to the chooser; the later ones do not. */
 const LOGIN_ENTRY_STATES = ['entry', 'existing_login']
+/**
+ * The login screens under the dialog's title: the entry screens, and the
+ * wait that comes before either of them, so the title does not come and go.
+ */
+const LOGIN_TITLED_STATES = ['entry', 'checking', 'existing_login']
 const backToChooser = computed(
   () =>
     inLoginFlow.value &&
@@ -379,7 +384,7 @@ const getTitle = computed(() => {
   // Only the first login screens carry a title; the later ones name
   // themselves in their content.
   if (inLoginFlow.value) {
-    return loginState.value === 'entry' || loginState.value === 'existing_login'
+    return LOGIN_TITLED_STATES.includes(loginState.value)
       ? t('access_wallet.social.title')
       : ''
   }

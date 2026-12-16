@@ -4,6 +4,7 @@ import { analytics } from '@/analytics'
 import { OnboardingEvent, type OnboardingPayload } from '@/analytics/events'
 import {
   CONNECTED_HOLD_MS,
+  EXISTING_LOGIN_CHECK_MS,
   GOOGLE_VERIFY_TIMEOUT_MS,
   RESEND_COOLDOWN_SECONDS,
   RETURN_TO_KEY,
@@ -63,7 +64,12 @@ const LOGGED_IN_WITHOUT_WALLET: OnboardingState[] = [
   'email.code.success',
   'passkey.connected',
 ]
-const IDLE_STATES: OnboardingState[] = ['entry', 'existing_login', 'done']
+const IDLE_STATES: OnboardingState[] = [
+  'entry',
+  'checking',
+  'existing_login',
+  'done',
+]
 const CODE_ENTRY_STATES: OnboardingState[] = ['email.code', 'email.code.error']
 const TOO_MANY_ATTEMPTS = /too_many|max_attempts|exceeded/
 /** Privy's answer to a code that is wrong or has expired. */
@@ -229,6 +235,13 @@ export const usePrivyOnboarding = () => {
    *   user is past "Continue as" by then and asked to sign up, so a login
    *   still valid in the tab is not offered again. It is left as it is: the
    *   next login ends it as it is completed (see the auth store).
+   *
+   * A tab that may hold a login shows neither screen until Privy has said
+   * whether that login is still valid (`checking`): the entry screen is not
+   * put up only to be replaced by "Continue as". A tab that holds none shows
+   * the entry screen at once. The wait is short of forever: past
+   * `EXISTING_LOGIN_CHECK_MS` the entry screen is shown and stays, whatever
+   * Privy answers later.
    */
   const enter = async ({
     offerExistingLogin = true,
@@ -241,9 +254,19 @@ export const usePrivyOnboarding = () => {
     // Google and email are not offered on a network that has no embedded
     // wallet, so neither is continuing with a login made through them.
     if (!walletChain()) return
-    const existing = await auth.findExistingLogin().catch(() => null)
-    // Only over the untouched entry screen: the user may have moved on.
-    if (token !== run || !existing || state.value !== 'entry') return
+    if (!auth.mayHoldLogin()) return
+    state.value = 'checking'
+    const existing = await Promise.race([
+      auth.findExistingLogin().catch(() => null),
+      wait(EXISTING_LOGIN_CHECK_MS).then(() => null),
+    ])
+    // Only while this wait is what is on screen: the modal may have been
+    // closed or opened again, or a reply from Google may have come in.
+    if (token !== run || state.value !== 'checking') return
+    if (!existing) {
+      state.value = 'entry'
+      return
+    }
     existingEmail.value = existing.email
     state.value = 'existing_login'
   }

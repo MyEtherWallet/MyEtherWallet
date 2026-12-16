@@ -5,6 +5,7 @@ import {
   OAUTH_STATE_KEY,
   startedOAuthState,
   tabHoldsPrivyData,
+  tabHoldsPrivyLogin,
   tabStorage,
 } from '@/providers/privy/tabStorage'
 
@@ -84,6 +85,51 @@ describe('tabHoldsPrivyData', () => {
 
     expect(tabHoldsPrivyData()).toBe(false)
   })
+})
+
+describe('tabHoldsPrivyLogin', () => {
+  beforeEach(() => sessionStorage.clear())
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each(['privy:token', 'privy:refresh_token'])(
+    'is true while the tab holds %s',
+    async key => {
+      await tabStorage.put(key, 'abc')
+
+      expect(tabHoldsPrivyLogin()).toBe(true)
+    },
+  )
+
+  it('is false for a tab Privy has only left other data in', async () => {
+    await tabStorage.put('privy:caid', 'c')
+
+    expect(tabHoldsPrivyLogin()).toBe(false)
+  })
+
+  it('is false for a tab that holds nothing', () => {
+    expect(tabHoldsPrivyLogin()).toBe(false)
+  })
+
+  it('is false, without throwing, when storage is blocked', () => {
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+
+    expect(tabHoldsPrivyLogin()).toBe(false)
+  })
+
+  // The names are the SDK's own and not part of its public API.
+  it.each(['privy:token', 'privy:refresh_token'])(
+    'goes by a name the installed SDK stores its tokens under: %s',
+    key => {
+      const sdk = readFileSync(
+        resolve('node_modules/@privy-io/js-sdk-core/dist/esm/index.mjs'),
+        'utf8',
+      )
+
+      expect(sdk).toContain(key)
+    },
+  )
 })
 
 describe('startedOAuthState', () => {

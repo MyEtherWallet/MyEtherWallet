@@ -2061,6 +2061,25 @@ describe('authStore', () => {
       expect(await useAuthStore().findExistingLogin()).toBeNull()
     })
 
+    describe('whether the tab may hold one, said at once and without Privy', () => {
+      it('may, while the tab holds a token', () => {
+        holdLogin(userWithWallet)
+
+        expect(useAuthStore().mayHoldLogin()).toBe(true)
+        expect(fake.privyReady).not.toHaveBeenCalled()
+      })
+
+      it('does not, in a tab that holds nothing', () => {
+        expect(useAuthStore().mayHoldLogin()).toBe(false)
+      })
+
+      it('does not, when the stored data is not a login', () => {
+        sessionStorage.setItem('privy:caid', '"c"')
+
+        expect(useAuthStore().mayHoldLogin()).toBe(false)
+      })
+    })
+
     it('adopts the login when the user chooses to continue with it', async () => {
       holdLogin(userWithWallet)
       const store = useAuthStore()
@@ -2144,6 +2163,15 @@ describe('authStore', () => {
         const { store, finish } = await logOutSlowly()
 
         expect(await store.findExistingLogin()).toBeNull()
+
+        await finish()
+      })
+
+      it('is not waited for either, its token still in the tab', async () => {
+        const { store, finish } = await logOutSlowly()
+        sessionStorage.setItem('privy:token', '"tok"')
+
+        expect(store.mayHoldLogin()).toBe(false)
 
         await finish()
       })

@@ -197,6 +197,12 @@ describe('ModuleAccessWallet header', () => {
     expect(w.findComponent({ name: 'PrivyFlow' }).exists()).toBe(true)
   })
 
+  it('keeps that title while a login the tab may hold is looked up', () => {
+    flow.state.value = 'checking'
+
+    expect(title(mountAt('sign_up'))).toBe('access_wallet.social.title')
+  })
+
   it('shows no title on the later login screens', () => {
     flow.state.value = 'google.verifying'
 

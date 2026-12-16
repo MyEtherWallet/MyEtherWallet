@@ -27,6 +27,7 @@ vi.mock('@/utils/navigateTo', () => ({ navigateTo: fake.navigateTo }))
 import { usePrivyOnboarding } from '@/modules/access/composables/usePrivyOnboarding'
 import {
   CONNECTED_HOLD_MS,
+  EXISTING_LOGIN_CHECK_MS,
   GOOGLE_VERIFY_TIMEOUT_MS,
   RESEND_COOLDOWN_SECONDS,
   RETURN_TO_KEY,
@@ -76,6 +77,7 @@ describe('usePrivyOnboarding', () => {
       hasWallet: false,
       isNew: false,
       error: null,
+      mayHoldLogin: vi.fn(() => true),
       findExistingLogin: vi.fn(async () => null),
       continueWithExistingLogin: vi.fn(async () => undefined),
       useDifferentAccount: vi.fn(async () => undefined),
@@ -128,6 +130,123 @@ describe('usePrivyOnboarding', () => {
 
       expect(flow.state.value).toBe('existing_login')
       expect(flow.existingEmail.value).toBe('ada@example.com')
+    })
+
+    // The entry screen is not shown and then replaced by "Continue as": the
+    // answer is waited for behind a screen of its own.
+    describe('while a login the tab may hold is looked up', () => {
+      it('shows neither the entry screen nor the prompt, then the prompt', async () => {
+        const lookup = deferred<{ email: string } | null>()
+        mocked('findExistingLogin').mockReturnValue(lookup.promise)
+
+        const entering = flow.enter()
+
+        expect(flow.state.value).toBe('checking')
+        lookup.resolve({ email: 'ada@example.com' })
+        await entering
+        expect(flow.state.value).toBe('existing_login')
+        expect(flow.existingEmail.value).toBe('ada@example.com')
+      })
+
+      it('shows the entry screen once the tab turns out to hold no login', async () => {
+        const lookup = deferred<{ email: string } | null>()
+        mocked('findExistingLogin').mockReturnValue(lookup.promise)
+
+        const entering = flow.enter()
+        lookup.resolve(null)
+        await entering
+
+        expect(flow.state.value).toBe('entry')
+      })
+
+      it('shows the entry screen when the login cannot be looked up', async () => {
+        mocked('findExistingLogin').mockRejectedValue(new Error('offline'))
+
+        await flow.enter()
+
+        expect(flow.state.value).toBe('entry')
+      })
+
+      it('shows the entry screen at once, with nothing looked up, when the tab holds no login', () => {
+        mocked('mayHoldLogin').mockReturnValue(false)
+
+        void flow.enter()
+
+        expect(flow.state.value).toBe('entry')
+        expect(fake.auth.findExistingLogin).not.toHaveBeenCalled()
+      })
+
+      it('stops waiting after a while and shows the entry screen, for good', async () => {
+        const lookup = deferred<{ email: string } | null>()
+        mocked('findExistingLogin').mockReturnValue(lookup.promise)
+
+        const entering = flow.enter()
+        await vi.advanceTimersByTimeAsync(EXISTING_LOGIN_CHECK_MS - 1)
+        expect(flow.state.value).toBe('checking')
+        await vi.advanceTimersByTimeAsync(1)
+        await entering
+        expect(flow.state.value).toBe('entry')
+
+        // The answer comes after all: the screen does not change under the user.
+        lookup.resolve({ email: 'ada@example.com' })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(flow.state.value).toBe('entry')
+      })
+
+      it('is not an abandoned login when the modal is closed meanwhile, and a late answer changes nothing', async () => {
+        const lookup = deferred<{ email: string } | null>()
+        mocked('findExistingLogin').mockReturnValue(lookup.promise)
+        const entering = flow.enter()
+
+        await flow.cancel()
+        lookup.resolve({ email: 'ada@example.com' })
+        await entering
+
+        expect(flow.state.value).toBe('entry')
+        expect(events()).not.toContain('Onboarding_Abandoned')
+        expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+      })
+
+      it('starts over when the view is opened again meanwhile', async () => {
+        const first = deferred<{ email: string } | null>()
+        mocked('findExistingLogin').mockReturnValueOnce(first.promise)
+        const entering = flow.enter()
+
+        mocked('findExistingLogin').mockResolvedValue({
+          email: 'ada@example.com',
+        })
+        await flow.enter()
+        first.resolve(null)
+        await entering
+
+        expect(flow.state.value).toBe('existing_login')
+      })
+
+      it('goes by the answer asked for last when the view was opened twice', async () => {
+        const first = deferred<{ email: string } | null>()
+        const second = deferred<{ email: string } | null>()
+        mocked('findExistingLogin')
+          .mockReturnValueOnce(first.promise)
+          .mockReturnValueOnce(second.promise)
+        const entered = flow.enter()
+        const enteredAgain = flow.enter()
+
+        first.resolve({ email: 'old@example.com' })
+        await entered
+        expect(flow.state.value).toBe('checking')
+
+        second.resolve(null)
+        await enteredAgain
+        expect(flow.state.value).toBe('entry')
+      })
+
+      it('has nowhere to go back to', () => {
+        mocked('findExistingLogin').mockReturnValue(deferred().promise)
+
+        void flow.enter()
+
+        expect(flow.backTarget.value).toBeNull()
+      })
     })
 
     // Reached from the wallet chooser's "Don't have a wallet? Sign Up": the

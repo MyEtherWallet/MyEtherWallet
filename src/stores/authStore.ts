@@ -25,6 +25,7 @@ import { phoneNumberOf } from '@/providers/privy/phoneNumber'
 import {
   startedOAuthState,
   tabHoldsPrivyData,
+  tabHoldsPrivyLogin,
 } from '@/providers/privy/tabStorage'
 import type { PrivySession, PrivyUser } from '@/providers/privy/user'
 import {
@@ -842,6 +843,15 @@ export const useAuthStore = defineStore('authStore', () => {
     return false
   }
 
+  /**
+   * Whether `findExistingLogin` could find a login, said at once and without
+   * Privy: the tab holds a login's tokens and no logout is under way. "No" is
+   * certain. "Yes" is for Privy to confirm, so a screen can wait for that
+   * answer and not show something else in the meantime.
+   */
+  const mayHoldLogin = (): boolean =>
+    logoutsInFlight === 0 && tabHoldsPrivyLogin()
+
   /** The email of a login still valid in this tab, to offer "Continue as". */
   const findExistingLogin = async (): Promise<{
     email: string | undefined
@@ -1191,6 +1201,7 @@ export const useAuthStore = defineStore('authStore', () => {
     loginWithPasskey,
     provisionWallet,
     resumeWallet,
+    mayHoldLogin,
     findExistingLogin,
     continueWithExistingLogin,
     useDifferentAccount,

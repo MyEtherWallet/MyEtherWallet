@@ -6,6 +6,18 @@
     @sign-up="onSignUp"
   />
 
+  <!-- Provisional: design has drawn no wait here. The tab may hold a login
+       and Privy is being asked about it: neither the entry screen nor the
+       prompt below is shown until it has answered, so one does not flash
+       before the other. As tall as the prompt, the usual outcome. -->
+  <div
+    v-else-if="state === 'checking'"
+    data-testid="checking-login"
+    class="flex min-h-80 items-center justify-center"
+  >
+    <AppSpinner :size="24" />
+  </div>
+
   <!-- Provisional: design has not delivered this prompt yet. -->
   <PrivyScreen
     v-else-if="state === 'existing_login'"
@@ -191,7 +203,7 @@
 // The Google / email / passkey login flow inside the connect modal's sign-up
 // view (MEW-2289). One screen per state of usePrivyOnboarding; the entry
 // screen is the existing AccessSignUp.
-import { computed, onMounted } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import AppBaseButton from '@/components/AppBaseButton.vue'
@@ -241,7 +253,9 @@ const {
 } = usePrivyOnboarding()
 
 // Someone who asked to sign up from the chooser is not asked "Continue as".
-onMounted(() => void enter({ offerExistingLogin: !props.createWallet }))
+// Started before the first render, so that a view that begins by looking a
+// login up never puts the entry screen up first.
+void enter({ offerExistingLogin: !props.createWallet })
 
 /**
  * The page under the modal, without the modal's own query keys: where the

@@ -46,12 +46,14 @@ vi.mock('vue-router', async orig => ({
     }),
   }),
 }))
+const entryMounted = vi.hoisted(() => vi.fn())
 // The entry screen has its own spec; here it only needs to emit.
 vi.mock('@/modules/access/components/AccessSignUp.vue', () => ({
   default: {
     name: 'AccessSignUp',
     props: ['emailError', 'createWallet'],
     emits: ['sign-up'],
+    mounted: entryMounted,
     template: '<div data-testid="entry">{{ emailError }}</div>',
   },
 }))
@@ -118,6 +120,25 @@ describe('PrivyFlow', () => {
     expect(flow.enter).toHaveBeenCalledExactlyOnceWith({
       offerExistingLogin: true,
     })
+  })
+
+  it('waits, with neither the entry screen nor the prompt, while a login is looked up', () => {
+    const w = mountFlow('checking')
+
+    expect(w.find('[data-testid="checking-login"]').exists()).toBe(true)
+    expect(w.find('[data-testid="entry"]').exists()).toBe(false)
+    expect(w.find('[data-testid="continue-as"]').exists()).toBe(false)
+  })
+
+  it('never puts the entry screen up first when the flow starts by looking a login up', () => {
+    flow.enter.mockImplementationOnce(() => {
+      flow.state.value = 'checking'
+    })
+
+    const w = mountFlow('entry')
+
+    expect(entryMounted).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="checking-login"]').exists()).toBe(true)
   })
 
   // "Don't have a wallet? Sign Up" on the wallet chooser: the user is past
