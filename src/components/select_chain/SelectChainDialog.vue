@@ -4,9 +4,13 @@
     v-if="isLoadedChains"
     v-model="openDialog"
     :title="$t('select_chain.title')"
+    class="h-[calc(70vh+--spacing(20))] sm:h-[580px]"
   >
+    <!-- The panel carries the height (the list's 70vh / 500px plus the 80px
+         header) so this list, the only scroller, shrinks with it when the
+         on-screen keyboard leaves less room. -->
     <div
-      class="relative h-[70vh] sm:h-[500px] px-4 sm:px-6 pb-6 overflow-y-auto mew-scrollbar"
+      class="relative h-full px-4 sm:px-6 pb-6 overflow-y-auto overscroll-contain mew-scrollbar"
     >
       <!-- Search -->
       <div class="sticky top-0 bg-white z-20">

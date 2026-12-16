@@ -1,8 +1,13 @@
 <template>
   <Teleport to="#app">
+    <!-- The fade starts at 5%, not 0: the first control is focused on the
+         fade's first frame, and WebKit on iOS treats a field focused inside a
+         fully transparent container (under 1% opacity) as a hidden editable.
+         From then on a drag on a list in the modal scrolls the page behind
+         it instead, for as long as the on-screen keyboard is up. -->
     <Transition
       appear
-      enter-from-class="opacity-0"
+      enter-from-class="opacity-5"
       enter-active-class="transition-opacity duration-300 ease-out"
       leave-active-class="transition-opacity duration-100 ease-in"
       leave-to-class="opacity-0"
@@ -11,8 +16,9 @@
     >
       <div
         v-if="isOpen"
-        class="fixed inset-0 flex items-center justify-center bg-black/40 p-4 overscroll-none"
-        :style="{ zIndex }"
+        ref="backdrop"
+        class="fixed inset-0 flex justify-center bg-black/40 px-4 pt-4 pb-[calc(--spacing(4)+var(--modal-keyboard-inset))] overscroll-none"
+        :style="{ zIndex, '--modal-keyboard-inset': `${keyboardInset}px` }"
         @click.self="onBackdrop"
       >
         <div
@@ -25,7 +31,7 @@
             hasDefaultHeader ? undefined : ariaLabel || title || undefined
           "
           tabindex="-1"
-          class="app-modal-panel relative flex max-h-full flex-col overflow-hidden rounded-20 outline-none"
+          class="app-modal-panel relative my-auto flex max-h-full flex-col overflow-hidden rounded-20 outline-none"
           @keydown.esc="onEsc"
           @keydown.tab="onTab"
         >
@@ -73,7 +79,10 @@
             </slot>
           </header>
 
-          <div ref="body" class="mew-scrollbar min-h-0 flex-1 overflow-y-auto">
+          <div
+            ref="body"
+            class="mew-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          >
             <slot />
           </div>
 
@@ -165,6 +174,7 @@ import {
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
+import { useEventListener } from '@vueuse/core'
 import AppBaseButton from '@/components/AppBaseButton.vue'
 import AppBtnGroup from '@/components/AppBtnGroup.vue'
 import AppBtnIcon from '@/components/AppBtnIcon.vue'
@@ -224,6 +234,7 @@ const slots = useSlots()
 const dialogStore = useDialogStore()
 const { pushAreaHidden, popAreaHidden } = dialogStore
 const { isAreaHidden } = storeToRefs(dialogStore)
+const backdrop = useTemplateRef<HTMLElement>('backdrop')
 const panel = useTemplateRef<HTMLElement>('panel')
 const body = useTemplateRef<HTMLElement>('body')
 const titleId = useId()
@@ -310,6 +321,42 @@ const syncAreaHidden = (open: boolean) => {
   }
 }
 
+// The on-screen keyboard shrinks only the visual viewport (iOS, and Android
+// Chrome since 108); `fixed inset-0`, vh and dvh all keep measuring the layout
+// viewport, so the lower part of the panel would sit behind the keyboard. The
+// backdrop pads its bottom in by the covered height and the panel lays out in
+// what is left; the dim layer still covers the page. Height is all this
+// follows: the page itself is held in place by the scroll lock (dialogStore),
+// so the visible area always starts at the top of the backdrop.
+const keyboardInset = ref(0)
+const syncKeyboardInset = () => {
+  const viewport = window.visualViewport
+  const layoutHeight = backdrop.value?.offsetHeight
+  // Pinch zoom shrinks the visual viewport too; follow it only at 1:1.
+  const isZoomed = !!viewport && Math.abs(viewport.scale - 1) > 0.01
+  keyboardInset.value =
+    viewport && layoutHeight && !isZoomed
+      ? Math.max(0, Math.round(layoutHeight - viewport.height))
+      : 0
+}
+// Keyboard in or out, rotation.
+useEventListener(
+  () => (isOpen.value ? window.visualViewport : null),
+  'resize',
+  syncKeyboardInset,
+)
+// The panel just changed height under the user's caret: keep the field being
+// typed in on screen, as a browser does when the keyboard resizes the page.
+watch(
+  keyboardInset,
+  () => {
+    const active = document.activeElement
+    if (active && body.value?.contains(active))
+      active.scrollIntoView({ block: 'nearest' })
+  },
+  { flush: 'post' },
+)
+
 let opener: HTMLElement | null = null
 
 watch(
@@ -319,6 +366,8 @@ watch(
     if (open) {
       opener = document.activeElement as HTMLElement | null
       await nextTick()
+      // A keyboard may already be up, e.g. a picker opened from a focused field.
+      syncKeyboardInset()
       // First control in the content, else the panel: never the close button
       // or a footer action, so Enter can't confirm a destructive step.
       const first = props.autofocus ? focusables(body.value)[0] : undefined

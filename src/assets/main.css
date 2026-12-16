@@ -1090,6 +1090,17 @@ html {
 }
 
 /**
+* A panel or drawer that covers the page or dims it (data-covers-page). iOS
+* rubber-bands the whole page for a drag that nothing in the panel takes: the
+* page slides up under the status bar, where no fixed element can cover it,
+* and a pull down reloads it. `overscroll-behavior` on the panel itself does
+* nothing in Safari unless the panel has something to scroll.
+*/
+html:has([data-covers-page]) {
+  overscroll-behavior: none;
+}
+
+/**
 * Hide scrollbar
 */
 .no-scrollbar::-webkit-scrollbar,
