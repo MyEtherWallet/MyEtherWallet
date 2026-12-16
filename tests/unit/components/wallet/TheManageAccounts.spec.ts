@@ -34,7 +34,8 @@ vi.mock('@/composables/useAccountBalances', () => ({ BALANCE_TTL_MS: 75000, useA
 vi.mock('@/stores/walletStore', () => ({ useWalletStore: () => walletStore }))
 vi.mock('@/stores/providerStore', () => ({ useProviderStore: () => ({ providers: [] }) }))
 // The trigger pill reads the login email; the real store reaches the wallet configs (ledger).
-vi.mock('@/stores/authStore', () => ({ useAuthStore: () => ({ email: ref(null) }) }))
+const endLoginFor = vi.fn(async () => undefined)
+vi.mock('@/stores/authStore', () => ({ useAuthStore: () => ({ email: ref(null), endLoginFor }) }))
 vi.mock('@/stores/accessStore', () => ({ useAccessStore: () => ({ connectAddressInfo: ref(null), closeAccessDialog: vi.fn(), clearConnectAddressInfo: vi.fn() }) }))
 // Mock the module to cut the useConnectWallet → wagmi/ledger import chain.
 vi.mock('@/components/core_layouts/wallet/ManageAccountsConnectAddressView.vue', () => ({ default: { name: 'ManageAccountsConnectAddressView', template: '<div />' } }))
@@ -138,6 +139,23 @@ describe('TheManageAccounts', () => {
     await w.get('[data-test="card-disconnect"]').trigger('click')
     expect(walletStore.disconnectWallet).toHaveBeenCalledTimes(1)
     // Popup stays open (no close emitted) so the user stays in the manage-accounts context.
+    expect(w.emitted('update:openDialog')).toBeUndefined()
+  })
+
+  it('disconnects the wallet in use when the row of the active address emits disconnect', async () => {
+    const w = factory()
+    const rows = w.findAllComponents({ name: 'ManageAccountsRow' })
+    rows.find(r => r.props('account').id === 'EVM:0x1')!.vm.$emit('disconnect')
+    expect(walletStore.disconnectWallet).toHaveBeenCalledTimes(1)
+    expect(endLoginFor).not.toHaveBeenCalled()
+  })
+
+  it('ends the login of a connected address that is not the one in view, and leaves the wallet in use alone', async () => {
+    const w = factory()
+    const rows = w.findAllComponents({ name: 'ManageAccountsRow' })
+    rows.find(r => r.props('account').id === 'EVM:0x2')!.vm.$emit('disconnect')
+    expect(endLoginFor).toHaveBeenCalledWith('0x2')
+    expect(walletStore.disconnectWallet).not.toHaveBeenCalled()
     expect(w.emitted('update:openDialog')).toBeUndefined()
   })
 

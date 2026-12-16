@@ -35,6 +35,7 @@ import {
 import { WalletType, type HexPrefixedString } from '@/providers/types'
 import { ROUTES_AUTH } from '@/router/routeNames'
 import { useChainsStore } from '@/stores/chainsStore'
+import { usePrivyWalletsStore } from '@/stores/privyWalletsStore'
 import { useWalletCheckStore } from '@/stores/walletCheckStore'
 import { useWalletStore } from '@/stores/walletStore'
 import {
@@ -201,6 +202,10 @@ const errorCode = (error: unknown): string => {
  * the tab closes, so the user can be asked whether to continue with it; it is
  * never reused without that. The connect modal is a pure consumer of this
  * store.
+ *
+ * Until the page is reloaded the login also keeps the wallets it connected
+ * (see `usePrivyWalletsStore`): viewing another saved address does not turn a
+ * Privy wallet watch-only, and picking its address again gives it back.
  */
 export const useAuthStore = defineStore('authStore', () => {
   const status = ref<AuthStatus>('anonymous')
@@ -261,6 +266,7 @@ export const useAuthStore = defineStore('authStore', () => {
 
   const reset = (): void => {
     loginEpoch += 1
+    usePrivyWalletsStore().clear()
     status.value = 'anonymous'
     user.value = null
     email.value = null
@@ -801,7 +807,40 @@ export const useAuthStore = defineStore('authStore', () => {
       }
       walletAddress.value = address
       hasWallet.value = true
+      // Kept for as long as the login lasts (see `resumeWallet`).
+      usePrivyWalletsStore().keep(address, wallet)
     }).catch(suspectWalletFrame)
+
+  /**
+   * A saved address is picked again: make the wallet this login connected
+   * for it the wallet in use, on the network the user is now on. It is the
+   * same wallet as before another address was viewed, so Privy is not asked
+   * anything and nothing is asked of the user.
+   *
+   * Resolves whether that wallet is now the one in use. It is not when the
+   * login holds no wallet for the address, on a network the Privy wallet is
+   * not offered on, and when the login ended while the wallet store was
+   * taking the wallet: the address is then left watch-only.
+   */
+  const resumeWallet = async (
+    address: string,
+    chain: PrivyNetwork | null | undefined,
+  ): Promise<boolean> => {
+    const wallet = usePrivyWalletsStore().walletOf(address)
+    if (!wallet || !privyWalletOffered(chain)) return false
+    const epoch = loginEpoch
+    if (chain.type === 'EVM' && chain.chainID) {
+      wallet.updateChainId(chain.chainID)
+    }
+    const walletStore = useWalletStore()
+    await walletStore.setWallet(wallet, WALLET_NAME, WalletConfigType.SOFTWARE)
+    if (epoch === loginEpoch) return true
+    // A signing wallet must not outlive its login (see `provisionWallet`).
+    if (toRaw(walletStore.wallet) === wallet) {
+      await walletStore.setWatchOnlyIfExist()
+    }
+    return false
+  }
 
   /** The email of a login still valid in this tab, to offer "Continue as". */
   const findExistingLogin = async (): Promise<{
@@ -835,8 +874,14 @@ export const useAuthStore = defineStore('authStore', () => {
    * login for another Privy account is left alone, and a tab that has not
    * used Privy answers without loading the SDK. When the login's addresses
    * cannot be read, it is ended: deleting must not leave a login behind.
+   *
+   * An address whose wallet this login holds is the login's own without
+   * asking Privy, which may no longer answer for a login that has run out.
+   * This is also how such an address is disconnected from the address list
+   * while another address is the one in view.
    */
   const endLoginFor = async (address: string): Promise<void> => {
+    if (usePrivyWalletsStore().holds(address)) return dropLogin()
     const login = await liveLogin()
     if (!login) return
     const owned = [
@@ -1145,6 +1190,7 @@ export const useAuthStore = defineStore('authStore', () => {
     loginWithEmailCode,
     loginWithPasskey,
     provisionWallet,
+    resumeWallet,
     findExistingLogin,
     continueWithExistingLogin,
     useDifferentAccount,

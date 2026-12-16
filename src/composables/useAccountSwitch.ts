@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { useWalletStore } from '@/stores/walletStore'
 import { useChainsStore } from '@/stores/chainsStore'
 import { useGlobalStore } from '@/stores/globalStore'
@@ -61,7 +62,16 @@ export function useAccountSwitch() {
     const chain = chainsStore.selectedChain as Chain | undefined
     if (!chain) return
 
-    // Selecting a row only VIEWS the address (read-only) and updates the active card —
+    // A Privy address whose login still holds its wallet gets that signing
+    // wallet back: viewing another address did not disconnect it. The wallet
+    // store answers a change of network type (just above) with a watch-only
+    // wallet of its own, a tick later; the signing wallet is asked for after
+    // that, so that it is the one that stays.
+    if (account.providerType === WalletType.PRIVY) {
+      await nextTick()
+      if (await useAuthStore().resumeWallet(account.address, chain)) return
+    }
+    // Selecting any other row only VIEWS the address (read-only) and updates the active card —
     // it never launches the connect/unlock flow. Only the card's "Connect address"
     // button triggers connecting (handled separately via useAddAccount).
     await activateReadOnly(

@@ -108,7 +108,7 @@
                     @paper="onPaper(activeAccount)"
                     @phrase="onPhrase"
                     @explorer="openExplorer(activeAccount)"
-                    @disconnect="onDisconnect"
+                    @disconnect="onDisconnect()"
                     @delete="onDeleteRequest(activeAccount)"
                     @connect="onConnect"
                   />
@@ -192,7 +192,7 @@
                               @paper="onPaper(acc)"
                               @phrase="onPhrase"
                               @explorer="openExplorer(acc)"
-                              @disconnect="onDisconnect"
+                              @disconnect="onDisconnect(acc)"
                               @delete="onDeleteRequest(acc)"
                             />
                           </transition-group>
@@ -376,6 +376,7 @@ import { useAppLayoutStore } from '@/stores/appLayoutStore'
 import ManageAccountsRenameModal from '@/components/core_layouts/wallet/ManageAccountsRenameModal.vue'
 import ManageAccountsDeleteModal from '@/components/core_layouts/wallet/ManageAccountsDeleteModal.vue'
 import ExpandTransition from '@/components/transitions/ExpandTransition.vue'
+import { useAuthStore } from '@/stores/authStore'
 import { useWatchOnlyStore } from '@/stores/watchOnlyStore'
 import { useDetectedAddress } from '@/composables/useDetectedAddress'
 import { useAccountSwitch } from '@/composables/useAccountSwitch'
@@ -799,7 +800,8 @@ const onSelect = (acc: SavedAccount): void => {
   // Show the skeleton immediately so the newly-selected card never flashes the
   // previously-active address's balance before walletStore refetches.
   walletStore.setIsLoadingBalances(true)
-  // View the address (read-only) and update the active card; keep the popup open.
+  // View the address (read-only; a Privy address still logged in comes back
+  // as its signing wallet) and update the active card; keep the popup open.
   void switchTo(acc)
 }
 // Delete opens a confirmation modal (Figma 8304-7964): close the popup, then open
@@ -816,9 +818,19 @@ const onDeleteConfirm = async (): Promise<void> => {
   await deleteAccount(acc)
   void analytics.trackMultiAddressEvent(MultiAddressEvent.DELETED)
 }
-const onDisconnect = (): void => {
+// `acc` is the row asked to disconnect; the card is always the active account.
+const onDisconnect = (acc?: SavedAccount): void => {
   // Keep the popup open so the user stays in the manage-accounts context.
-  walletStore.disconnectWallet()
+  if (!acc || isActive(acc)) {
+    walletStore.disconnectWallet()
+    return
+  }
+  // A connected address that is not the one in view is a Privy address whose
+  // login is still on: disconnecting it ends that login, and the wallet in
+  // use stays as it is.
+  void useAuthStore()
+    .endLoginFor(acc.address)
+    .catch(() => undefined)
 }
 // Rename opens a dedicated modal (Figma 7619-10566): close the popup, then open
 // the modal for the chosen account. Saving applies the rename.
@@ -876,9 +888,10 @@ const onPaper = (acc: SavedAccount): void => {
   openPaperWallet.value = true
 }
 // "View Recovery Phrase" is offered where Settings offers its Recovery Phrase
-// row: to the connected Privy wallet. Only the connected address is a
-// 'signing' account, so its row has it, and the card while it shows that
-// address.
+// row: to the connected Privy wallet. While it is the wallet in use, its
+// address is a 'signing' account, so its row has it, and the card while it
+// shows that address. So has another address of the same login that is
+// still connected: the phrase is the login's, and holds both.
 const canViewPhrase = (acc: SavedAccount): boolean =>
   isPrivyConnected.value && acc.kind === 'signing'
 // It runs the flow Settings has: close the popup, then open Settings on its

@@ -9,6 +9,7 @@ import {
   type WalletConfig,
 } from '@/modules/access/common/walletConfigs'
 import type { Chain, ChainType } from '@/mew_api/types'
+import { usePrivyWalletsStore } from '@/stores/privyWalletsStore'
 import {
   buildId,
   canAdd,
@@ -74,10 +75,13 @@ export const useWatchOnlyStore = defineStore('useWatchOnlyStore', () => {
         // Only the active account can be "connected" (signing). Every other saved
         // address is view-only, so a previously-connected address never keeps a
         // connected indicator after switching — at most one address is connected.
-        return view(
-          e,
-          isActive && !walletStore.isWatchOnly ? 'signing' : 'watchOnly',
-        )
+        // The exception is a Privy address whose login still holds its wallet:
+        // viewing another address does not end the login, and picking the
+        // address again gives the signing wallet back (see useAccountSwitch).
+        const isConnected = isActive
+          ? !walletStore.isWatchOnly
+          : usePrivyWalletsStore().holds(e.address)
+        return view(e, isConnected ? 'signing' : 'watchOnly')
       }),
   )
 

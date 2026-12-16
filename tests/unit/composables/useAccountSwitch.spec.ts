@@ -33,7 +33,10 @@ vi.mock('@/stores/chainsStore', () => ({ useChainsStore: () => chainsStore }))
 vi.mock('@/stores/accessStore', () => ({ useAccessStore: () => accessStore }))
 vi.mock('@/stores/globalStore', () => ({ useGlobalStore: () => globalStore }))
 vi.mock('@/stores/toastStore', () => ({ useToastStore: () => toastStore }))
-const authStore = { endLoginFor: vi.fn(async () => undefined) }
+const authStore = {
+  endLoginFor: vi.fn(async () => undefined),
+  resumeWallet: vi.fn(async () => false),
+}
 vi.mock('@/stores/authStore', () => ({ useAuthStore: () => authStore }))
 vi.mock('@/modules/access/common/walletConfigs', () => ({ walletConfigs: {} }))
 vi.mock('@/providers/common/watchOnlyWallet', () => ({
@@ -134,6 +137,28 @@ describe('useAccountSwitch', () => {
     await useAccountSwitch().deleteAccount(acc({ id: 'EVM:0xother', address: '0xother' }))
 
     expect(authStore.endLoginFor).not.toHaveBeenCalled()
+  })
+
+  it('a Privy account whose login still holds its wallet gets that wallet back, not a watch-only one', async () => {
+    authStore.resumeWallet.mockResolvedValueOnce(true)
+    await useAccountSwitch().switchTo(acc({ providerType: 'PRIVY' as any }))
+    expect(authStore.resumeWallet).toHaveBeenCalledWith('0xnew', chainsStore.selectedChain)
+    expect(walletStore.setWallet).not.toHaveBeenCalled()
+  })
+
+  it('a Privy account the login holds no wallet for is viewed watch-only like any other', async () => {
+    await useAccountSwitch().switchTo(acc({ providerType: 'PRIVY' as any }))
+    expect(authStore.resumeWallet).toHaveBeenCalledTimes(1)
+    expect(walletStore.setWallet).toHaveBeenCalledTimes(1)
+    expect((walletStore.setWallet.mock.calls[0] as any[])[0]).toMatchObject({ a: '0xnew' })
+  })
+
+  it('an account of any other wallet is viewed watch-only without the Privy login being asked', async () => {
+    authStore.resumeWallet.mockResolvedValue(true)
+    await useAccountSwitch().switchTo(acc({ providerType: 'INJECTED' as any }))
+    expect(authStore.resumeWallet).not.toHaveBeenCalled()
+    expect(walletStore.setWallet).toHaveBeenCalledTimes(1)
+    authStore.resumeWallet.mockResolvedValue(false)
   })
 
   it('deleteAccount disconnects when nothing remains', async () => {
