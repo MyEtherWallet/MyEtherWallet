@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reactive } from 'vue'
+import { reactive, ref, watch } from 'vue'
 
 const fake = vi.hoisted(() => ({
   auth: undefined as unknown as Record<string, unknown>,
@@ -1308,6 +1308,61 @@ describe('usePrivyOnboarding', () => {
         await flow.cancel()
 
         expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+      })
+
+      // Once the wallet is connected the flow closes the dialog itself, and
+      // the dialog tells the flow that it closed the moment it does (see
+      // ModuleAccessWallet). That is no login left without a wallet.
+      describe('when the flow closes the dialog itself, the wallet connected', () => {
+        let stopTelling: () => void = () => undefined
+        beforeEach(() => {
+          const dialogOpen = ref(true)
+          ;(
+            fake.access.closeAccessDialog as ReturnType<typeof vi.fn>
+          ).mockImplementation(() => {
+            dialogOpen.value = false
+          })
+          stopTelling = watch(dialogOpen, open => {
+            if (!open) void flow.cancel()
+          })
+        })
+        afterEach(() => stopTelling())
+
+        it('keeps the login that "Continue as" connected', async () => {
+          await offeredToContinue()
+
+          await flow.continueAsExisting()
+          await vi.runAllTimersAsync()
+
+          expect(fake.access.closeAccessDialog).toHaveBeenCalledTimes(1)
+          expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+          expect(events()).not.toContain('Onboarding_Abandoned')
+        })
+
+        it('keeps the login that "Try again" connected', async () => {
+          await walletErrorShown()
+
+          await flow.retry()
+          await vi.runAllTimersAsync()
+
+          expect(fake.access.closeAccessDialog).toHaveBeenCalledTimes(1)
+          expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
+        })
+
+        it('still drops a login closed on while "Continue as" is connecting it', async () => {
+          await offeredToContinue()
+          const connecting = deferred()
+          mocked('provisionWallet').mockReturnValue(connecting.promise)
+          const pending = flow.continueAsExisting()
+          await vi.advanceTimersByTimeAsync(0)
+
+          ;(fake.access.closeAccessDialog as () => void)()
+          await vi.advanceTimersByTimeAsync(0)
+          connecting.reject(new Error('The Privy login ended'))
+          await pending
+
+          expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
+        })
       })
 
       it('ends nothing when the modal is closed after "Try again" connected the wallet', async () => {

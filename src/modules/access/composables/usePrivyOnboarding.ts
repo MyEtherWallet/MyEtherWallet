@@ -164,6 +164,11 @@ export const usePrivyOnboarding = () => {
     auth.provisionWallet(walletChain() ?? undefined)
 
   const finish = (): void => {
+    // The wallet is connected, so the login is no longer one being connected.
+    // This comes before the dialog is closed below: the dialog tells the flow
+    // that it closed at once (`cancel`), and a login still marked would be
+    // dropped there, leaving the wallet just connected watch-only.
+    connectingLogin = false
     state.value = 'done'
     const chain = walletChain()
     if (chain) globalStore.setSelectedNetwork(chain.name)
