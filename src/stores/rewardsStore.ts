@@ -48,7 +48,11 @@ export type TradeRewardClaimResult =
   | { ok: true; duplicate?: boolean }
   | {
       ok: false
-      reason: ClaimFailReason | 'UNSUPPORTED_NETWORK' | 'REQUEST_FAILED'
+      reason:
+        | ClaimFailReason
+        | 'UNSUPPORTED_NETWORK'
+        | 'REQUEST_FAILED'
+        | 'BEFORE_CAMPAIGN'
       /** True when the claim may be retried later (transport / 5xx, or held back on our own estimate). */
       retryable: boolean
     }
@@ -121,6 +125,8 @@ const TRANSIENT_CLAIM_REASONS: readonly ClaimFailReason[] = [
 
 /** `usdValue` on a saved order is rounded to the cent, so the exact spend can be this much above it. */
 const SAVED_USD_ROUNDING = 0.005
+/** A saved order's time is cut to the second, so the order can be this much newer. */
+const SAVED_CREATED_AT_ROUNDING_MS = 1000
 /** Rules fetched this recently are current enough to hold a claim back on. */
 const RULES_FRESH_MS = MINUTE_MS
 
@@ -256,6 +262,11 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     activeRule.value?.type === 'HOLD_AND_TRADE' ? activeRule.value : null,
   )
   const campaignStartedAt = computed(() => activeRule.value?.startedAt ?? null)
+  /** The same moment as a timestamp; null while no rule is loaded, or if it cannot be read. */
+  const campaignStartedAtMs = computed(() => {
+    const ms = Date.parse(campaignStartedAt.value ?? '')
+    return Number.isNaN(ms) ? null : ms
+  })
 
   /**
    * Minimum trade (USD) straight from the active rule, null until the rules
@@ -695,6 +706,20 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
     fetchEligibility()
   }
 
+  /**
+   * When the order service says the order was created, in seconds: saved from
+   * a status answer, so a browser clock that was off cannot misdate the order.
+   * Null for an order saved without one, or with one that cannot be read.
+   */
+  const serverCreatedAt = (order: Pick<SavedTradeOrder, 'serverCreatedAt'>) => {
+    const { serverCreatedAt: seconds } = order
+    return typeof seconds === 'number' &&
+      Number.isFinite(seconds) &&
+      seconds > 0
+      ? seconds
+      : null
+  }
+
   /** Follow a requested claim until the backend settles it. */
   const rewardStatusPolls = new Map<string, ReturnType<typeof setInterval>>()
 
@@ -757,24 +782,44 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
         : { ok: true, duplicate: true }
     }
 
-    // A trade under the campaign minimum is not expected to earn, so the
-    // backend is not asked about it. That goes by our own estimate (the amount
-    // at the price shown when the order was placed), which is not the
-    // backend's figure, so it only holds the claim back: no verdict is saved
-    // on the order, and a later pass looks at it again. It is held back only:
+    // Two kinds of trade are not expected to earn, so the backend is not
+    // asked about them: one placed before the campaign started, and one under
+    // the campaign minimum. Both go by what we saved on the order (when it
+    // was placed, and the amount at the price shown then), which are not the
+    // backend's figures, so they only hold the claim back: no verdict is
+    // saved on the order, nothing is shown, and a later pass looks at it
+    // again. A claim is held back only:
     // - against the served rule, never the config fallback, and against
     //   current rules: the ones in memory may be hours old. If they cannot be
-    //   fetched the order is sent and the backend decides (`SPEND_TOO_LOW`).
-    // - when the estimate is under the minimum even at the top of its
-    //   rounding. An order saved without a USD value is sent as well.
+    //   fetched the order is sent and the backend decides.
+    // - when the saved figure is short even at the top of its rounding. An
+    //   order saved without a USD value is sent as well.
+    // - on the order service's creation time when a status answer brought
+    //   one, so a browser clock that is off cannot keep a real claim back.
+    //   An order saved as filled before that time was kept has only our own.
+    const isBeforeCampaign = () => {
+      const start = campaignStartedAtMs.value
+      if (start === null) return false
+      const placedAt = serverCreatedAt(order) ?? order.createdAt
+      return placedAt * 1000 + SAVED_CREATED_AT_ROUNDING_MS <= start
+    }
     const isUnderRuleMin = () => {
       const min = ruleMinSpendUsd.value
       if (min === null || order.usdValue == null) return false
       return BigNumber(order.usdValue).plus(SAVED_USD_ROUNDING).lte(min)
     }
-    if (ruleMinSpendUsd.value === null || isUnderRuleMin()) {
-      if ((await hasFreshRules()) && isUnderRuleMin())
-        return { ok: false, reason: 'SPEND_TOO_LOW', retryable: true }
+    if (
+      campaignStartedAtMs.value === null ||
+      ruleMinSpendUsd.value === null ||
+      isBeforeCampaign() ||
+      isUnderRuleMin()
+    ) {
+      if (await hasFreshRules()) {
+        if (isBeforeCampaign())
+          return { ok: false, reason: 'BEFORE_CAMPAIGN', retryable: false }
+        if (isUnderRuleMin())
+          return { ok: false, reason: 'SPEND_TOO_LOW', retryable: true }
+      }
     }
 
     const network = rewardsNetworkForChain(order.chainId)
@@ -894,11 +939,18 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
   /**
    * Claim for filled orders that never got one — an order can fill while the
    * app is closed, or a claim can fail on a flaky connection. Bounded to
-   * recent orders so stale history is not re-submitted on every load.
+   * recent orders so stale history is not re-submitted on every load, and
+   * `claimTradeReward` leaves out the ones placed before the campaign started.
    *
    * A claim already `requested` is included too: switching wallets stops its
    * status poll, and `claimTradeReward` only resumes that poll for it (never
    * re-posts), so the payout is still noticed when the maker is selected again.
+   *
+   * An order is recent when either of its times is: the order service's, or
+   * the one this browser saved. The cutoff is this browser's clock, so the
+   * saved time is the like-for-like one while that clock is steadily off; the
+   * order service's keeps an order in that was saved under a clock which has
+   * been put right since.
    */
   const claimUnclaimedFilledOrders = async (address: string) => {
     if (!isRewardsApiOn()) return
@@ -909,7 +961,7 @@ export const useRewardsStore = defineStore('rewardsStore', () => {
       .filter(
         o =>
           o.status === 'filled' &&
-          o.createdAt * 1000 >= cutoff &&
+          Math.max(o.createdAt, serverCreatedAt(o) ?? 0) * 1000 >= cutoff &&
           (!o.tradeRewardClaim ||
             o.tradeRewardClaim.status === 'failed' ||
             o.tradeRewardClaim.status === 'requested'),

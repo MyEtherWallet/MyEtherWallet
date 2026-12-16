@@ -22,6 +22,7 @@ const isRoundTwoActive = ref(false)
 const activeHoldDuration = ref<RwaDuration>({ amount: 14, unit: 'days' })
 const activeHoldDurationLabel = ref('14 days')
 const isCampaignVisible = ref(true)
+const isCampaignListed = ref(true)
 const rewardAmountLabel = ref<string | null>('10 USDC')
 const totalRewardAmountLabel = ref<string | null>('25 USDC')
 const openModal = vi.fn()
@@ -44,6 +45,7 @@ vi.mock('@/stores/holdingsStore', async () => {
       activeHoldDuration,
       activeHoldDurationLabel,
       isCampaignVisible,
+      isCampaignListed,
       rewardAmountLabel,
       totalRewardAmountLabel,
       openModal,
@@ -173,6 +175,7 @@ describe('RwaRewardsSection — hold card', () => {
     activeHoldDuration.value = { amount: 14, unit: 'days' }
     activeHoldDurationLabel.value = '14 days'
     isCampaignVisible.value = true
+    isCampaignListed.value = true
     rewardAmountLabel.value = '10 USDC'
     totalRewardAmountLabel.value = '25 USDC'
     isWatchOnly.value = false
@@ -224,10 +227,44 @@ describe('RwaRewardsSection — hold card', () => {
     expect(text).not.toContain('more day')
   })
 
-  // The hold card joins the row when the season starts. The row keeps its
-  // size, so only the card's arrival says there is now more to scroll to.
+  // Listed, but the season has not started (or nothing is known of it yet):
+  // the store reports no season to show and no trade to register.
+  describe('before the season starts', () => {
+    beforeEach(() => {
+      isCampaignVisible.value = false
+      canRegisterTrade.value = false
+      canEarnReward.value = false
+      canRetryTrade.value = false
+    })
+
+    it.each(['notStarted', 'default'] as const)(
+      'shows the offer with no badge and only "More info" (status %s)',
+      async storeStatus => {
+        status.value = storeStatus
+        const { card, text, cardStatus, buttons } = holdCard()
+
+        expect(cardStatus).toBe('ongoing')
+        expect(text).toContain('Hold and get rewarded')
+        expect(text).not.toMatch(/ended/i)
+        expect(card.findComponent(AppTag).exists()).toBe(false)
+        expect(buttons.map(b => b.text())).toEqual(['More info'])
+
+        await buttons[0]!.trigger('click')
+        expect(openModal).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('still tells a visitor the season refuses that they are not eligible', () => {
+      status.value = 'notEligible'
+
+      expect(holdCard().cardStatus).toBe('notEligible')
+    })
+  })
+
+  // The hold card joins the row when its campaign is listed. The row keeps
+  // its size, so only the card's arrival says there is now more to scroll to.
   it('measures the row again when the hold card joins it', async () => {
-    isCampaignVisible.value = false
+    isCampaignListed.value = false
     const section = mountSection()
     const track = section.get('.carousel-track').element
     Object.defineProperty(track, 'clientWidth', { value: 900 })
@@ -238,7 +275,7 @@ describe('RwaRewardsSection — hold card', () => {
       section.get<HTMLElement>('button[aria-label="Next"]').element
     expect(next().style.display).toBe('none')
 
-    isCampaignVisible.value = true
+    isCampaignListed.value = true
     await nextTick()
 
     expect(section.find(HOLD).exists()).toBe(true)
@@ -443,6 +480,7 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
     status.value = 'default'
     activeReward.value = null
     isCampaignVisible.value = true
+    isCampaignListed.value = true
   })
 
   afterEach(() => {
@@ -466,10 +504,9 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
     expect(cards()).toEqual(['buy_no_fees', 'hold'])
   })
 
-  // Not visible: the campaign is switched off, its season block has not
-  // arrived, or the season has not started.
-  it('drops the hold card while the hold campaign is not visible', () => {
-    isCampaignVisible.value = false
+  // Not listed: the campaign is switched off.
+  it('drops the hold card while the hold campaign is not listed', () => {
+    isCampaignListed.value = false
 
     expect(cards()).toEqual(['buy_no_fees', 'trade'])
   })
@@ -479,6 +516,7 @@ describe('RwaRewardsSection — a rewards program switched off', () => {
     configs.MEW_REWARDS_API_ENABLED = false
     configs.RWA_REWARDS_API_ENABLED = false
     isCampaignVisible.value = false
+    isCampaignListed.value = false
 
     const section = mountSection()
 

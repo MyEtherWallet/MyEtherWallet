@@ -105,8 +105,7 @@ describe('HomeOffers — a rewards program switched off', () => {
     ])
   })
 
-  // Not listed: the campaign is switched off, no answer is in yet, or the
-  // season has not started.
+  // Not listed: the campaign is switched off.
   it('drops the hold offer while the hold campaign is not listed', () => {
     isCampaignListed.value = false
 

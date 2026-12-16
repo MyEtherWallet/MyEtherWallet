@@ -1,7 +1,7 @@
 <template>
   <!-- Each rewards program has a switch in configs. A card shows only while
-       its program is on (the hold card: while its campaign is visible, which
-       also needs the season to have started); with both off the fees offer
+       its program is on (the hold card: while its campaign is listed, which
+       does not wait for the season to start); with both off the fees offer
        would stand here alone, and the portfolio's top card already shows it,
        so the section goes. -->
   <div
@@ -32,7 +32,7 @@
           @secondary="onTradeInfo"
         />
         <rwa-reward-card
-          v-if="isCampaignVisible"
+          v-if="isCampaignListed"
           class="flex-1 min-w-[440px] order-1"
           illustration="hold"
           campaign="hold"
@@ -142,6 +142,7 @@ const {
   qualificationAmount,
   isRoundTwoActive,
   isCampaignVisible,
+  isCampaignListed,
   activeHoldDuration,
   activeHoldDurationLabel,
   rewardAmountLabel,
@@ -184,10 +185,10 @@ const scrollPrev = () => {
 
 onMounted(updateScroll)
 useResizeObserver(track, updateScroll)
-// The hold card joins or leaves the row with the season. That changes what
-// there is to scroll without resizing the row itself, so it is measured again
-// once the card is in or out of the DOM.
-watch(isCampaignVisible, updateScroll, { flush: 'post' })
+// The hold card joins or leaves the row with its campaign's listing. That
+// changes what there is to scroll without resizing the row itself, so it is
+// measured again once the card is in or out of the DOM.
+watch(isCampaignListed, updateScroll, { flush: 'post' })
 
 const isTradeInfoOpen = ref(false)
 
@@ -238,6 +239,10 @@ const holdCardStatus = computed<
   if (status.value === 'campaignEnded') return 'ended'
   if (status.value === 'banned') return 'banned'
   if (status.value === 'notEligible') return 'notEligible'
+  // Listed before the season has started, or before anything is known of it:
+  // the plain offer, with no badge. Nothing has ended or filled up. No trade
+  // can be registered yet, so `canEarnReward` keeps the trade button away.
+  if (!isCampaignVisible.value) return 'ongoing'
   // The offer can be closed to new trades — surface why, rather than "ends in N days".
   if (!canRegisterTrade.value) return isCampaignEnded.value ? 'ended' : 'full'
   return 'ongoing'

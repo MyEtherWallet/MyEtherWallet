@@ -45,6 +45,11 @@ export interface SavedTradeOrder {
   toTokenIcon?: string
   toTokenAddress: string
   createdAt: number
+  /**
+   * When the order was created by the order service's clock, in seconds, once
+   * a status answer has brought it. `createdAt` is this browser's clock.
+   */
+  serverCreatedAt?: number
   duration: number
   fills: { txHash: string }[]
   finalToAmount?: string

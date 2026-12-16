@@ -20,6 +20,7 @@ const isCampaignFull = ref(false)
 const isUnderReview = ref(false)
 const isRegionBlocked = ref(false)
 const canRetryTrade = ref(true)
+const canEarnReward = ref(true)
 const isEntryUsed = ref(false)
 const qualificationAmount = ref('250')
 const isRoundTwoActive = ref(false)
@@ -50,6 +51,7 @@ vi.mock('@/stores/holdingsStore', async () => {
       isUnderReview,
       isRegionBlocked,
       canRetryTrade,
+      canEarnReward,
       isEntryUsed,
       qualificationAmount,
       isRoundTwoActive,
@@ -151,6 +153,7 @@ describe('RwaRewardModal', () => {
     isUnderReview.value = false
     isRegionBlocked.value = false
     canRetryTrade.value = true
+    canEarnReward.value = true
     isEntryUsed.value = false
     isRoundTwoActive.value = false
     round2Status.value = 'NOT_ELIGIBLE'
@@ -220,6 +223,7 @@ describe('RwaRewardModal', () => {
     // still open to other wallets, so there is no closed-season reason to give.
     it('invites no trade from a wallet that has used its entry', () => {
       isEntryUsed.value = true
+      canEarnReward.value = false
       canRetryTrade.value = false
       const modal = mountModal()
       expect(stepText(modal, 'trade')).toContain(
@@ -227,6 +231,35 @@ describe('RwaRewardModal', () => {
       )
       expect(modal.find('[data-test="rwa-modal-trade"]').exists()).toBe(false)
       expect(flat(modal)).not.toContain('Not eligible')
+    })
+
+    // The pop up can be opened before the server has said anything about the
+    // season, and before the season starts. The store reports the plain offer
+    // or "not started" then, with no entry used, and no buy that could earn.
+    it.each(['default', 'notStarted'] as const)(
+      'invites no trade while a buy could not earn the reward (status %s)',
+      storeStatus => {
+        status.value = storeStatus
+        canEarnReward.value = false
+        canRetryTrade.value = false
+        const modal = mountModal()
+        expect(stepText(modal, 'trade')).toContain(
+          'Make a qualifying trade of $250 or more',
+        )
+        expect(modal.find('[data-test="rwa-modal-trade"]').exists()).toBe(false)
+        expect(flat(modal)).not.toContain('Not eligible')
+      },
+    )
+
+    it('opens no trade when the reward stops being earnable before the click', async () => {
+      const modal = mountModal()
+      const cta = modal.get('[data-test="rwa-modal-trade"]')
+      canEarnReward.value = false
+
+      await cta.trigger('click')
+
+      expect(openPanel).not.toHaveBeenCalled()
+      expect(closeModal).not.toHaveBeenCalled()
     })
   })
 
