@@ -78,6 +78,7 @@ export const useWatchOnlyStore = defineStore('useWatchOnlyStore', () => {
         // The exception is a Privy address whose login still holds its wallet:
         // viewing another address does not end the login, and picking the
         // address again gives the signing wallet back (see useAccountSwitch).
+        // The login holds none once another signing wallet has connected.
         const isConnected = isActive
           ? !walletStore.isWatchOnly
           : usePrivyWalletsStore().holds(e.address)

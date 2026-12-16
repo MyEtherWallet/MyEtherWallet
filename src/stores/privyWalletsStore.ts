@@ -9,7 +9,10 @@ import type { WalletInterface } from '@/providers/common/walletInterface'
  * This is where a Privy wallet stays while another saved address is viewed,
  * so that it is still the login's signing wallet when its address is picked
  * again. The auth store puts a wallet here once it is connected and empties
- * this when the login ends; a reload starts with none.
+ * this when the login ends; a reload starts with none. The wallet store
+ * empties it too when a signing wallet that is not Privy's becomes the one in
+ * use: one wallet signs at a time, and the login is then in the tab with no
+ * wallet connected, as it is after a reload.
  *
  * Kept apart from the auth store so the saved-address list can ask it
  * without importing the login and everything that comes with it.
@@ -29,7 +32,10 @@ export const usePrivyWalletsStore = defineStore('privyWallets', () => {
     wallets.value = new Map(wallets.value).set(address.toLowerCase(), wallet)
   }
 
-  /** The login has ended: its wallets go with it. */
+  /**
+   * The login holds no wallet from here on: it has ended, or another wallet
+   * has become the signing one.
+   */
   const clear = (): void => {
     wallets.value = new Map()
   }

@@ -207,6 +207,8 @@ const errorCode = (error: unknown): string => {
  * Until the page is reloaded the login also keeps the wallets it connected
  * (see `usePrivyWalletsStore`): viewing another saved address does not turn a
  * Privy wallet watch-only, and picking its address again gives it back.
+ * Connecting another signing wallet does: the login then holds no wallet and
+ * stays in the tab, to be continued with from the connect modal.
  */
 export const useAuthStore = defineStore('authStore', () => {
   const status = ref<AuthStatus>('anonymous')

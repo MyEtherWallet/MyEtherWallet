@@ -13,6 +13,7 @@ import { storeToRefs } from 'pinia'
 import { formatUnits } from 'viem'
 import WatchOnlyWallet from '@/providers/common/watchOnlyWallet'
 import { useWatchOnlyStore } from './watchOnlyStore'
+import { usePrivyWalletsStore } from './privyWalletsStore'
 import { isAddressChainTypeMismatch } from '@/utils/addressUtils'
 import { useToastStore } from './toastStore'
 import { ToastType } from '@/types/notification'
@@ -162,6 +163,14 @@ export const useWalletStore = defineStore('walletStore', () => {
         analytics.setWalletStatus(WalletStatus.CONNECTED)
         userProperties.walletStatus = WalletStatus.CONNECTED
         Sentry.setTag('wallet_status', 'connected')
+        // One wallet signs at a time. A Privy login keeps its wallets while
+        // other addresses are only viewed; a signing wallet that is not one
+        // of them takes their place. The login itself is left in the tab, as
+        // after a reload: its address is watch-only until the user continues
+        // with that login.
+        if (newWallet.getWalletType() !== WalletType.PRIVY) {
+          usePrivyWalletsStore().clear()
+        }
       }
       wallet.value = newWallet
       setAddress()

@@ -41,9 +41,12 @@ vi.mock('@/modules/trade/composables', () => ({
 }))
 // The address screening is a network call in the app, and answers like one:
 // later. A wallet being connected is still on its way while it does.
+const screening = vi.hoisted(() => ({ refused: new Set<string>() }))
 vi.mock('@/modules/trade/providers/ondoHelpers', () => ({
-  checkAddressRestriction: () =>
-    new Promise(resolve => setTimeout(() => resolve(false), 30)),
+  checkAddressRestriction: (address: string) =>
+    new Promise(resolve =>
+      setTimeout(() => resolve(screening.refused.has(address)), 30),
+    ),
 }))
 vi.mock('@/analytics', () => ({
   analytics: new Proxy({}, { get: () => () => {} }),
@@ -110,6 +113,7 @@ import { useWatchOnlyStore } from '@/stores/watchOnlyStore'
 
 const ADDRESS = '0x1111111111111111111111111111111111111111'
 const OTHER = '0x2222222222222222222222222222222222222222'
+const EXTENSION = '0x3333333333333333333333333333333333333333'
 // A published example address (BIP-173).
 const BITCOIN_ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
 const ETHEREUM = {
@@ -417,5 +421,142 @@ describe('viewing another address while a Privy wallet is connected', () => {
     expect(wallets.wallet).toBeInstanceOf(WatchOnlyWallet)
     expect(wallets.isWatchOnly).toBe(true)
     expect(fake.privy.getAccessToken.mock.calls.length).toBe(asked)
+  })
+})
+
+/** A signing wallet that is not Privy's, as a browser extension's is. */
+const extensionWallet = () =>
+  ({
+    getAddress: async () => EXTENSION,
+    getWalletType: () => 'WAGMI',
+    getProvider: () => '',
+    getBalance: async () => ({ result: [] }),
+    disconnect: async () => true,
+    updateChainId: () => {},
+  }) as never
+/** Connect it, as the connect dialog does once the extension has answered. */
+const connectExtension = async (wallets: ReturnType<typeof useWalletStore>) => {
+  await wallets.setWallet(extensionWallet(), 'Enkrypt', 'extension' as never)
+  await wait(200)
+}
+
+// One wallet signs at a time. Another signing wallet taking over lets go of
+// the Privy wallet the way a reload does: its address is watch-only, and the
+// login stays in the tab to be continued with.
+describe('connecting another signing wallet while a Privy wallet is connected', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    sessionStorage.clear()
+    screening.refused.clear()
+  })
+
+  it('leaves the new wallet the only connected one in the list', async () => {
+    const { wallets, saved } = await connectPrivyWallet()
+
+    await connectExtension(wallets)
+
+    expect(wallets.walletAddress).toBe(EXTENSION)
+    expect(wallets.isWatchOnly).toBe(false)
+    expect(rowOf(saved, EXTENSION).kind).toBe('signing')
+    expect(rowOf(saved, ADDRESS).kind).toBe('watchOnly')
+  })
+
+  it('does the same when the Privy address was not the one in view', async () => {
+    const { wallets, saved } = await connectPrivyWallet()
+    await pick(saved, OTHER)
+    expect(rowOf(saved, ADDRESS).kind).toBe('signing')
+
+    await connectExtension(wallets)
+
+    expect(rowOf(saved, ADDRESS).kind).toBe('watchOnly')
+  })
+
+  it('does not log out of Privy', async () => {
+    const { auth, wallets } = await connectPrivyWallet()
+
+    await connectExtension(wallets)
+
+    expect(fake.privy.auth.logout).not.toHaveBeenCalled()
+    expect(auth.status).toBe('authenticated')
+    expect(sessionStorage.getItem('privy:token')).not.toBeNull()
+  })
+
+  it('only views the Privy address when it is picked after that', async () => {
+    const { wallets, saved } = await connectPrivyWallet()
+    await connectExtension(wallets)
+
+    await pick(saved, ADDRESS)
+
+    expect(wallets.walletAddress).toBe(ADDRESS)
+    expect(wallets.wallet).toBeInstanceOf(WatchOnlyWallet)
+    expect(wallets.isWatchOnly).toBe(true)
+    expect(rowOf(saved, ADDRESS).kind).toBe('watchOnly')
+  })
+
+  it('offers the login again, and continuing with it connects the Privy wallet in place of the other', async () => {
+    const { auth, wallets, saved } = await connectPrivyWallet()
+    await connectExtension(wallets)
+
+    expect(await auth.findExistingLogin()).toEqual({ email: 'ada@example.com' })
+    await auth.continueWithExistingLogin()
+    await auth.provisionWallet({ type: 'EVM', name: 'ETHEREUM', chainID: '1' })
+    await wait(200)
+
+    expect(wallets.walletAddress).toBe(ADDRESS)
+    expect(wallets.wallet).toBeInstanceOf(PrivyWallet)
+    expect(wallets.isWatchOnly).toBe(false)
+    expect(rowOf(saved, ADDRESS).kind).toBe('signing')
+    expect(rowOf(saved, EXTENSION).kind).toBe('watchOnly')
+  })
+
+  it('keeps the Privy wallet when the wallet that connects is another of a Privy login', async () => {
+    const { wallets, saved } = await connectPrivyWallet()
+    const second = '0x4444444444444444444444444444444444444444'
+
+    await wallets.setWallet(
+      new PrivyWallet({
+        provider: { request: async () => null },
+        address: second,
+        chainId: '1',
+        logout: async () => undefined,
+        loginLost: async () => false,
+      } as never),
+      'Privy',
+      'software' as never,
+    )
+    await wait(200)
+
+    expect(wallets.walletAddress).toBe(second)
+    expect(rowOf(saved, ADDRESS).kind).toBe('signing')
+  })
+
+  it('keeps the Privy wallet when the other wallet is refused', async () => {
+    const { wallets, saved } = await connectPrivyWallet()
+    await pick(saved, OTHER)
+    screening.refused.add(EXTENSION)
+
+    await connectExtension(wallets)
+
+    expect(wallets.walletAddress).toBe(OTHER)
+    expect(rowOf(saved, ADDRESS).kind).toBe('signing')
+  })
+
+  it('keeps the Privy wallet when the other wallet never becomes the one in use', async () => {
+    const { wallets, saved } = await connectPrivyWallet()
+
+    const connecting = wallets.setWallet(
+      extensionWallet(),
+      'Enkrypt',
+      'extension' as never,
+    )
+    // The wallet store is still screening the address: another address is
+    // picked, and that request is the one that counts.
+    await wait(5)
+    await pick(saved, OTHER)
+    await connecting
+
+    expect(wallets.walletAddress).toBe(OTHER)
+    expect(rowOf(saved, ADDRESS).kind).toBe('signing')
   })
 })
