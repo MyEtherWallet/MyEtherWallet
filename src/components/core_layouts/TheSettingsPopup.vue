@@ -231,7 +231,11 @@
                   <app-cell
                     size="small"
                     inset
-                    :title="$t('settings.recovery_phrase')"
+                    :title="
+                      exportNetwork === 'bitcoin'
+                        ? $t('settings.private_key')
+                        : $t('settings.recovery_phrase')
+                    "
                     @click="openPhrase"
                   >
                     <template #avatar>
@@ -329,6 +333,7 @@
               }"
             >
               <settings-phrase-acknowledge
+                :network="exportNetwork"
                 @back="view = 'main'"
                 @view="openExportPage"
               />
@@ -602,7 +607,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { ToastType } from '@/types/notification'
 import { loginMethodsOffered } from '@/providers/privy/accountOffer'
-import { walletExportLink } from '@/utils/walletExportLink'
+import { exportNetworkOf, walletExportLink } from '@/utils/walletExportLink'
 import { analytics } from '@/analytics'
 import { AccountSecurityEvent } from '@/analytics/events'
 import { getFiatIcon } from '@/utils/fiatIcons'
@@ -743,11 +748,13 @@ const logOut = () => {
   view.value = 'main'
 }
 
-// The recovery phrase of the connected Privy wallet. Settings never holds it:
-// Privy shows it, on the wallet export page, after the user has logged in
-// again there. Settings says what to know first and opens that page. The
-// account has one phrase: its Bitcoin wallet is derived from its Ethereum
-// wallet, so the row is there whichever of the two is connected.
+// The secret of the connected Privy wallet. Settings never holds it: Privy
+// shows it, on the wallet export page, after the user has logged in again
+// there. Settings says what to know first and opens that page. The account's
+// Ethereum wallet has a recovery phrase. Its Bitcoin wallet has a key of its
+// own, which the phrase does not hold: there the row is "Private Key", and
+// what follows speaks of a private key in WIF format.
+const exportNetwork = computed(() => exportNetworkOf(walletAddress.value))
 const openPhrase = () => {
   view.value = 'phrase-ack'
   void analytics.trackAccountSecurityEvent(

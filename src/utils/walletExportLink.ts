@@ -25,3 +25,18 @@ export const exportedWalletIn = (hash: string): string | null => {
   const named = new URLSearchParams(hash.replace(/^#/, '')).get(OPENED_FOR)
   return named && ADDRESS.test(named) ? named : null
 }
+
+/**
+ * The network whose wallet is exported. A Privy account has a wallet on each,
+ * and each has a secret of its own: the Ethereum wallet a recovery phrase, the
+ * Bitcoin wallet a private key that the phrase does not hold.
+ */
+export type ExportNetwork = 'ethereum' | 'bitcoin'
+
+/**
+ * The network of the wallet with this address. Settings and the export page
+ * both ask here, so the page exports what Settings said it would. No wallet
+ * is the page opened by its address alone, which exports the phrase.
+ */
+export const exportNetworkOf = (address?: string | null): ExportNetwork =>
+  !address || /^0x/i.test(address) ? 'ethereum' : 'bitcoin'

@@ -17,6 +17,10 @@ import type { PrivyUser } from './user'
  * every other Bitcoin wallet, and `PrivyBitcoinWallet` does the signing work
  * in between.
  *
+ * The wallet has a key of its own. The login's recovery phrase is the
+ * Ethereum wallet's and does not hold it: the Bitcoin wallet is taken out of
+ * Privy as a private key, on the wallet export page.
+ *
  * Reach this module through a dynamic `import()` only, like every module that
  * loads the Privy SDK.
  */
@@ -58,13 +62,17 @@ export const embeddedBitcoinWallet = (
  * answers a second create that carries the same key with the wallet it
  * already made. The SDK's own key maker knows Ethereum and Solana only, so
  * this one is built the same way under a name of its own.
+ *
+ * Privy also answers a create it refused with that refusal again, for a day,
+ * under the same key. So the name changes with the request: `auto-btc-segwit`
+ * was the key of the creates that asked for a derived wallet, all refused.
  */
 export const bitcoinWalletIdempotencyKey = async (
   user: PrivyUser,
 ): Promise<string> => {
   const digest = await crypto.subtle.digest(
     'SHA-256',
-    new TextEncoder().encode(`${user.id}-auto-btc-segwit`),
+    new TextEncoder().encode(`${user.id}-auto-btc-segwit-own-key`),
   )
   return toHex(new Uint8Array(digest)).slice(2)
 }
@@ -73,22 +81,16 @@ export const bitcoinWalletIdempotencyKey = async (
  * Have Privy create the user's Bitcoin wallet. The wallet shows up among the
  * user's linked accounts: ask Privy for the user again to read it.
  *
- * The wallet is derived from the user's Ethereum wallet, so the two share one
- * recovery phrase: the one the user can export. A Bitcoin wallet made on its
- * own would have a key that phrase does not hold.
- *
- * @param rootWalletId Privy's id of the user's Ethereum wallet
+ * The wallet is made on its own. Privy can derive a wallet from another one,
+ * so that both share a recovery phrase, but not for a wallet the user owns:
+ * it refuses that ("derivation is not supported for user-owned wallets").
  */
 export const createBitcoinWallet = async (
   privy: Privy,
   user: PrivyUser,
-  rootWalletId: string,
 ): Promise<void> => {
   await create(privy, {
-    request: {
-      chain_type: CHAIN_TYPE,
-      derivation: { wallet_id: rootWalletId },
-    },
+    request: { chain_type: CHAIN_TYPE },
     headers: {
       'privy-idempotency-key': await bitcoinWalletIdempotencyKey(user),
     },

@@ -13,6 +13,8 @@ const privy = vi.hoisted(() => ({
   login: vi.fn(),
   logout: vi.fn(),
   exportWallet: vi.fn(),
+  /** The SDK's other export, for wallets that are not Ethereum ones. */
+  exportBitcoin: vi.fn(),
   /** What the page asked to hear about the login modal. */
   onLoginError: undefined as ((code: string) => void) | undefined,
 }))
@@ -29,6 +31,11 @@ vi.mock('@privy-io/react-auth', () => ({
     return { login: (options: unknown) => privy.login(options) }
   },
   useExportWallet: () => ({ exportWallet: () => privy.exportWallet() }),
+}))
+vi.mock('@privy-io/react-auth/extended-chains', () => ({
+  useExportWallet: () => ({
+    exportWallet: (options: unknown) => privy.exportBitcoin(options),
+  }),
 }))
 
 import {
@@ -90,7 +97,8 @@ beforeEach(async () => {
   privy.logout.mockImplementation(async () => {
     privy.authenticated = false
   })
-  privy.exportWallet.mockResolvedValue(undefined)
+  privy.exportWallet.mockReset().mockResolvedValue(undefined)
+  privy.exportBitcoin.mockReset().mockResolvedValue(undefined)
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -337,7 +345,6 @@ describe('the wallet export page', () => {
 
     it.each([
       ['its Ethereum wallet', ETHEREUM],
-      ['its Bitcoin wallet', BITCOIN],
       ['its wallet, written in other capitals', ETHEREUM.toLowerCase()],
     ])(
       "opens Privy's export screen for a login to the account of %s",
@@ -348,6 +355,7 @@ describe('the wallet export page', () => {
         await logInAs(accountWith(ETHEREUM, BITCOIN))
 
         expect(privy.exportWallet).toHaveBeenCalledTimes(1)
+        expect(privy.exportBitcoin).not.toHaveBeenCalled()
       },
     )
 
@@ -486,6 +494,173 @@ describe('the wallet export page', () => {
       await logInAs(accountWith(OTHER_ETHEREUM))
 
       expect(privy.exportWallet).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  // The page says which network's wallet is exported, on every screen: an
+  // account has an Ethereum wallet and a Bitcoin wallet, and each has a
+  // secret of its own.
+  describe('the network it exports', () => {
+    const openedFor = (address: string) => setUrl(`#for=${address}`)
+    const network = () =>
+      host.querySelector('[data-testid="export-network"]')?.textContent
+    const heading = () => host.querySelector('h1')?.textContent
+    const logInAs = async (account: unknown) => {
+      await press('Log in')
+      privy.authenticated = true
+      privy.user = account
+      await render()
+    }
+    /** An export screen that stays open until the test leaves it. */
+    const keepOpen = (exportScreen: typeof privy.exportWallet) => {
+      let leave: () => void = () => undefined
+      exportScreen.mockReturnValue(
+        new Promise<void>(resolve => (leave = resolve)),
+      )
+      return () => act(async () => leave())
+    }
+
+    describe('opened for an Ethereum wallet', () => {
+      beforeEach(async () => {
+        openedFor(ETHEREUM)
+        await load()
+      })
+
+      it('names Ethereum and the wallet before anyone logs in', () => {
+        expect(network()).toContain('Ethereum')
+        expect(network()).toContain('0x5290…9EE7')
+        expect(heading()).toBe('Recovery Phrase')
+      })
+
+      it("still names it while Privy's export screen is open", async () => {
+        const leave = keepOpen(privy.exportWallet)
+
+        await logInAs(accountWith(ETHEREUM, BITCOIN))
+
+        expect(network()).toContain('Ethereum')
+        await leave()
+      })
+
+      it('still names it once the visitor is logged out', async () => {
+        await logInAs(accountWith(ETHEREUM, BITCOIN))
+
+        expect(heading()).toBe("You're logged out of this page")
+        expect(network()).toContain('Ethereum')
+      })
+
+      it('still names it when the login was to another account', async () => {
+        await logInAs(accountWith(OTHER_ETHEREUM))
+
+        expect(network()).toContain('Ethereum')
+      })
+    })
+
+    it('names Ethereum, and no wallet, when it was opened for none', async () => {
+      await render()
+
+      expect(network()).toContain('Ethereum')
+      expect(network()).not.toContain('…')
+    })
+
+    describe('opened for a Bitcoin wallet', () => {
+      beforeEach(async () => {
+        openedFor(BITCOIN)
+        await load()
+      })
+
+      it('names Bitcoin and the wallet before anyone logs in', () => {
+        expect(network()).toContain('Bitcoin')
+        expect(network()).not.toContain('Ethereum')
+        expect(network()).toContain('bc1qw5…f3t4')
+      })
+
+      // The Bitcoin wallet has a key of its own, which is no part of the
+      // recovery phrase: what comes out is a private key, in WIF.
+      it('says a private key in WIF is what comes out, not the phrase', () => {
+        expect(heading()).toBe('Bitcoin Private Key')
+        expect(host.textContent).toContain('WIF')
+        expect(host.textContent).toContain('not part of your Recovery Phrase')
+        expect(host.textContent).toContain('can take your Bitcoin')
+      })
+
+      it("opens Privy's export screen for that wallet, and not the one for the phrase", async () => {
+        await logInAs(accountWith(ETHEREUM, BITCOIN))
+
+        expect(privy.exportBitcoin.mock.calls).toEqual([[{ address: BITCOIN }]])
+        expect(privy.exportWallet).not.toHaveBeenCalled()
+      })
+
+      it('names Bitcoin and WIF while the export screen is open', async () => {
+        const leave = keepOpen(privy.exportBitcoin)
+
+        await logInAs(accountWith(ETHEREUM, BITCOIN))
+
+        expect(network()).toContain('Bitcoin')
+        expect(host.textContent).toContain('WIF')
+        expect(host.textContent).not.toContain('Recovery Phrase')
+        await leave()
+      })
+
+      it('says the private key may be on the clipboard once the visitor is logged out', async () => {
+        await logInAs(accountWith(ETHEREUM, BITCOIN))
+
+        expect(privy.logout).toHaveBeenCalledTimes(1)
+        expect(network()).toContain('Bitcoin')
+        expect(host.textContent).toContain('Bitcoin private key')
+        expect(host.textContent).toContain('still on your clipboard')
+        expect(host.textContent).not.toContain('Recovery Phrase')
+      })
+
+      it("waits for Privy's wallet to be ready, as it does for the phrase", async () => {
+        vi.useFakeTimers()
+        privy.exportBitcoin
+          .mockRejectedValueOnce(NOT_READY)
+          .mockResolvedValue(undefined)
+
+        await logInAs(accountWith(ETHEREUM, BITCOIN))
+        await act(async () => vi.advanceTimersByTimeAsync(1000))
+
+        expect(privy.exportBitcoin).toHaveBeenCalledTimes(2)
+        expect(host.textContent).toContain("You're logged out of this page")
+      })
+
+      it('says the private key could not be had when Privy will not show it', async () => {
+        privy.exportBitcoin.mockRejectedValue(
+          new Error(
+            'Export via extended-chains is only supported for unified stack wallets',
+          ),
+        )
+
+        await logInAs(accountWith(ETHEREUM, BITCOIN))
+
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+          "We couldn't get your Bitcoin private key",
+        )
+        expect(network()).toContain('Bitcoin')
+        expect(privy.logout).toHaveBeenCalledTimes(1)
+      })
+
+      it('shows nothing to a login to an account without that wallet, and says which wallet', async () => {
+        await logInAs(accountWith(ETHEREUM))
+
+        expect(privy.exportBitcoin).not.toHaveBeenCalled()
+        expect(privy.exportWallet).not.toHaveBeenCalled()
+        const refusal = host.querySelector('[role="alert"]')?.textContent
+        expect(refusal).toContain('Bitcoin wallet bc1qw5…f3t4')
+        expect(refusal).toContain('private key')
+        expect(refusal).not.toContain('Recovery Phrase')
+      })
+    })
+
+    // Privy looks the wallet up by its address: it gets the address the way
+    // Privy itself writes it, whatever the link to the page looked like.
+    it('asks Privy for the Bitcoin wallet by the address Privy has for it', async () => {
+      openedFor(BITCOIN.toUpperCase())
+      await load()
+
+      await logInAs(accountWith(ETHEREUM, BITCOIN))
+
+      expect(privy.exportBitcoin.mock.calls).toEqual([[{ address: BITCOIN }]])
     })
   })
 

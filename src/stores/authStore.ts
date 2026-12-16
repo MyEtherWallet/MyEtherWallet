@@ -650,10 +650,10 @@ export const useAuthStore = defineStore('authStore', () => {
    * only signs with it: MEW's API builds and broadcasts the transactions, as
    * for every other Bitcoin wallet (see `PrivyBitcoinWallet`).
    *
-   * It is created as a wallet derived from the user's Ethereum wallet, so
-   * that the account has one recovery phrase and that phrase holds both. The
-   * Ethereum wallet therefore comes first, also for a user who signs up on
-   * Bitcoin, and no Bitcoin wallet is made when it cannot be derived from.
+   * It is a wallet of its own, with its own key: Privy derives no wallet
+   * from another for a user (see `createBitcoinWallet`). So it needs no
+   * Ethereum wallet, and a user who signs up on Bitcoin gets this one alone;
+   * their Ethereum wallet is made when they first connect on an EVM network.
    *
    * @param stopIfEnded throws once the login this is done for has ended
    */
@@ -665,12 +665,7 @@ export const useAuthStore = defineStore('authStore', () => {
   ): Promise<WalletToConnect> => {
     let account = signedIn
     if (!loaded.embeddedBitcoinWallet(account)) {
-      account = await withEthereumWallet(loaded, account, stopIfEnded)
-      const rootWalletId = loaded.embeddedWallet(account)?.id
-      if (!rootWalletId) {
-        throw new Error('The Ethereum wallet cannot be derived from')
-      }
-      await loaded.createBitcoinWallet(loaded.privy, account, rootWalletId)
+      await loaded.createBitcoinWallet(loaded.privy, account)
       stopIfEnded()
       // Privy lists the new wallet among the user's accounts: read them again.
       const { user: withWallet } = await loaded.privy.user.get()

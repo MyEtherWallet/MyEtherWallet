@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { useExportWallet, useLogin, usePrivy } from '@privy-io/react-auth'
+import { useExportWallet as useExportKeyOnlyWallet } from '@privy-io/react-auth/extended-chains'
 import configs from '@/configs'
+import { exportNetworkOf } from '@/utils/walletExportLink'
 import { exportPageMessages } from './messages'
-import { ownsWallet, shortAddress, takeOpenedFor } from './openedFor'
+import { ownWallet, shortAddress, takeOpenedFor } from './openedFor'
 import { forgetSdkSession } from './sdkSession'
 
 /**
- * The page a Privy user gets their recovery phrase from.
+ * The page a Privy user gets the secret of a wallet from: the recovery phrase
+ * of their Ethereum wallet, or the private key of their Bitcoin wallet. The
+ * Bitcoin wallet has a key of its own, which the phrase does not hold, and
+ * Privy gives it out as a private key (in WIF) and nothing else. Which of
+ * the two it is follows from the wallet the page was opened for, and the
+ * page says so on every screen.
  *
  * Privy lets a wallet be exported only through its React SDK: Privy hands
  * the phrase over in its own modal on its own origin, through Copy buttons
@@ -99,6 +106,8 @@ const BUTTON =
 export const ExportWalletPage = () => {
   const { ready, authenticated, user, error, logout } = usePrivy()
   const { exportWallet } = useExportWallet()
+  // The SDK's export for wallets that are not Ethereum ones: the private key.
+  const { exportWallet: exportKey } = useExportKeyOnlyWallet()
   const [step, setStep] = useState<Step>('starting')
   /** Whether the user has had this page clear the clipboard, and how it went. */
   const [clipboard, setClipboard] = useState<'full' | 'cleared' | 'failed'>(
@@ -118,14 +127,15 @@ export const ExportWalletPage = () => {
    */
   const openedFor = useRef<string | null | undefined>(undefined)
   if (openedFor.current === undefined) openedFor.current = takeOpenedFor()
+  const network = exportNetworkOf(openedFor.current)
   /** Privy's export screen is open, or about to be, for the current login. */
   const showing = useRef(false)
   // The SDK hands out new functions on every render, and `exportWallet` only
   // works once it has been rebuilt around a ready wallet: always call the
   // latest ones.
-  const sdk = useRef({ logout, exportWallet, user })
-  sdk.current = { logout, exportWallet, user }
-  const t = exportPageMessages()
+  const sdk = useRef({ logout, exportWallet, exportKey, user })
+  sdk.current = { logout, exportWallet, exportKey, user }
+  const t = exportPageMessages(network)
 
   const { login } = useLogin({
     // The SDK reports every failed attempt here, and after most of them its
@@ -157,7 +167,11 @@ export const ExportWalletPage = () => {
       void sdk.current.logout().catch(() => setStep('error'))
       return
     }
-    if (openedFor.current && !ownsWallet(sdk.current.user, openedFor.current)) {
+    // The wallet the page was opened for, by the address Privy has for it,
+    // when the login is to the account it belongs to.
+    const wallet =
+      openedFor.current && ownWallet(sdk.current.user, openedFor.current)
+    if (openedFor.current && !wallet) {
       // A login made here, to another account than the one whose wallet the
       // page was opened for. Its phrase is not the one asked for: end the
       // login and say so. The visitor can log in again, to the right one.
@@ -170,13 +184,21 @@ export const ExportWalletPage = () => {
       return
     }
 
+    // Privy's export screen for the wallet of the page's network. It finds
+    // the Bitcoin wallet by its address; the page is on Bitcoin only for a
+    // wallet it was opened for, which the login was just checked against.
+    const openExportScreen = (): Promise<void> =>
+      network === 'bitcoin'
+        ? sdk.current.exportKey({ address: wallet || '' })
+        : sdk.current.exportWallet()
+
     /** Open Privy's export screen, waiting for its wallet if need be. */
     const showExport = async (): Promise<boolean> => {
       const deadline = Date.now() + WALLET_READY_TIMEOUT_MS
       for (;;) {
         try {
           // Resolves once the user leaves the export screen.
-          await sdk.current.exportWallet()
+          await openExportScreen()
           return true
         } catch (e) {
           const notReadyYet =
@@ -201,8 +223,9 @@ export const ExportWalletPage = () => {
       setStep(shown ? 'done' : 'error')
     })()
     // The SDK's functions are reached through `sdk`, a ref, so the effect
-    // follows what the SDK reports and nothing else.
-  }, [ready, authenticated, error])
+    // follows what the SDK reports and nothing else: the network is that of
+    // the wallet the page was opened for, which is read once.
+  }, [ready, authenticated, error, network])
 
   // The SDK that never answers (offline, Privy unreachable) must not leave
   // the user in front of "One moment…" for good.
@@ -246,13 +269,27 @@ export const ExportWalletPage = () => {
     login({ loginMethods: ['email', 'google'], disableSignup: true })
   }
 
-  const title = <h1 className="text-heading-base">{t.title}</h1>
+  // Which network's wallet this is about, and which wallet when the page
+  // was told: under the heading of every screen.
+  const heading = (text: string) => (
+    <>
+      <h1 className="text-heading-base">{text}</h1>
+      <p
+        data-testid="export-network"
+        className="text-text-sm font-semibold text-text-default"
+      >
+        {t.network}
+        {openedFor.current && ` · ${shortAddress(openedFor.current)}`}
+      </p>
+    </>
+  )
+  const title = heading(t.title)
 
   const body = () => {
     if (step === 'done') {
       return (
         <>
-          <h1 className="text-heading-base">{t.done_title}</h1>
+          {heading(t.done_title)}
           <p className="text-text-base text-text-subtle">
             {clipboard === 'cleared' ? t.clipboard_cleared : t.done_body}
           </p>

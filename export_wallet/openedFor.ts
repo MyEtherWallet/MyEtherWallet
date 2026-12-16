@@ -37,14 +37,24 @@ export const takeOpenedFor = (): string | null => {
   }
 }
 
-/** Whether the wallet is one of this account's own, made for it by Privy. */
-export const ownsWallet = (user: User | null, address: string): boolean =>
-  (user?.linkedAccounts ?? []).some(
-    account =>
+/**
+ * The wallet's address the way Privy writes it, when the wallet is one of
+ * this account's own, made for it by Privy. Null when it is not.
+ */
+export const ownWallet = (
+  user: User | null,
+  address: string,
+): string | null => {
+  for (const account of user?.linkedAccounts ?? []) {
+    if (
       account.type === 'wallet' &&
       account.walletClientType === 'privy' &&
-      account.address.toLowerCase() === address.toLowerCase(),
-  )
+      account.address.toLowerCase() === address.toLowerCase()
+    )
+      return account.address
+  }
+  return null
+}
 
 /** An address short enough to say which wallet is meant. */
 export const shortAddress = (address: string): string =>

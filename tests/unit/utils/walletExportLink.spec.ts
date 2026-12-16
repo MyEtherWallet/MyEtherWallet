@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { exportedWalletIn, walletExportLink } from '@/utils/walletExportLink'
+import {
+  exportNetworkOf,
+  exportedWalletIn,
+  walletExportLink,
+} from '@/utils/walletExportLink'
 
 const ETHEREUM = '0x1111111111111111111111111111111111111111'
 const BITCOIN = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'
@@ -41,5 +45,30 @@ describe('the link to the wallet export page', () => {
     `#other=${ETHEREUM}`,
   ])('reads no wallet from %s', hash => {
     expect(exportedWalletIn(hash)).toBeNull()
+  })
+
+  // An account has a wallet on each network, each with a secret of its own.
+  // Settings and the page both tell them apart by the address, so they agree.
+  describe('the network of the wallet that is exported', () => {
+    it.each([ETHEREUM, ETHEREUM.toUpperCase().replace('0X', '0x'), '0X1'])(
+      'is Ethereum for %s',
+      address => {
+        expect(exportNetworkOf(address)).toBe('ethereum')
+      },
+    )
+
+    it.each([
+      BITCOIN,
+      BITCOIN.toUpperCase(),
+      '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa',
+      '3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy',
+    ])('is Bitcoin for %s', address => {
+      expect(exportNetworkOf(address)).toBe('bitcoin')
+    })
+
+    // The page opened by its address alone exports the recovery phrase.
+    it.each([null, undefined, ''])('is Ethereum for no wallet: %s', address => {
+      expect(exportNetworkOf(address)).toBe('ethereum')
+    })
   })
 })

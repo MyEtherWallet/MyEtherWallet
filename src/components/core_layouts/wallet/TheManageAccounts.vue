@@ -888,12 +888,14 @@ const onPaper = (acc: SavedAccount): void => {
   openPaperWallet.value = true
 }
 // "View Recovery Phrase" is offered where Settings offers its Recovery Phrase
-// row: to the connected Privy wallet. While it is the wallet in use, its
-// address is a 'signing' account, so its row has it, and the card while it
-// shows that address. So has another address of the same login that is
-// still connected: the phrase is the login's, and holds both.
+// row: to the connected Privy wallet, which is the wallet in use. Its row has
+// it, and the card while it shows that address. Another address of the same
+// login can still be connected without being in use (the Bitcoin wallet
+// beside the Ethereum one): it has a secret of its own, and Settings opens
+// for the wallet in use, so that row does not have it. For a Bitcoin account
+// the menu words it "View Private Key".
 const canViewPhrase = (acc: SavedAccount): boolean =>
-  isPrivyConnected.value && acc.kind === 'signing'
+  isPrivyConnected.value && acc.id === activeAccount.value?.id
 // It runs the flow Settings has: close the popup, then open Settings on its
 // "Before you continue" screen, which leads to the wallet export page.
 const onPhrase = (): void => {

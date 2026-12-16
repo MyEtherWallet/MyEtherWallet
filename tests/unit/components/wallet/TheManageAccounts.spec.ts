@@ -537,6 +537,18 @@ describe('TheManageAccounts "View Recovery Phrase"', () => {
     expect(rows(w).map(r => r.props('canViewPhrase'))).toEqual([true, false])
   })
 
+  // Another address of the same login can still be connected ('signing')
+  // while it is not the one in use: the Bitcoin wallet beside the Ethereum
+  // one. Its secret is its own, and Settings opens for the wallet in use.
+  it('does not offer it on another address of the login that is not the one in use', () => {
+    isPrivyConnected.value = true
+    store.allAccounts = [twoAccounts[0], { ...twoAccounts[1], kind: 'signing' }]
+    const w = factory()
+
+    expect(card(w).props('canViewPhrase')).toBe(true)
+    expect(rows(w).map(r => r.props('canViewPhrase'))).toEqual([true, false])
+  })
+
   it('offers it nowhere while the connected wallet is not the Privy one', () => {
     isPrivyConnected.value = false
     const w = factory()

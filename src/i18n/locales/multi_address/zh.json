@@ -71,6 +71,7 @@
       "refresh": "刷新余额",
       "paper_wallet": "打开纸钱包",
       "recovery_phrase": "查看助记词",
+      "private_key": "查看私钥",
       "explorer": "区块浏览器",
       "disconnect": "断开连接",
       "remove": "移除"

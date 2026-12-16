@@ -16,6 +16,7 @@
     },
     "log_out": "Cerrar sesión",
     "recovery_phrase": "Frase de recuperación",
+    "private_key": "Clave privada",
     "email_notifications": "Notificaciones por correo",
     "phrase": {
       "before_title": "Antes de continuar",
@@ -24,9 +25,17 @@
       "rule_ask": "MEW nunca te pedirá tu frase de recuperación.",
       "rule_offline": "Escríbela y guárdala sin conexión.",
       "view": "Obtener frase de recuperación",
-      "next_step": "Volverás a iniciar sesión en una página aparte, donde podrás copiarla."
+      "next_step": "Volverás a iniciar sesión en una página aparte, donde podrás copiarla.",
+      "bitcoin": {
+        "warning": "Cualquiera que conozca la clave privada de tu billetera de Bitcoin puede acceder a ella y a todos sus fondos.",
+        "wif_only": "Tu billetera de Bitcoin tiene su propia clave. Solo exportarás una clave privada en formato WIF: tu frase de recuperación no incluye esta billetera.",
+        "rule_share": "Nunca compartas tu clave privada con nadie.",
+        "rule_ask": "MEW nunca te pedirá tu clave privada.",
+        "view": "Obtener clave privada"
+      }
     },
     "export_page": {
+      "network": "Red: Ethereum y otras redes EVM",
       "title": "Frase de recuperación",
       "intro": "Inicia sesión de nuevo para copiar tu frase de recuperación. Privy te la entrega en su propia pantalla segura y MEW nunca la ve. Quien la tenga puede llevarse tus fondos.",
       "log_in": "Iniciar sesión",
@@ -40,7 +49,16 @@
       "return": "Volver a MEW Portfolio",
       "error": "No pudimos obtener tu frase de recuperación. Inténtalo de nuevo.",
       "wrong_account": "Iniciaste sesión en una cuenta distinta de la cuenta a la que pertenece tu billetera {address}, así que no se mostró su frase de recuperación y se cerró tu sesión en esta página. Inicia sesión con la cuenta que usas para esa billetera.",
-      "try_again": "Intentar de nuevo"
+      "try_again": "Intentar de nuevo",
+      "bitcoin": {
+        "network": "Red: Bitcoin",
+        "title": "Clave privada de Bitcoin",
+        "intro": "Inicia sesión de nuevo para copiar la clave privada de tu billetera de Bitcoin. Viene en formato WIF y no forma parte de tu frase de recuperación. Privy te la entrega en su propia pantalla segura y MEW nunca la ve. Quien la tenga puede llevarse tus Bitcoin.",
+        "showing": "La ventana de Privy te permite copiar la clave privada de tu billetera de Bitcoin, en formato WIF. Pégala solo en un lugar seguro y sin conexión, y luego cierra la ventana.",
+        "done_body": "Si copiaste tu clave privada de Bitcoin, sigue en tu portapapeles. Pégala primero en un lugar seguro y sin conexión, y luego borra el portapapeles.",
+        "error": "No pudimos obtener tu clave privada de Bitcoin. Inténtalo de nuevo.",
+        "wrong_account": "Iniciaste sesión en una cuenta distinta de la cuenta a la que pertenece tu billetera de Bitcoin {address}, así que no se mostró su clave privada y se cerró tu sesión en esta página. Inicia sesión con la cuenta que usas para esa billetera."
+      }
     },
     "passkeys": "Llaves de acceso",
     "passkeys_empty": "Aún no hay llaves de acceso.",

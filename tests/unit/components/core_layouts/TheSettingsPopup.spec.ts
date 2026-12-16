@@ -568,14 +568,65 @@ describe('TheSettingsPopup', () => {
       })
     })
 
-    // The account's Bitcoin wallet is derived from its Ethereum wallet: the
-    // one recovery phrase holds both.
-    it("has the Recovery Phrase row while the account's Bitcoin wallet is the connected one too", () => {
+    it('tells "Before you continue" that the Ethereum wallet is the one', async () => {
+      const w = await openAcknowledgement()
+
+      expect(w.findComponent(SettingsPhraseAcknowledge).props('network')).toBe(
+        'ethereum',
+      )
+    })
+
+    // The account's Bitcoin wallet has a key of its own, which the recovery
+    // phrase does not hold: what Settings offers for it is its private key.
+    describe("while the account's Bitcoin wallet is the connected one", () => {
+      const BITCOIN = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'
+      const openBitcoin = () => {
+        connectPrivy()
+        h.walletAddress.value = BITCOIN
+        h.selectedChain.value = {
+          nameLong: 'Bitcoin',
+          icon: '',
+          type: 'BITCOIN',
+        }
+        return open()
+      }
+
+      it('has a Private Key row where the Recovery Phrase row is', () => {
+        const w = openBitcoin()
+
+        expect(row(w, 'settings.private_key')).toBeDefined()
+        expect(row(w, 'settings.recovery_phrase')).toBeUndefined()
+      })
+
+      it('opens "Before you continue" for the Bitcoin wallet from that row', async () => {
+        const w = openBitcoin()
+
+        await row(w, 'settings.private_key')!.trigger('click')
+
+        expect(isInert(acknowledge(w))).toBe(false)
+        expect(
+          w.findComponent(SettingsPhraseAcknowledge).props('network'),
+        ).toBe('bitcoin')
+      })
+
+      it('opens the export page for the Bitcoin wallet', async () => {
+        const w = openBitcoin()
+        await row(w, 'settings.private_key')!.trigger('click')
+
+        w.findComponent(SettingsPhraseAcknowledge).vm.$emit('view')
+        await flushPromises()
+
+        expect(openWindow.mock.calls).toEqual([
+          [`/wallet-export.html#for=${BITCOIN}`, '_blank', 'noopener'],
+        ])
+      })
+    })
+
+    it('has no Private Key row for the Ethereum wallet', () => {
       connectPrivy()
-      h.selectedChain.value = { nameLong: 'Bitcoin', icon: '', type: 'BITCOIN' }
       const w = open()
 
-      expect(row(w, 'settings.recovery_phrase')).toBeDefined()
+      expect(row(w, 'settings.private_key')).toBeUndefined()
     })
 
     it('has no Recovery Phrase row for a wallet that is not Privy', () => {

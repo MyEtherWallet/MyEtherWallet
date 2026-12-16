@@ -17,15 +17,24 @@
 
     <app-banner
       type="warning"
-      :description="$t('settings.phrase.warning')"
+      :description="$t(words('warning'))"
       :dismissible="false"
     />
+
+    <!-- Provisional: no design frame for the Bitcoin wallet's screen yet. -->
+    <p
+      v-if="network === 'bitcoin'"
+      data-test="phrase-wif-only"
+      class="text-text-base font-semibold text-text-default"
+    >
+      {{ $t('settings.phrase.bitcoin.wif_only') }}
+    </p>
 
     <ul class="flex flex-col gap-4">
       <li v-for="rule in RULES" :key="rule.key" class="flex items-center gap-3">
         <AppIconContainer :icon="rule.icon" tone="warning" />
         <span class="text-text-base text-text-default">
-          {{ $t(`settings.phrase.${rule.key}`) }}
+          {{ $t(words(rule.key)) }}
         </span>
       </li>
     </ul>
@@ -35,7 +44,7 @@
     </p>
 
     <app-base-button class="w-full" @click="emit('view')">
-      {{ $t('settings.phrase.view') }}
+      {{ $t(words('view')) }}
     </app-base-button>
   </div>
 </template>
@@ -47,16 +56,35 @@ import AppBanner from '@/components/banner/AppBanner.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
 import type { IconName } from '@/components/icon/icons'
 import AppIconContainer from '@/components/icon_container/AppIconContainer.vue'
+import type { ExportNetwork } from '@/utils/walletExportLink'
 
 /**
  * Settings › Recovery Phrase › "Before you continue": what the user is told
  * before they go to see the phrase. The phrase itself is shown by Privy on
  * the wallet export page, which the button opens.
+ *
+ * For the Bitcoin wallet the secret is a private key: that wallet has a key
+ * of its own, which the phrase does not hold, and only a private key in WIF
+ * format is exported. The screen says so, and speaks of the key throughout.
  */
+const props = withDefaults(
+  defineProps<{
+    /** The network of the connected wallet, whose secret this is about. */
+    network?: ExportNetwork
+  }>(),
+  { network: 'ethereum' },
+)
 const emit = defineEmits<{
   back: []
   view: []
 }>()
+
+/** What is worded for the private key on the Bitcoin wallet's screen. */
+const BITCOIN_WORDS = new Set(['warning', 'rule_share', 'rule_ask', 'view'])
+const words = (key: string): string =>
+  props.network === 'bitcoin' && BITCOIN_WORDS.has(key)
+    ? `settings.phrase.bitcoin.${key}`
+    : `settings.phrase.${key}`
 
 const RULES: ReadonlyArray<{ key: string; icon: IconName }> = [
   { key: 'rule_share', icon: 'eye' },

@@ -71,6 +71,7 @@
       "refresh": "Refresh balance",
       "paper_wallet": "Open Paper wallet",
       "recovery_phrase": "View Recovery Phrase",
+      "private_key": "View Private Key",
       "explorer": "Blockchain explorer",
       "disconnect": "Disconnect",
       "remove": "Remove"

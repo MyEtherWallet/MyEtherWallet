@@ -130,6 +130,22 @@ describe('bitcoinWalletIdempotencyKey', () => {
       await walletIdempotencyKey(user),
     )
   })
+
+  // Privy answers a create it refused with the same refusal for a day, to
+  // whoever asks again under the same key. The creates that asked for a
+  // derived wallet were all refused, under the key built on this name.
+  it('is not the key the refused creates of a derived wallet were sent under', async () => {
+    const user = userWith([])
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(`${user.id}-auto-btc-segwit`),
+    )
+    const refused = Array.from(new Uint8Array(digest), byte =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('')
+
+    expect(await bitcoinWalletIdempotencyKey(user)).not.toBe(refused)
+  })
 })
 
 describe('createBitcoinWallet', () => {
@@ -137,7 +153,7 @@ describe('createBitcoinWallet', () => {
     const { privy, fetchPrivyRoute } = fakePrivy()
     const user = userWith([ethereumWallet])
 
-    await createBitcoinWallet(privy, user, 'eth-1')
+    await createBitcoinWallet(privy, user)
 
     expect(fetchPrivyRoute).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ method: 'POST', path: '/api/v1/wallets' }),
@@ -150,20 +166,17 @@ describe('createBitcoinWallet', () => {
     )
   })
 
-  // One recovery phrase for the account: the one the user can export.
-  it("has it derived from the user's Ethereum wallet, so both share that wallet's recovery phrase", async () => {
+  // Privy refuses a wallet derived from another one to a user's own wallets
+  // ("derivation is not supported for user-owned wallets"), so the wallet is
+  // asked for on its own and nothing else is.
+  it('asks for a wallet of its own, derived from no other wallet', async () => {
     const { privy, fetchPrivyRoute } = fakePrivy()
 
-    await createBitcoinWallet(privy, userWith([ethereumWallet]), 'eth-1')
+    await createBitcoinWallet(privy, userWith([ethereumWallet]))
 
     expect(fetchPrivyRoute.mock.calls[0]).toEqual([
       expect.anything(),
-      expect.objectContaining({
-        body: {
-          chain_type: 'bitcoin-segwit',
-          derivation: { wallet_id: 'eth-1' },
-        },
-      }),
+      expect.objectContaining({ body: { chain_type: 'bitcoin-segwit' } }),
     ])
   })
 
@@ -172,7 +185,7 @@ describe('createBitcoinWallet', () => {
     fetchPrivyRoute.mockRejectedValue(new Error('not allowed'))
 
     await expect(
-      createBitcoinWallet(privy, userWith([ethereumWallet]), 'eth-1'),
+      createBitcoinWallet(privy, userWith([ethereumWallet])),
     ).rejects.toThrow('not allowed')
   })
 })

@@ -80,6 +80,16 @@ describe('ManageAccountsCard', () => {
     expect(w.emitted('phrase')).toHaveLength(1)
   })
 
+  // A Bitcoin wallet has no phrase of its own: its secret is a private key.
+  it('says "View Private Key" for a Bitcoin account, and "View Recovery Phrase" for an Ethereum one', () => {
+    const bitcoin = { address: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', chainType: 'BITCOIN' as const }
+    const label = (account?: Partial<SavedAccount>) =>
+      factory({ account, canViewPhrase: true }).get('[data-test="menu-phrase"]').text()
+
+    expect(label(bitcoin)).toBe('multi_address.menu.private_key')
+    expect(label()).toBe('multi_address.menu.recovery_phrase')
+  })
+
   it('shows Disconnect (card is always active) and emits disconnect', async () => {
     const w = factory()
     expect(w.find('[data-test="menu-disconnect"]').exists()).toBe(true)

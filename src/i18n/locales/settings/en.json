@@ -16,6 +16,7 @@
     },
     "log_out": "Log out",
     "recovery_phrase": "Recovery Phrase",
+    "private_key": "Private Key",
     "email_notifications": "Email notifications",
     "phrase": {
       "before_title": "Before you continue",
@@ -24,9 +25,17 @@
       "rule_ask": "MEW will never ask you for your Recovery Phrase.",
       "rule_offline": "Write it down and keep it offline.",
       "view": "Get Recovery Phrase",
-      "next_step": "You'll log in again on a separate page, where you can copy it."
+      "next_step": "You'll log in again on a separate page, where you can copy it.",
+      "bitcoin": {
+        "warning": "Anyone who knows your Bitcoin private key can access your Bitcoin wallet and all funds in it.",
+        "wif_only": "Your Bitcoin wallet has its own key. You will only export a private key in WIF format: your Recovery Phrase does not include this wallet.",
+        "rule_share": "Never share your private key with anyone.",
+        "rule_ask": "MEW will never ask you for your private key.",
+        "view": "Get Private Key"
+      }
     },
     "export_page": {
+      "network": "Network: Ethereum and other EVM networks",
       "title": "Recovery Phrase",
       "intro": "Log in again to copy your Recovery Phrase. Privy hands it over on its own secure screen, and MEW never sees it. Anyone who has it can take your funds.",
       "log_in": "Log in",
@@ -40,7 +49,16 @@
       "return": "Return to MEW Portfolio",
       "error": "We couldn't get your Recovery Phrase. Please try again.",
       "wrong_account": "You logged in to a different account than the one your wallet {address} belongs to, so its Recovery Phrase was not shown and you were logged out of this page. Log in with the account you use for that wallet.",
-      "try_again": "Try again"
+      "try_again": "Try again",
+      "bitcoin": {
+        "network": "Network: Bitcoin",
+        "title": "Bitcoin Private Key",
+        "intro": "Log in again to copy the private key of your Bitcoin wallet. It comes in WIF format and is not part of your Recovery Phrase. Privy hands it over on its own secure screen, and MEW never sees it. Anyone who has it can take your Bitcoin.",
+        "showing": "Privy's window lets you copy the private key of your Bitcoin wallet, in WIF format. Paste it only somewhere safe and offline, then close the window.",
+        "done_body": "If you copied your Bitcoin private key, it is still on your clipboard. Paste it somewhere safe and offline first, then clear the clipboard.",
+        "error": "We couldn't get your Bitcoin private key. Please try again.",
+        "wrong_account": "You logged in to a different account than the one your Bitcoin wallet {address} belongs to, so its private key was not shown and you were logged out of this page. Log in with the account you use for that wallet."
+      }
     },
     "passkeys": "Passkeys",
     "passkeys_empty": "No passkeys yet.",

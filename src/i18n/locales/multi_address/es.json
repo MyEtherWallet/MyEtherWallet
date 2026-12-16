@@ -71,6 +71,7 @@
       "refresh": "Actualizar saldo",
       "paper_wallet": "Abrir billetera de papel",
       "recovery_phrase": "Ver frase de recuperación",
+      "private_key": "Ver clave privada",
       "explorer": "Explorador de bloques",
       "disconnect": "Desconectar",
       "remove": "Eliminar"

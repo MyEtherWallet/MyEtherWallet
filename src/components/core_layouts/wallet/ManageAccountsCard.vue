@@ -84,6 +84,7 @@
               :kind="account.kind"
               :is-active="true"
               :can-view-phrase="canViewPhrase"
+              :export-network="exportNetworkOf(account.address)"
               :toggle="toggleMenu"
               @rename="$emit('rename')"
               @copy="$emit('copy')"
@@ -151,6 +152,7 @@ import AppPopUpMenu from '@/components/AppPopUpMenu.vue'
 import AccountConnectedDot from '@/components/core_layouts/wallet/AccountConnectedDot.vue'
 import ManageAccountsMenu from '@/components/core_layouts/wallet/ManageAccountsMenu.vue'
 import { truncateAddress, formatFiat } from '@/utils/filters'
+import { exportNetworkOf } from '@/utils/walletExportLink'
 import type { SavedAccount } from '@/stores/saved_accounts/savedAccountsLogic'
 import type { AccountBalance } from '@/composables/useAccountBalances'
 

@@ -73,7 +73,11 @@
       @click="select('phrase')"
     >
       <span class="flex-1 text-left text-text-sm text-black">
-        {{ $t('multi_address.menu.recovery_phrase') }}
+        {{
+          exportNetwork === 'bitcoin'
+            ? $t('multi_address.menu.private_key')
+            : $t('multi_address.menu.recovery_phrase')
+        }}
       </span>
       <AppIcon name="key" variant="filled" size="xxs" class="text-black" />
     </button>
@@ -139,6 +143,7 @@
 <script setup lang="ts">
 import AppIcon from '@/components/icon/AppIcon.vue'
 import AppDivider from '@/components/divider/AppDivider.vue'
+import type { ExportNetwork } from '@/utils/walletExportLink'
 
 type MenuAction =
   | 'rename'
@@ -156,9 +161,19 @@ const props = withDefaults(
     isActive?: boolean
     /** Offers "View Recovery Phrase": the account is the connected Privy wallet. */
     canViewPhrase?: boolean
+    /**
+     * The network of the account's wallet. A Bitcoin wallet has no phrase of
+     * its own, so the item reads "View Private Key" there.
+     */
+    exportNetwork?: ExportNetwork
     toggle?: () => void
   }>(),
-  { isActive: false, canViewPhrase: false, toggle: undefined },
+  {
+    isActive: false,
+    canViewPhrase: false,
+    exportNetwork: 'ethereum',
+    toggle: undefined,
+  },
 )
 
 const emit = defineEmits<(e: MenuAction) => void>()

@@ -1113,72 +1113,68 @@ describe('authStore', () => {
 
         await store.provisionWallet(BITCOIN)
 
-        // Derived from the Ethereum wallet ('w-1'): one recovery phrase.
+        // A wallet of its own: Privy derives none from the Ethereum wallet.
         expect(fake.createBitcoinWallet).toHaveBeenCalledExactlyOnceWith(
           fake.privy,
           userWithWallet,
-          'w-1',
         )
         expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
         expect(connectedBitcoinWallet().options.address).toBe(BITCOIN_ADDRESS)
         expect(store.user).toEqual(userWithBoth)
       })
 
-      // The Bitcoin wallet is derived from the Ethereum one, so that wallet
-      // has to exist first, also for someone who signs up on Bitcoin.
-      it('creates the Ethereum wallet first for a new user, then the Bitcoin wallet derived from it', async () => {
+      // The Bitcoin wallet stands on its own, so someone who signs up on
+      // Bitcoin gets that wallet and no other. The Ethereum wallet is made
+      // when they first connect on an EVM network.
+      it('creates the Bitcoin wallet alone for a new user, with no Ethereum wallet made first', async () => {
         const store = await loggedInStore(newUser, true)
         expect(store.hasWallet).toBe(false)
-        fake.privy.embeddedWallet.create.mockResolvedValue({
-          user: userWithWallet,
-        })
         fake.privy.user.get
           .mockResolvedValueOnce({ user: newUser })
-          .mockResolvedValue({ user: userWithBoth })
+          .mockResolvedValue({ user: userWithBitcoin })
 
         await store.provisionWallet(BITCOIN)
 
-        expect(fake.privy.embeddedWallet.create).toHaveBeenCalledTimes(1)
+        expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
         expect(fake.createBitcoinWallet).toHaveBeenCalledExactlyOnceWith(
           fake.privy,
-          userWithWallet,
-          'w-1',
+          newUser,
         )
-        expect(
-          fake.privy.embeddedWallet.create.mock.invocationCallOrder[0],
-        ).toBeLessThan(fake.createBitcoinWallet.mock.invocationCallOrder[0])
         expect(connectedBitcoinWallet().options.address).toBe(BITCOIN_ADDRESS)
         expect(store.hasWallet).toBe(true)
         expect(store.walletAddress).toBe(BITCOIN_ADDRESS)
       })
 
-      it('makes no Bitcoin wallet when the Ethereum wallet is one it cannot be derived from', async () => {
-        // A wallet with no id is not one Privy's wallet API can name.
-        const store = await loggedInStore(
-          userWith([emailAccount, { ...walletAccount, id: null }]),
-        )
+      it('makes the Bitcoin wallet whatever the Ethereum wallet is like', async () => {
+        // A wallet with no id is not one Privy's wallet API can name. Nothing
+        // is asked of it any more.
+        const withUnnamedWallet = userWith([
+          emailAccount,
+          { ...walletAccount, id: null },
+        ])
+        const store = await loggedInStore(withUnnamedWallet)
+        fake.privy.user.get
+          .mockResolvedValueOnce({ user: withUnnamedWallet })
+          .mockResolvedValue({ user: userWithBoth })
 
-        await expect(store.provisionWallet(BITCOIN)).rejects.toThrow()
+        await store.provisionWallet(BITCOIN)
 
-        expect(fake.createBitcoinWallet).not.toHaveBeenCalled()
-        expect(fake.walletStore.setWallet).not.toHaveBeenCalled()
+        expect(fake.createBitcoinWallet).toHaveBeenCalledTimes(1)
+        expect(connectedBitcoinWallet().options.address).toBe(BITCOIN_ADDRESS)
       })
 
-      it('does not create the Ethereum wallet twice when the Bitcoin one fails after it and is retried', async () => {
+      it('creates it again for a new user when the first create failed, and still makes no Ethereum wallet', async () => {
         const store = await loggedInStore(newUser, true)
-        fake.privy.embeddedWallet.create.mockResolvedValue({
-          user: userWithWallet,
-        })
         fake.createBitcoinWallet.mockRejectedValueOnce(new Error('timeout'))
         fake.privy.user.get
           .mockResolvedValueOnce({ user: newUser })
-          .mockResolvedValueOnce({ user: userWithWallet })
-          .mockResolvedValue({ user: userWithBoth })
+          .mockResolvedValueOnce({ user: newUser })
+          .mockResolvedValue({ user: userWithBitcoin })
 
         await expect(store.provisionWallet(BITCOIN)).rejects.toThrow('timeout')
         await store.provisionWallet(BITCOIN)
 
-        expect(fake.privy.embeddedWallet.create).toHaveBeenCalledTimes(1)
+        expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
         expect(fake.createBitcoinWallet).toHaveBeenCalledTimes(2)
         expect(fake.walletStore.setWallet).toHaveBeenCalledTimes(1)
       })
