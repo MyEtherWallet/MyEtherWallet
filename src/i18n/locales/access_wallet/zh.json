@@ -152,7 +152,7 @@
       },
       "account_ready": {
         "title": "你的账户已就绪",
-        "description": "选择完成方式。获取新功能、产品动态和优惠活动的更新。",
+        "description": "获取新功能、产品动态和优惠活动的更新。",
         "create_only": "仅创建账户",
         "get_updates": "获取更新"
       },

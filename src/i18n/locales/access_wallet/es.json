@@ -152,7 +152,7 @@
       },
       "account_ready": {
         "title": "Tu cuenta está lista",
-        "description": "Elige cómo quieres terminar. Recibe novedades sobre funciones, productos y promociones.",
+        "description": "Recibe novedades sobre funciones, productos y promociones.",
         "create_only": "Solo crear la cuenta",
         "get_updates": "Recibir novedades"
       },

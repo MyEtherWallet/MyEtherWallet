@@ -152,7 +152,7 @@
       },
       "account_ready": {
         "title": "Your account is ready",
-        "description": "Choose how you'd like to finish. Get updates on new features, product news, and promotions.",
+        "description": "Get updates on new features, product news, and promotions.",
         "create_only": "Create account only",
         "get_updates": "Get updates"
       },
