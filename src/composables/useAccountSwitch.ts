@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import { useWalletStore } from '@/stores/walletStore'
 import { useChainsStore } from '@/stores/chainsStore'
 import { useGlobalStore } from '@/stores/globalStore'
@@ -11,7 +12,9 @@ import {
   type PersistedEntry,
 } from '@/stores/saved_accounts/savedAccountsLogic'
 import type { Chain, ChainType } from '@/mew_api/types'
-import type { WalletType } from '@/providers/types'
+import { WalletType } from '@/providers/types'
+import { useAuthStore } from '@/stores/authStore'
+import i18n from '@/i18n'
 
 export function useAccountSwitch() {
   const walletStore = useWalletStore()
@@ -27,10 +30,16 @@ export function useAccountSwitch() {
     if (chainsStore.selectedChain?.type === account.chainType) return
     const target = chainForType(account.chainType)
     if (!target) return
+    // The wallet store answers a change of network type by falling back to
+    // the address it remembers for that type. Without this that is whichever
+    // account was last active there, and it lands after the one picked here.
+    walletStore.rememberActiveAddress(account.chainType, account.address)
     globalStore.setSelectedNetwork(target.name)
     toastStore.addToastMessage({
-      text: 'Network switched',
-      textSecondary: `Switched to ${target.nameLong ?? target.name} to view this address`,
+      text: i18n.global.t('common.network_switched_title'),
+      textSecondary: i18n.global.t('common.network_switched_to_view', {
+        network: target.nameLong ?? target.name,
+      }),
       type: ToastType.Info,
     })
   }
@@ -53,7 +62,16 @@ export function useAccountSwitch() {
     const chain = chainsStore.selectedChain as Chain | undefined
     if (!chain) return
 
-    // Selecting a row only VIEWS the address (read-only) and updates the active card —
+    // A Privy address whose login still holds its wallet gets that signing
+    // wallet back: viewing another address did not disconnect it. The wallet
+    // store answers a change of network type (just above) with a watch-only
+    // wallet of its own, a tick later; the signing wallet is asked for after
+    // that, so that it is the one that stays.
+    if (account.providerType === WalletType.PRIVY) {
+      await nextTick()
+      if (await useAuthStore().resumeWallet(account.address, chain)) return
+    }
+    // Selecting any other row only VIEWS the address (read-only) and updates the active card —
     // it never launches the connect/unlock flow. Only the card's "Connect address"
     // button triggers connecting (handled separately via useAddAccount).
     await activateReadOnly(
@@ -89,6 +107,13 @@ export function useAccountSwitch() {
   }
 
   const deleteAccount = async (account: SavedAccount): Promise<void> => {
+    // Deleting a Privy address also ends its login, as disconnecting it does.
+    // Best effort: the address is deleted even if Privy cannot be reached.
+    if (account.providerType === WalletType.PRIVY) {
+      await useAuthStore()
+        .endLoginFor(account.address)
+        .catch(() => undefined)
+    }
     const wasActive = account.id === watchOnlyStore.activeId
     watchOnlyStore.removeWallet(account.address, { type: account.chainType } as Chain)
     if (!wasActive) {

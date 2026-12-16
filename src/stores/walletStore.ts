@@ -13,11 +13,13 @@ import { storeToRefs } from 'pinia'
 import { formatUnits } from 'viem'
 import WatchOnlyWallet from '@/providers/common/watchOnlyWallet'
 import { useWatchOnlyStore } from './watchOnlyStore'
+import { usePrivyWalletsStore } from './privyWalletsStore'
 import { isAddressChainTypeMismatch } from '@/utils/addressUtils'
 import { useToastStore } from './toastStore'
 import { ToastType } from '@/types/notification'
 import type BaseEvmWallet from '@/providers/ethereum/baseEvmWallet'
-import type { WalletType } from '@/providers/types'
+import { WalletType } from '@/providers/types'
+import { privyWalletOffered } from '@/providers/privy/accountOffer'
 import { checkAddressRestriction } from '@/modules/trade/providers/ondoHelpers'
 import {
   analytics,
@@ -75,6 +77,17 @@ export const useWalletStore = defineStore('walletStore', () => {
     'lastActiveAddress',
     {},
   )
+  /**
+   * Make `address` the one to restore for a type of network.
+   *
+   * An account picked on another type of network switches the network first,
+   * and a change of network type falls back to the address remembered for the
+   * new type (the watcher on the selected chain, below). This is how that
+   * fallback comes to the account that was picked and not to another one.
+   */
+  const rememberActiveAddress = (type: string, address: string): void => {
+    lastActiveAddress.value[type] = address
+  }
   const userProperties = reactive<UserProperties>({})
   const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
   const stocksStore = useStocksStore()
@@ -92,14 +105,27 @@ export const useWalletStore = defineStore('walletStore', () => {
   const connectInFlight = ref(0)
   const isConnectingWallet = computed(() => connectInFlight.value > 0)
 
+  // The latest request to set the wallet, or to clear it. Setting a wallet
+  // waits on the network before it takes effect, so requests overlap, and one
+  // that has been overtaken changes nothing. Without this the slowest answer
+  // wins: a restore still on its way brings back, and saves again, an address
+  // the user has since switched away from or deleted.
+  let walletRequest = 0
+
   const setWallet = async (
     newWallet: WalletInterface,
     _walletName: string = '',
     _walletType: WalletConfigType,
   ): Promise<void> => {
     connectInFlight.value++
+    const request = ++walletRequest
     try {
-      await _setWallet(newWallet, _walletName, _walletType)
+      await _setWallet(
+        newWallet,
+        _walletName,
+        _walletType,
+        () => request === walletRequest,
+      )
     } finally {
       connectInFlight.value--
     }
@@ -109,6 +135,7 @@ export const useWalletStore = defineStore('walletStore', () => {
     newWallet: WalletInterface,
     _walletName: string = '',
     _walletType: WalletConfigType,
+    isLatestRequest: () => boolean,
   ): Promise<void> => {
     const _address = await newWallet.getAddress()
     // A failed restriction check (network hiccup, unsupported address format)
@@ -120,6 +147,7 @@ export const useWalletStore = defineStore('walletStore', () => {
     } catch {
       isRestricted = false
     }
+    if (!isLatestRequest()) return
     const tradingRestricted = isTradingRestrictedInRegion.value
     const canTrade = !tradingRestricted && !isRestricted
     userProperties.canTrade = canTrade
@@ -135,6 +163,14 @@ export const useWalletStore = defineStore('walletStore', () => {
         analytics.setWalletStatus(WalletStatus.CONNECTED)
         userProperties.walletStatus = WalletStatus.CONNECTED
         Sentry.setTag('wallet_status', 'connected')
+        // One wallet signs at a time. A Privy login keeps its wallets while
+        // other addresses are only viewed; a signing wallet that is not one
+        // of them takes their place. The login itself is left in the tab, as
+        // after a reload: its address is watch-only until the user continues
+        // with that login.
+        if (newWallet.getWalletType() !== WalletType.PRIVY) {
+          usePrivyWalletsStore().clear()
+        }
       }
       wallet.value = newWallet
       setAddress()
@@ -151,7 +187,12 @@ export const useWalletStore = defineStore('walletStore', () => {
     }
   }
 
-  const setWatchOnlyIfExist = () => {
+  /**
+   * Fall back to a saved address, watch-only, or to no wallet when none is
+   * saved. Resolves once that wallet is the connected one, for a caller that
+   * has to wait for it; most do not.
+   */
+  const setWatchOnlyIfExist = async (): Promise<void> => {
     const { watchOnlyAddresses } = useWatchOnlyStore()
     const type = selectedChain.value?.type || 'EVM'
     const currentRecentAddressList = watchOnlyAddresses[type]
@@ -181,12 +222,15 @@ export const useWalletStore = defineStore('walletStore', () => {
       // Don't null the wallet first: setWallet replaces it once ready. Nulling
       // here briefly flips isWalletConnected to false, which unmounts the header
       // address menu (v-if) and tears the popup down mid-switch.
-      setWallet(
+      await setWallet(
         newWallet,
         entry.walletName,
         entry.walletType as WalletConfigType,
       )
     } else {
+      // Clearing is a request too: a wallet still being set must not land
+      // after it.
+      walletRequest++
       wallet.value = null
       walletAddress.value = null
       removeTokens()
@@ -217,10 +261,14 @@ export const useWalletStore = defineStore('walletStore', () => {
   -------------------------------*/
   const setAddress = async () => {
     if (wallet.value) {
+      const current = wallet.value
       const watchOnlyStore = useWatchOnlyStore()
       const { selectedChain } = storeToRefs(useChainsStore())
       const type = selectedChain.value!.type
-      walletAddress.value = await wallet.value.getAddress()
+      const address = await current.getAddress()
+      // Replaced or cleared while it answered: nothing of it is shown or saved.
+      if (wallet.value !== current) return
+      walletAddress.value = address
       watchOnlyStore.addWallet(
         walletAddress.value,
         selectedChain.value!,
@@ -297,7 +345,22 @@ export const useWalletStore = defineStore('walletStore', () => {
         type: ToastType.Success,
       })
     }
-    if (newChain && newChain.type !== oldChain?.type) {
+    // The Privy wallet is a wallet of the networks it is offered on only.
+    // Its Bitcoin wallet is one of Bitcoin itself, and the networks that
+    // work like Bitcoin here are of the same type, so the check below would
+    // leave it a signing wallet on one of them. It goes watch-only, at once
+    // and not when the saved address has been loaded. The login stays, as
+    // it does after a reload.
+    const leavesPrivyWalletBehind =
+      !!newChain &&
+      !privyWalletOffered(newChain) &&
+      !isWatchOnly.value &&
+      wallet.value?.getWalletType() === WalletType.PRIVY
+    if (leavesPrivyWalletBehind) isWatchOnly.value = true
+    if (
+      newChain &&
+      (newChain.type !== oldChain?.type || leavesPrivyWalletBehind)
+    ) {
       setWatchOnlyIfExist()
     }
     if (newChain && isEvmChain.value && wallet.value && !isWatchOnly.value) {
@@ -691,6 +754,7 @@ export const useWalletStore = defineStore('walletStore', () => {
     userAddress,
     walletName,
     setWatchOnlyIfExist,
+    rememberActiveAddress,
     isConnectingWallet,
     setWallet,
     disconnectWallet,

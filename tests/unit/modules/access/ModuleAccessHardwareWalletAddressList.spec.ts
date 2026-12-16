@@ -60,6 +60,7 @@ const h = vi.hoisted(() => ({
   closeLedgerTransport: vi.fn(async () => undefined),
   getLedgerWebUSBTransport: vi.fn(async () => ({})),
   setWallet: vi.fn(async () => undefined),
+  addWallet: vi.fn(),
   closeAccessDialog: vi.fn(),
   addToastMessage: vi.fn(),
   captureException: vi.fn(),
@@ -138,7 +139,7 @@ vi.mock('@/stores/walletStore', async () => {
   return { useWalletStore: () => ({ wallet, setWallet: h.setWallet }) }
 })
 vi.mock('@/stores/recentWalletsStore', () => ({
-  useRecentWalletsStore: () => ({ addWallet: vi.fn() }),
+  useRecentWalletsStore: () => ({ addWallet: h.addWallet }),
 }))
 vi.mock('@/stores/globalStore', () => ({
   useGlobalStore: () => ({ setSelectedNetwork: vi.fn() }),
@@ -446,6 +447,31 @@ describe('ModuleAccessHardwareWallet — one load per trigger', () => {
     failConnect(new Error('getAddress failed'))
     await settle()
     expect(h.closeLedgerTransport).toHaveBeenCalledTimes(1)
+  })
+
+  it('saves the device as a recent wallet when the dialog is closed while connecting', async () => {
+    let finishConnect: () => void = () => {}
+    h.setWallet.mockImplementationOnce(
+      () =>
+        new Promise<undefined>(
+          resolve => (finishConnect = () => resolve(undefined)),
+        ),
+    )
+    h.addWallet.mockClear()
+    const w = factory()
+    await connect(w)
+    await w.get('button').trigger('click')
+    await settle()
+    // closeAccessDialog resets the view, so the device config is gone by now.
+    h.store.currentView.value = 'default'
+    await settle()
+
+    finishConnect()
+    await settle()
+    expect(h.addWallet).toHaveBeenCalledTimes(1)
+    expect(h.addWallet).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'ledger' }),
+    )
   })
 
   it('releases a Ledger transport that opens after the flow was left', async () => {

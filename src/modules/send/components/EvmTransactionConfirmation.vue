@@ -121,10 +121,11 @@ import { useTradeOrdersStore } from '@/stores/tradeOrdersStore'
 import { formatFloatingPointValue } from '@/utils/numberFormatHelper'
 import { useCurrency } from '@/composables/useCurrency'
 import { type HexPrefixedString } from '@/providers/types'
-import { WalletType } from '@/providers/types'
 import ExpandTransition from '@/components/transitions/ExpandTransition.vue'
 import { useI18n } from 'vue-i18n'
 import {
+  holdsKeyInApp,
+  isInAppSigner,
   isUserRejectionError,
   getLocalizedWalletError,
   isTransientTrezorError,
@@ -234,12 +235,10 @@ const confirmTransaction = async () => {
     if (!wallet.value) {
       return
     }
-    const walletType = wallet.value.getWalletType()
     // The parent already signed for these; a second pass breaks Bitcoin.
-    const isPreSigned =
-      walletType === WalletType.PRIVATE_KEY ||
-      walletType === WalletType.MNEMONIC
-    showApproveMessage.value = !isPreSigned
+    const isPreSigned = holdsKeyInApp(wallet.value)
+    // A wallet that signs in the app has nothing outside it to approve on.
+    showApproveMessage.value = !isInAppSigner(wallet.value)
     signing.value = true
     // This is done because the modal needs to be shown and the user needs to actually
     // consent to signing the transaction. A wallet that can sign without

@@ -40,8 +40,6 @@
     "more": "más",
     "dont_have_wallet": "¿No tienes una billetera?",
     "create_wallet": "Crear billetera",
-    "create_wallet_short": "Crear",
-    "connect_wallet_short": "Conectar",
     "access_wallet": "Acceder a la billetera",
     "load_more": "Cargar más",
     "not_found": {
@@ -78,6 +76,9 @@
       "trezor_not_found": "No se detectó ningún Trezor. Conecta y desbloquea tu dispositivo e inténtalo de nuevo.",
       "trezor_timeout": "Tu Trezor no respondió a tiempo. Reconecta el dispositivo e inténtalo de nuevo.",
       "ledger_device_busy": "Otra aplicación está usando tu Ledger. Cierra Ledger Live o cualquier otra pestaña conectada a él e inténtalo de nuevo.",
+      "login_expired": "Tu sesión ha caducado. Inicia sesión de nuevo para continuar.",
+      "signature_not_verified": "No se pudo verificar la firma, así que no se envió nada. Inténtalo de nuevo.",
+      "passkey_check_failed": "No se pudo comprobar tu llave de acceso, así que no se hizo nada. Inténtalo de nuevo.",
       "method_not_implemented": "Método no implementado: {method}",
       "invalid_name": "Nombre no válido",
       "address_resolution_failed": "No se pudo resolver la dirección",
@@ -124,6 +125,8 @@
     "network_change_failed": "Error al cambiar de red",
     "network_change_failed_description": "Comprueba si tu billetera es compatible con la red {network}",
     "network_switched": "Red cambiada a {network}",
+    "network_switched_title": "Red cambiada",
+    "network_switched_to_view": "Se cambió a {network} para ver esta dirección",
     "and": "y",
     "deposit_title": "Tu dirección de {chain}",
     "deposit_description": "Puedes depositar cualquier token compatible con {chain} en esta dirección.",
@@ -223,7 +226,29 @@
     "chart_3m": "3m",
     "chart_1y": "1a",
     "chart_all": "todo",
-    "chart_range": "Rango del gráfico"
+    "chart_range": "Rango del gráfico",
+    "code_input": {
+      "label": "Código de confirmación",
+      "digit_label": "Dígito {index} de {total}"
+    },
+    "wallet_check": {
+      "title": "Confirma que eres tú",
+      "choose": "Elige cómo confirmar.",
+      "method": {
+        "passkey": "Llave de acceso",
+        "totp": "Aplicación de autenticación",
+        "sms": "Mensaje de texto"
+      },
+      "passkey_description": "Sigue las indicaciones de tu navegador para usar tu llave de acceso.",
+      "totp_description": "Introduce el código de 6 dígitos de tu aplicación de autenticación.",
+      "sms_description": "Introduce el código de 6 dígitos que enviamos a tu teléfono.",
+      "sms_not_sent": "No pudimos enviar tu código. Prueba a enviar uno nuevo.",
+      "send_new_code": "Enviar un código nuevo",
+      "incorrect": "Código incorrecto. Inténtalo de nuevo.",
+      "refused": "No funcionó. Inténtalo de nuevo.",
+      "another": "Usar otro método",
+      "code_label": "Código de verificación"
+    }
   },
   "deposit": "Depositar",
   "learn": "Aprender",
@@ -330,7 +355,6 @@
   },
   "select_chain": {
     "title": "Seleccionar red",
-    "search_placeholder": "Buscar por nombre",
     "incompatible_tooltip": "Para acceder a estas redes, usa otra billetera o instala la extensión de navegador Enkrypt",
     "incompatible_title": "Redes incompatibles con tu dirección"
   },

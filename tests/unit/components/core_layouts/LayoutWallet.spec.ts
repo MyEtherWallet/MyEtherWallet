@@ -44,10 +44,14 @@ const pageName = vi.hoisted(() => ({ value: 'home' }))
 vi.mock('@/router/routeHierarchy', () => ({
   pageRouteName: () => pageName.value,
 }))
+const viewport = vi.hoisted(() => ({ isXL: false }))
 vi.mock('@/composables/useAppBreakpoints', async () => {
   const { ref } = await import('vue')
   return {
-    useAppBreakpoints: () => ({ isXLAndUp: ref(false), isMDAndUp: ref(false) }),
+    useAppBreakpoints: () => ({
+      isXLAndUp: ref(viewport.isXL),
+      isMDAndUp: ref(false),
+    }),
   }
 })
 vi.mock('@/analytics', () => ({
@@ -64,6 +68,10 @@ vi.mock('@/components/core_layouts/MarketingTooltip.vue', () => ({
   default: { props: ['anchor'], render: () => null },
 }))
 vi.mock('@/modules/rwa_rewards/RwaRewardModal.vue', stub)
+// The real card reads the auth store, which Vitest cannot load.
+vi.mock('@/modules/home/components/PasskeyAddedCard.vue', () => ({
+  default: { name: 'PasskeyAddedCard', render: () => null },
+}))
 vi.mock('@/components/core_layouts/wallet/TheDepositDialog.vue', () => ({
   default: {
     name: 'TheDepositDialog',
@@ -101,6 +109,13 @@ describe('LayoutWallet action bar wiring', () => {
     route.query = {}
     route.matched = []
     pageName.value = 'home'
+    viewport.isXL = false
+  })
+
+  it('carries the "Passkey added" confirmation, so it can show on any wallet page', () => {
+    const w = factory()
+
+    expect(w.findComponent({ name: 'PasskeyAddedCard' }).exists()).toBe(true)
   })
 
   it('closes the panel on an info page below XL', async () => {
@@ -206,6 +221,37 @@ describe('LayoutWallet action bar wiring', () => {
     expect(close.element.isConnected).toBe(false)
     expect(document.activeElement).toBe(send.element)
     w.unmount()
+  })
+
+  // Below XL the panel covers the page (phone) or dims it; from XL it sits
+  // beside a page that stays in use. main.css stops the page rubber-banding
+  // behind whatever carries the mark.
+  describe('page behind the panel', () => {
+    const openPanel = async () => {
+      const w = factory()
+      await w.get('[data-action-id="swap"]').trigger('click')
+      return w.get('button[aria-label="common.close_side_menu"]').element
+        .parentElement!
+    }
+
+    it('is marked as covered below XL', async () => {
+      expect((await openPanel()).hasAttribute('data-covers-page')).toBe(true)
+    })
+
+    it('is left free from XL up', async () => {
+      viewport.isXL = true
+      expect((await openPanel()).hasAttribute('data-covers-page')).toBe(false)
+    })
+
+    it('has its rule in the global stylesheet', () => {
+      const css = readFileSync(
+        resolve(__dirname, '../../../../src/assets/main.css'),
+        'utf8',
+      )
+      expect(css).toMatch(
+        /html:has\(\[data-covers-page\]\) \{\s*overscroll-behavior: none;/,
+      )
+    })
   })
 
   it('anchors the marketing tooltip on the Trade button', async () => {

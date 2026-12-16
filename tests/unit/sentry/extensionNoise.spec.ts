@@ -1257,6 +1257,19 @@ describe('isWalletConnectPublishFailedError', () => {
     expect(isWalletConnectPublishFailedError(MSG)).toBe(true)
   })
 
+  it('drops the session proposal publish timeout (APP-MEW-WEB-1TT)', () => {
+    // Exact production message: tag 1100 = wc_sessionPropose.
+    const SESSION_PROPOSE_MSG =
+      'Failed to publish payload, please try again. id:1796799527819373568 tag:1100'
+    expect(
+      isWalletConnectPublishFailedError(new Error(SESSION_PROPOSE_MSG)),
+    ).toBe(true)
+    expect(
+      isWalletConnectPublishFailedError({ message: SESSION_PROPOSE_MSG }),
+    ).toBe(true)
+    expect(isWalletConnectPublishFailedError(SESSION_PROPOSE_MSG)).toBe(true)
+  })
+
   it('keeps reporting every other relay tag (fails closed)', () => {
     // tag 1108 = wc_sessionRequest: a failed signing/send request must report.
     expect(
