@@ -172,9 +172,10 @@ if (dsn && process.env.NODE_ENV === 'production') {
         // (APP-MEW-WEB-C9 / MEW-2656).
         isWalletConnectStaleSessionTopicError(originalException) ||
         // WalletConnect relay publish timeout ("Failed to publish payload")
-        // for tag 1112 only, i.e. deleting a stale session before connect,
-        // which the connect flow already toasts. Other tags (e.g. signing
-        // requests) keep reporting (APP-MEW-WEB-1RW / MEW-2657).
+        // for the connect-flow tags only: 1112 (deleting a stale session
+        // before connect) and 1100 (the connection proposal), which the
+        // connect flow already toasts. Other tags (e.g. signing requests)
+        // keep reporting (APP-MEW-WEB-1RW / MEW-2657, APP-MEW-WEB-1TT).
         isWalletConnectPublishFailedError(originalException) ||
         // The wallet's active account is watch-only (Trust Wallet), so it
         // refuses to sign. Wallet-side state, already toasted by the flow
