@@ -9,7 +9,7 @@ import TopMover from '@/modules/stocks/components/TopMover.vue'
 import type { StockTopMoverItem } from '@/mew_api/types'
 
 describe('TopMover', () => {
-  it('uses the shared row hover so the card greys out like Newly Added', () => {
+  it('greys out on hover via the shared hoverBGWhite utility', () => {
     const stock = {
       primaryMarket: { symbol: 'AAPLon', price: '1' },
       stockAlias: 'Apple',
