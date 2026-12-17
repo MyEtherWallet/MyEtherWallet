@@ -1,8 +1,9 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter } from 'vue-router'
 import { useWalletStore } from '@/stores/walletStore'
 import { useWatchOnlyStore } from '@/stores/watchOnlyStore'
 import DefaultRoutes from './routesDefault'
 import { isChunkLoadError, reloadOnceForStaleChunk } from './chunkError'
+import { createAppHistory } from './appHistory'
 
 // A persisted watch-only address restores into a wallet asynchronously (on the
 // chains-load), which happens after this guard runs on a fresh load. Treat it
@@ -16,7 +17,7 @@ const hasRestorableWallet = (): boolean => {
 }
 
 const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
+  history: createAppHistory(),
   routes: [...DefaultRoutes],
   // No scrollBehavior: the window never scrolls, TheAppLayout resets its wrapper.
 })

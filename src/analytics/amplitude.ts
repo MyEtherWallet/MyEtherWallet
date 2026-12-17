@@ -109,6 +109,10 @@ import type {
   SellErrorPayload,
   MarketingAbTestEvent,
   MarketingAbTestEventPayload,
+  OnboardingEvent,
+  OnboardingPayload,
+  AccountSecurityEvent,
+  AccountSecurityPayload,
 } from './events'
 import {
   type BalanceBracket,
@@ -122,14 +126,61 @@ import { shutdown as shutdownSessionReplay } from '@amplitude/session-replay-bro
 
 export type AmplitudeAnalyticsOptions = {
   amplitude: ReturnType<typeof createInstance>
+  /** Told the region check's answer each time it is reported. */
+  onRegionVerdict?: (isRestricted: boolean) => void
 }
+
+/** The values of an identify's `set` operations, by property name. */
+type UserPropertyValues = NonNullable<
+  ReturnType<Identify['getUserProperties']>['$set']
+>
 
 export class Analytics {
   readonly amplitude: ReturnType<typeof createInstance>
 
+  /** The user's tracking choice, once the app has reported it. */
+  private trackingConsent: boolean | undefined
+
+  /**
+   * User properties set while tracking was off, or before the choice was known.
+   * Amplitude drops an identify sent while opted out and never replays it, so
+   * these are sent again when tracking is turned on.
+   */
+  private unsentUserProperties: UserPropertyValues = {}
+
+  private readonly onRegionVerdict: AmplitudeAnalyticsOptions['onRegionVerdict']
+
   constructor(opts: AmplitudeAnalyticsOptions) {
-    const { amplitude } = opts
+    const { amplitude, onRegionVerdict } = opts
     this.amplitude = amplitude
+    this.onRegionVerdict = onRegionVerdict
+  }
+
+  /**
+   * Send user properties to Amplitude, keeping a copy of any that may be
+   * dropped because tracking is not on yet.
+   */
+  private identifyUser(identify: Identify): void {
+    if (this.trackingConsent !== true) {
+      Object.assign(
+        this.unsentUserProperties,
+        identify.getUserProperties().$set,
+      )
+    }
+    this.amplitude.identify(identify)
+  }
+
+  /** Send the user properties that were set while tracking was off. */
+  private sendUnsentUserProperties(): void {
+    const properties = Object.entries(this.unsentUserProperties)
+    if (properties.length === 0) return
+    this.unsentUserProperties = {}
+
+    const identify = new Identify()
+    for (const [property, value] of properties) {
+      identify.set(property, value)
+    }
+    this.amplitude.identify(identify)
   }
 
   // =============================================================================
@@ -196,7 +247,7 @@ export class Analytics {
       identify.set('marketingVariant', properties.marketingVariant)
     }
 
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -207,7 +258,7 @@ export class Analytics {
   setWalletStatus(status: WalletStatus): void {
     const identify = new Identify()
     identify.set('walletStatus', status)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -218,7 +269,7 @@ export class Analytics {
   setWalletName(name: string): void {
     const identify = new Identify()
     identify.set('walletName', name)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -229,7 +280,7 @@ export class Analytics {
   setWalletType(type: WalletConfigType): void {
     const identify = new Identify()
     identify.set('walletType', type)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -240,7 +291,7 @@ export class Analytics {
   setNetwork(network: string): void {
     const identify = new Identify()
     identify.set('network', network)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -251,7 +302,7 @@ export class Analytics {
   setCurrency(currency: string): void {
     const identify = new Identify()
     identify.set('currency', currency)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -262,7 +313,7 @@ export class Analytics {
   setBalanceBracket(bracket: BalanceBracket): void {
     const identify = new Identify()
     identify.set('balanceBracket', bracket)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -273,7 +324,7 @@ export class Analytics {
   setIsRWAHolder(isHolder: boolean): void {
     const identify = new Identify()
     identify.set('isRWAHolder', isHolder)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -284,7 +335,7 @@ export class Analytics {
   setIsStablecoinHolder(isHolder: boolean): void {
     const identify = new Identify()
     identify.set('isStablecoinHolder', isHolder)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -295,7 +346,7 @@ export class Analytics {
   setIsCryptoHolder(isHolder: boolean): void {
     const identify = new Identify()
     identify.set('isCryptoHolder', isHolder)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -306,7 +357,7 @@ export class Analytics {
   setIsPartnerHolder(isHolder: boolean): void {
     const identify = new Identify()
     identify.set('isPartnerHolder', isHolder)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -317,7 +368,7 @@ export class Analytics {
   setHasBalance(hasBalance: boolean): void {
     const identify = new Identify()
     identify.set('hasBalance', hasBalance)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -328,7 +379,7 @@ export class Analytics {
   setHoldCampaignStatus(status: string): void {
     const identify = new Identify()
     identify.set('holdCampaignStatus', status)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -343,7 +394,7 @@ export class Analytics {
   setMarketingVariant(variant: string): void {
     const identify = new Identify()
     identify.set('marketingVariant', variant)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   /**
@@ -352,9 +403,12 @@ export class Analytics {
    * @param isRestricted   Whether trading is restricted in the user's region
    */
   setIsRegionRestricted(isRestricted: boolean): void {
+    // First, so an event already waiting on the answer goes out ahead of the
+    // identify below and carries the value itself.
+    this.onRegionVerdict?.(isRestricted)
     const identify = new Identify()
     identify.set('isRegionRestricted', isRestricted)
-    this.amplitude.identify(identify)
+    this.identifyUser(identify)
   }
 
   // =============================================================================
@@ -368,10 +422,15 @@ export class Analytics {
    */
   setTrackingConsent(consent: boolean): void {
     this.amplitude.setOptOut(!consent)
+    this.trackingConsent = consent
     // Session replay reads the choice once, when it starts. Without this it
     // would keep recording a user who just opted out until the page reloads.
     // Opting back in takes effect on the next load, as it always has.
-    if (!consent) shutdownSessionReplay()
+    if (!consent) {
+      shutdownSessionReplay()
+      return
+    }
+    this.sendUnsentUserProperties()
   }
 
   /**
@@ -1100,6 +1159,34 @@ export class Analytics {
   readonly trackSellEventError = (
     event: SellEventError,
     payload: SellErrorPayload,
+  ): Promise<void> => {
+    return this._track(event, { ...payload })
+  }
+
+  /**
+   * Send an Onboarding (Google / email login) analytics event to Amplitude
+   *
+   * @param event     Type of Onboarding event
+   * @param payload   Event properties; never an email, address or Privy id
+   * @returns         Promise that resolves when the event is tracked
+   */
+  readonly trackOnboardingEvent = (
+    event: OnboardingEvent,
+    payload?: OnboardingPayload,
+  ): Promise<void> => {
+    return this._track(event, { ...payload })
+  }
+
+  /**
+   * Track a passkey or recovery phrase event of a Privy account.
+   * @param event   - The account security event
+   * @param payload - Where it happened and, on failure, why. Never anything
+   *                  that identifies the account or its secrets.
+   * @returns         Promise that resolves when the event is tracked
+   */
+  readonly trackAccountSecurityEvent = (
+    event: AccountSecurityEvent,
+    payload?: AccountSecurityPayload,
   ): Promise<void> => {
     return this._track(event, { ...payload })
   }

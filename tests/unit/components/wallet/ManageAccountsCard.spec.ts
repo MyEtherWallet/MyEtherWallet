@@ -30,9 +30,9 @@ const acc = (over: Partial<SavedAccount> = {}): SavedAccount => ({
   icon: '', ...over,
 })
 
-const factory = (props: { account?: Partial<SavedAccount> } = {}) =>
+const factory = (props: { account?: Partial<SavedAccount>; canViewPhrase?: boolean } = {}) =>
   mount(ManageAccountsCard, {
-    props: { account: acc(props.account), balance: { usdValue: 130.23, tokenCount: 3 } },
+    props: { account: acc(props.account), balance: { usdValue: 130.23, tokenCount: 3 }, canViewPhrase: props.canViewPhrase },
     global: { stubs, mocks: { $t: (k: string) => k } },
   })
 
@@ -71,6 +71,23 @@ describe('ManageAccountsCard', () => {
   it('shows "Open Paper wallet" on the active card regardless of kind (like the home card)', () => {
     expect(factory({ account: { kind: 'signing' } }).find('[data-test="menu-paper"]').exists()).toBe(true)
     expect(factory({ account: { kind: 'watchOnly' } }).find('[data-test="menu-paper"]').exists()).toBe(true)
+  })
+
+  it('offers "View Recovery Phrase" only when told the account can view its phrase, and emits phrase', async () => {
+    expect(factory().find('[data-test="menu-phrase"]').exists()).toBe(false)
+    const w = factory({ canViewPhrase: true })
+    await w.get('[data-test="menu-phrase"]').trigger('click')
+    expect(w.emitted('phrase')).toHaveLength(1)
+  })
+
+  // A Bitcoin wallet has no phrase of its own: its secret is a private key.
+  it('says "View Private Key" for a Bitcoin account, and "View Recovery Phrase" for an Ethereum one', () => {
+    const bitcoin = { address: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', chainType: 'BITCOIN' as const }
+    const label = (account?: Partial<SavedAccount>) =>
+      factory({ account, canViewPhrase: true }).get('[data-test="menu-phrase"]').text()
+
+    expect(label(bitcoin)).toBe('multi_address.menu.private_key')
+    expect(label()).toBe('multi_address.menu.recovery_phrase')
   })
 
   it('shows Disconnect (card is always active) and emits disconnect', async () => {

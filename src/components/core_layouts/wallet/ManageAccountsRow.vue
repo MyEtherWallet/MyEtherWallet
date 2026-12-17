@@ -91,11 +91,14 @@
         <manage-accounts-menu
           :kind="account.kind"
           :is-active="isActive"
+          :can-view-phrase="canViewPhrase"
+          :export-network="exportNetworkOf(account.address)"
           :toggle="toggleMenu"
           @rename="$emit('rename')"
           @copy="$emit('copy')"
           @refresh="$emit('refresh')"
           @paper="$emit('paper')"
+          @phrase="$emit('phrase')"
           @explorer="$emit('explorer')"
           @disconnect="$emit('disconnect')"
           @remove="$emit('delete')"
@@ -113,6 +116,7 @@ import AppBlockie from '@/components/AppBlockie.vue'
 import AppPopUpMenu from '@/components/AppPopUpMenu.vue'
 import ManageAccountsMenu from '@/components/core_layouts/wallet/ManageAccountsMenu.vue'
 import { truncateAddress, formatFiat } from '@/utils/filters'
+import { exportNetworkOf } from '@/utils/walletExportLink'
 import type { SavedAccount } from '@/stores/saved_accounts/savedAccountsLogic'
 import type { AccountBalance } from '@/composables/useAccountBalances'
 import AppIcon from '@/components/icon/AppIcon.vue'
@@ -122,6 +126,8 @@ const props = defineProps<{
   isActive: boolean
   balance?: AccountBalance
   balanceLoading?: boolean
+  /** The menu offers "View Recovery Phrase": the connected Privy wallet. */
+  canViewPhrase?: boolean
   /** Scroll container to observe against so viewport detection is accurate. */
   scrollRoot?: HTMLElement | null
 }>()
@@ -131,6 +137,7 @@ const emit = defineEmits<{
   copy: []
   refresh: []
   paper: []
+  phrase: []
   explorer: []
   disconnect: []
   rename: []

@@ -36,11 +36,11 @@
             class="flex-none w-16 h-16 object-cover rounded-12"
           />
           <div class="flex flex-col gap-1 w-full h-full justify-between">
-            <p class="text-s-14 line-clamp-2 group-hover:underline">
+            <p class="text-s-15 line-clamp-2 group-hover:underline">
               {{ article.title }}
             </p>
             <div class="flex items-center gap-2 flex-wrap">
-              <p class="text-s-11 text-text-subtle">
+              <p class="text-s-12 text-text-subtle">
                 {{
                   article.timestamp
                     ? new Date(article.timestamp).toLocaleDateString()

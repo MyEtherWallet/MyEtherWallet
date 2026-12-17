@@ -1,8 +1,12 @@
 <template>
   <div
-    class="relative h-screen overflow-hidden"
+    class="relative h-dvh overflow-hidden"
     :inert="isAreaHidden || undefined"
   >
+    <!-- h-dvh, not h-screen: on a phone 100vh is the height with the browser's
+         bars hidden, so with them showing the shell would be taller than the
+         screen and the whole page would scroll under the fixed header and
+         panels. -->
     <!-- <welcome-dialog v-if="!isDevMode" /> -->
     <!-- 24/7 announcement dialog disabled; only the tooltip is used, gated to
          show 3 days after the RWA announcement is closed -->
@@ -12,6 +16,9 @@
     <module-toast />
     <module-access-wallet v-if="isLoadingComplete" :aria-selected="true" />
     <module-create-wallet v-if="isLoadingComplete" :aria-selected="true" />
+    <!-- Asks a Privy account for its check (a code, or a passkey) over
+         whatever started the wallet request. -->
+    <wallet-check-dialog v-if="isLoadingComplete" />
     <the-gdpr-banner v-if="isLoadingComplete" :aria-hidden="isAreaHidden" />
     <app-mew-wallet-banner v-if="false" />
   </div>
@@ -20,6 +27,7 @@
 <script setup lang="ts">
 import TheAppLayout from '@components/core_layouts/TheAppLayout.vue'
 import TheGdprBanner from '@components/core_layouts/TheGdprBanner.vue'
+import WalletCheckDialog from '@components/core_layouts/WalletCheckDialog.vue'
 import ModuleToast from './modules/toast/ModuleToast.vue'
 import { useFetchMewApi } from '@/composables/useFetchMewApi'
 import { type ChainsRaw, type TokenBalancesRaw } from '@/mew_api/types'
@@ -45,6 +53,7 @@ import useBalanceHandler from './utils/balanceHandler'
 import { useStocksStore } from '@/stores/stocksStore'
 import { useSwapStore } from '@/stores/swapStore'
 import { useAnalyticsStore } from '@/stores/analyticsStore'
+import { useGlobalStore } from '@/stores/globalStore'
 import { analytics } from '@/analytics'
 import { useRewardsStore } from '@/stores/rewardsStore'
 import { useHoldingsStore } from '@/stores/holdingsStore'
@@ -83,6 +92,8 @@ const isLoadingComplete = ref(false)
 
 const popupStore = useAnalyticsStore()
 const { consent } = storeToRefs(popupStore)
+const { fetchedTradingThisSession, isTradingRestrictedInRegion } =
+  storeToRefs(useGlobalStore())
 watch(
   () => consent.value,
   (newVal, oldVal) => {
@@ -90,6 +101,13 @@ watch(
       analytics.setUserProperties({
         ...userProperties.value,
         network: selectedChain.value?.name,
+        // The region check is made once per page load and can answer while the
+        // user is still opted out, which drops its identify. Left out until
+        // the check has answered: before that the store only holds its
+        // fail-closed default, not a verdict.
+        isRegionRestricted: fetchedTradingThisSession.value
+          ? isTradingRestrictedInRegion.value
+          : undefined,
       })
     }
   },

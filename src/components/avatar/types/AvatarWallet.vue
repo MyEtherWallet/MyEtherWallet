@@ -1,3 +1,17 @@
+<template>
+  <!-- Wallet marks are square; by default inset so the full logo sits inside the
+       circle (contained) instead of filling it and getting its corners clipped.
+       `cover` trades the corners for a uniform circular mark across wallets. -->
+  <div class="w-full h-full box-border" :class="{ 'p-[15%]': fit !== 'cover' }">
+    <AvatarRemoteImage
+      :url="url"
+      :fallback-text="name"
+      :fallback-text-class="fallbackTextClass"
+      :fit="fit"
+    />
+  </div>
+</template>
+
 <script setup lang="ts">
 import { computed } from 'vue'
 import AvatarRemoteImage from '../AvatarRemoteImage.vue'
@@ -21,17 +35,3 @@ defineOptions({ inheritAttrs: false })
 
 const fallbackTextClass = computed(() => AVATAR_FALLBACK_TEXT_CLASS[props.size])
 </script>
-
-<template>
-  <!-- Wallet marks are square; by default inset so the full logo sits inside the
-       circle (contained) instead of filling it and getting its corners clipped.
-       `cover` trades the corners for a uniform circular mark across wallets. -->
-  <div class="w-full h-full box-border" :class="{ 'p-[15%]': fit !== 'cover' }">
-    <AvatarRemoteImage
-      :url="url"
-      :fallback-text="name"
-      :fallback-text-class="fallbackTextClass"
-      :fit="fit"
-    />
-  </div>
-</template>

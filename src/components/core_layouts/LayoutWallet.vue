@@ -9,12 +9,15 @@
           'shadow-[0px_3px_12px_-6px_rgba(0,0,0,0.32)]':
             hasShadow && !isOpenSideMenu,
         },
-        'fixed right-0 top-[77px] z-[50] h-[calc(100vh-77px)] overflow-y-auto no-scrollbar scrollbar-hide',
+        'fixed right-0 top-[77px] z-[50] h-[calc(100dvh-77px)] overflow-y-auto no-scrollbar scrollbar-hide',
       ]"
       @select="onSelect"
     />
     <the-deposit-dialog v-model:open-dialog="openDepositDialog" />
-    <!-- Modules -->
+    <!-- Here, not on Home: a passkey added from Settings can finish anywhere. -->
+    <passkey-added-card />
+    <!-- Modules. data-covers-page: below xl the panel covers the page or dims
+         it, so the page must not rubber-band behind it (see main.css). -->
     <transition
       enter-from-class="opacity-0 translate-x-full"
       enter-active-class="transform ease-out duration-300 transition "
@@ -25,12 +28,13 @@
     >
       <div
         v-if="isOpenSideMenu"
+        :data-covers-page="!isXLAndUp || undefined"
         :class="[
           hasShadow && !isOpenSideMenu
             ? 'shadow-[0px_3px_12px_-6px_rgba(0,0,0,0.32)]'
             : 'border-border-default border-l-1',
         ]"
-        class="fixed z-[51] sm:z-[49] bg-white right-0 sm:right-20 h-screen sm:h-[calc(100vh-77px)] top-0 sm:top-[77px] sm:max-w-[375px] px-5 pt-4 pb-5 sm:pt-6 w-full overflow-y-auto no-scrollbar scrollbar-hide flex flex-col"
+        class="fixed z-[51] sm:z-[49] bg-white right-0 sm:right-20 h-dvh sm:h-[calc(100dvh-77px)] top-0 sm:top-[77px] sm:max-w-[375px] px-5 pt-4 pb-5 sm:pt-6 w-full overflow-y-auto no-scrollbar scrollbar-hide flex flex-col"
       >
         <!-- Top right at every width, like the dialog's close button. Mobile
              (full-screen panel): its own row. From sm it floats on the module
@@ -96,6 +100,7 @@ import {
 import TheDepositDialog from '@/components/core_layouts/wallet/TheDepositDialog.vue'
 import MarketingTooltip from '@/components/core_layouts/MarketingTooltip.vue'
 import RwaRewardModal from '@/modules/rwa_rewards/RwaRewardModal.vue'
+import PasskeyAddedCard from '@/modules/home/components/PasskeyAddedCard.vue'
 import { useHoldingsStore } from '@/stores/holdingsStore'
 import { useRoute } from 'vue-router'
 import { pageRouteName } from '@/router/routeHierarchy'

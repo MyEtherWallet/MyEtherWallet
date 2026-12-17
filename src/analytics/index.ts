@@ -7,6 +7,7 @@ import { captureException } from '@sentry/vue'
 import * as sessionReplay from '@amplitude/session-replay-browser'
 import { pageUrlEnrichmentPlugin } from '@amplitude/plugin-page-url-enrichment-browser'
 import { pageViewedEnrichmentPlugin } from './pageViewedEnrichment'
+import { createRegionRestrictedEnrichment } from './regionRestrictedEnrichment'
 import configs from '@/configs'
 import { safeLocalStorage } from '@/utils/safeStorage'
 
@@ -18,6 +19,7 @@ const __TMP_HASHED_VERSION__ = `tmp_local_mew_web_${__TMP_VERSION__}`
 // is set up. Initializing here would otherwise fire during the router import via
 // the router -> walletStore -> analytics dependency chain.
 const amplitude = createInstance()
+const regionRestricted = createRegionRestrictedEnrichment()
 
 /**
  * Reads the persisted consent state from localStorage.
@@ -70,6 +72,7 @@ export const initAnalytics = async (): Promise<void> => {
 
   amplitude.add(pageUrlEnrichmentPlugin())
   amplitude.add(pageViewedEnrichmentPlugin())
+  amplitude.add(regionRestricted.plugin)
   amplitude.init(__TMP_HASHED_VERSION__, {
     instanceName: isProd ? 'mew-web-prod' : 'mew-web-dev',
     optOut: !consentToTrack,
@@ -135,7 +138,10 @@ export const initAnalytics = async (): Promise<void> => {
  * analytics.setNetwork('Ethereum')
  * ```
  */
-export const analytics = new Analytics({ amplitude })
+export const analytics = new Analytics({
+  amplitude,
+  onRegionVerdict: regionRestricted.setVerdict,
+})
 
 // Re-export types and events for convenience
 export * from './events'

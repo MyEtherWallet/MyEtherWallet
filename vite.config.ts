@@ -9,6 +9,8 @@ import basicSsl from '@vitejs/plugin-basic-ssl'
 import { viteCommonjs } from '@originjs/vite-plugin-commonjs'
 import wasm from 'vite-plugin-wasm'
 import tailwindcss from '@tailwindcss/vite'
+import { headersFile } from './csp/headers'
+import { productionEnvError } from './build_checks/productionEnv'
 
 process.env.VITE_APP_VERSION = version
 
@@ -77,13 +79,73 @@ ${PUBLIC_ROUTES.map(
   }
 }
 
+/**
+ * Content Security Policy.
+ *
+ * Writes `_headers` into the build, the file Cloudflare Pages reads response
+ * headers from. It is written here and not kept in /public because the policy
+ * allows the pages' inline scripts by hash, and a hash is only right for the
+ * HTML as it is built: editing an inline script changes it. The policy itself
+ * is in csp/headers.ts: a small part is enforced, the whole is report-only.
+ */
+function cspHeadersPlugin(): Plugin {
+  // Reports are tagged the way src/configs.ts reads the build mode: anything
+  // but `production` is `dev`.
+  let environment = 'dev'
+  return {
+    name: 'mew-csp-headers',
+    apply: 'build',
+    enforce: 'post',
+    configResolved(config) {
+      if (config.env.VITE_BUILD_MODE === 'production') environment = 'production'
+    },
+    generateBundle(_options, bundle) {
+      const pages = Object.values(bundle).flatMap(file =>
+        file.type === 'asset' && file.fileName.endsWith('.html')
+          ? [String(file.source)]
+          : [],
+      )
+      // No pages means this ran before the HTML was built: say so, and do not
+      // ship a policy that allows none of the inline scripts.
+      if (!pages.length) this.error('No built HTML to write the CSP for')
+      this.emitFile({
+        type: 'asset',
+        fileName: '_headers',
+        source: headersFile(pages, {
+          environment,
+          // The release name src/main.ts gives Sentry.
+          release: `myetherwallet@${version}`,
+        }),
+      })
+    },
+  }
+}
+
+/**
+ * Stops a production build that was not given what production needs, before
+ * anything is built. Each of those values has a fallback that is right for a
+ * test build and silently wrong in production (build_checks/productionEnv.ts).
+ */
+function productionEnvPlugin(): Plugin {
+  return {
+    name: 'mew-production-env',
+    apply: 'build',
+    configResolved(config) {
+      const error = productionEnvError(config.env)
+      if (error) throw new Error(error)
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   server: {
     port: 8080,
   },
   plugins: [
+    productionEnvPlugin(),
     geoAssetsPlugin(),
+    cspHeadersPlugin(),
     tailwindcss(),
     vue(),
     viteCommonjs({ skipPreBuild: true }),
@@ -107,6 +169,14 @@ export default defineConfig({
   ],
   build: {
     rollupOptions: {
+      // Two pages: the app, and the wallet export page (Privy's React SDK),
+      // which the app opens in its own tab from Settings.
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        walletExport: fileURLToPath(
+          new URL('./wallet-export.html', import.meta.url),
+        ),
+      },
       onwarn(warning, warn) {
         if (warning.code === 'MODULE_LEVEL_DIRECTIVE') {
           return

@@ -48,6 +48,7 @@ import {
   isWalletConnectSubscribeInterruptedError,
   isWatchOnlyWalletSignError,
 } from '@/sentry/extensionNoise'
+import { piniaStateForSentry, VUE_ERROR_OPTIONS } from '@/sentry/privacy'
 import { isTransientRpcError } from '@/modules/trade/common/transientRpcError'
 import {
   CHUNK_LOAD_ERROR_MESSAGES,
@@ -171,9 +172,10 @@ if (dsn && process.env.NODE_ENV === 'production') {
         // (APP-MEW-WEB-C9 / MEW-2656).
         isWalletConnectStaleSessionTopicError(originalException) ||
         // WalletConnect relay publish timeout ("Failed to publish payload")
-        // for tag 1112 only, i.e. deleting a stale session before connect,
-        // which the connect flow already toasts. Other tags (e.g. signing
-        // requests) keep reporting (APP-MEW-WEB-1RW / MEW-2657).
+        // for the connect-flow tags only: 1112 (deleting a stale session
+        // before connect) and 1100 (the connection proposal), which the
+        // connect flow already toasts. Other tags (e.g. signing requests)
+        // keep reporting (APP-MEW-WEB-1RW / MEW-2657, APP-MEW-WEB-1TT).
         isWalletConnectPublishFailedError(originalException) ||
         // The wallet's active account is watch-only (Trust Wallet), so it
         // refuses to sign. Wallet-side state, already toasted by the flow
@@ -213,6 +215,7 @@ if (dsn && process.env.NODE_ENV === 'production') {
         block: ['[data-private]'],
       }),
       vueIntegration({
+        ...VUE_ERROR_OPTIONS,
         tracingOptions: {
           trackComponents: true,
         },
@@ -243,29 +246,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
 const pinia = createPinia()
 pinia.use(
   createSentryPiniaPlugin({
-    // Strip the live wallet instance from the walletStore state before it is
-    // attached to Sentry events. The wallet holds provider/account internals
-    // (and potentially sensitive material) that must never leave the client.
-    stateTransformer: state => {
-      const walletStore = state.walletStore as
-        Record<string, unknown> | undefined
-      if (walletStore && 'wallet' in walletStore) {
-        return {
-          ...state,
-          walletStore: {
-            ...walletStore,
-            wallet: '[Filtered]',
-          },
-          purchase: null,
-          chainsStore: {
-            ...(state.chainsStore as Record<string, unknown> | undefined),
-            allChains: null, // too large to send
-            chains: null, // too large to send
-          },
-        }
-      }
-      return state
-    },
+    // Everything the stores hold goes to Sentry with an event unless it is
+    // taken out here: see `piniaStateForSentry` for what is.
+    stateTransformer: piniaStateForSentry,
   }),
 )
 
