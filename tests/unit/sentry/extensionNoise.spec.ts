@@ -22,6 +22,7 @@ import {
   isMetaMaskSdkDecryptError,
   isMetaMaskSdkKeysNotExchangedError,
   isMetaMaskSdkUndefinedProviderError,
+  isNullishUnhandledRejection,
   isProviderNotFoundError,
   isProviderProxyRemoveListenerError,
   isRainbowKitNotFoundError,
@@ -1530,5 +1531,70 @@ describe('isEnkryptNotInitializedError', () => {
     expect(isEnkryptNotInitializedError(null)).toBe(false)
     expect(isEnkryptNotInitializedError('Enkrypt not initialized')).toBe(false)
     expect(isEnkryptNotInitializedError({ message: 42 })).toBe(false)
+  })
+})
+
+describe('isNullishUnhandledRejection', () => {
+  // The event the Sentry SDK builds for a rejection with a primitive reason.
+  const primitiveRejectionEvent = (reason: unknown) => ({
+    exception: {
+      values: [
+        {
+          type: 'UnhandledRejection',
+          value: `Non-Error promise rejection captured with value: ${String(reason)}`,
+          mechanism: {
+            handled: false,
+            type: 'auto.browser.global_handlers.onunhandledrejection',
+          },
+        },
+      ],
+    },
+  })
+
+  it('is true for the production payload (rejection with null)', () => {
+    expect(
+      isNullishUnhandledRejection(primitiveRejectionEvent(null), null),
+    ).toBe(true)
+  })
+
+  it('is true for a rejection with undefined', () => {
+    expect(
+      isNullishUnhandledRejection(
+        primitiveRejectionEvent(undefined),
+        undefined,
+      ),
+    ).toBe(true)
+  })
+
+  it('is false for other primitive reasons, including falsy ones and the string "null"', () => {
+    for (const reason of ['null', '', 0, false, 'Request failed']) {
+      expect(
+        isNullishUnhandledRejection(primitiveRejectionEvent(reason), reason),
+      ).toBe(false)
+    }
+  })
+
+  it('is false for an Error rejection', () => {
+    const error = new TypeError("Cannot read properties of null (reading 'x')")
+    const event = {
+      exception: { values: [{ type: 'TypeError', value: error.message }] },
+    }
+    expect(isNullishUnhandledRejection(event, error)).toBe(false)
+  })
+
+  it('is false for an event without an original exception that is not a primitive rejection', () => {
+    const manualEvent = {
+      exception: { values: [{ type: 'Error', value: 'Manual capture' }] },
+    }
+    expect(isNullishUnhandledRejection(manualEvent, undefined)).toBe(false)
+    expect(isNullishUnhandledRejection({ message: 'hello' }, undefined)).toBe(
+      false,
+    )
+  })
+
+  it('is false for non-object events', () => {
+    expect(isNullishUnhandledRejection(null, null)).toBe(false)
+    expect(isNullishUnhandledRejection(undefined, undefined)).toBe(false)
+    expect(isNullishUnhandledRejection('UnhandledRejection', null)).toBe(false)
   })
 })

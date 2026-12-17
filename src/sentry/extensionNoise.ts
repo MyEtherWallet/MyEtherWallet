@@ -225,6 +225,7 @@ interface SentryFrameLike {
   filename?: unknown
 }
 interface SentryExceptionLike {
+  type?: unknown
   value?: unknown
   stacktrace?: { frames?: unknown } | null
 }
@@ -277,6 +278,25 @@ export function isForeignStackOverflow(event: unknown): boolean {
     })
   })
   return !hasAppFrame
+}
+
+/**
+ * Whether a Sentry event is an unhandled promise rejection whose reason is
+ * `null` or `undefined`. It carries no stack and no message, so it cannot be
+ * traced to any code (APP-MEW-WEB-AP). `UnhandledRejection` is the type the
+ * SDK gives a rejection with a primitive reason; other falsy reasons report.
+ */
+export function isNullishUnhandledRejection(
+  event: unknown,
+  rejectionReason: unknown,
+): boolean {
+  if (rejectionReason !== null && rejectionReason !== undefined) return false
+  if (!event || typeof event !== 'object') return false
+  const values = (event as SentryEventLike).exception?.values
+  if (!Array.isArray(values)) return false
+  return values.some(
+    v => (v as SentryExceptionLike)?.type === 'UnhandledRejection',
+  )
 }
 
 /**
