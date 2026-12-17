@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   email: null as string | null,
   loginMethod: null as string | null,
   emailOptIn: null as boolean | null,
+  ethereumAddress: null as string | null,
 }))
 vi.mock('@/stores/walletStore', () => ({
   useWalletStore: defineStore('wallet', () => ({
@@ -27,6 +28,7 @@ vi.mock('@/stores/authStore', () => ({
     email: ref(state.email),
     loginMethod: ref(state.loginMethod),
     emailOptIn: ref(state.emailOptIn),
+    ethereumAddress: ref(state.ethereumAddress),
   })),
 }))
 
@@ -41,6 +43,7 @@ const account = (
     email: 'ada@example.com',
     loginMethod: 'google',
     emailOptIn: null,
+    ethereumAddress: null,
     ...overrides,
   })
   setActivePinia(createPinia())
@@ -93,6 +96,25 @@ describe('usePrivyAccount', () => {
 
     expect(viewed.emailNotifications.value).toBe(false)
     expect(other.emailNotifications.value).toBe(false)
+  })
+
+  // The Recovery Phrase is handed out through the login's Ethereum wallet.
+  it("names the login's Ethereum wallet while its Privy wallet is the connected one", () => {
+    const ethereumAddress = '0x1111111111111111111111111111111111111111'
+
+    expect(account({ ethereumAddress }).ethereumAddress.value).toBe(
+      ethereumAddress,
+    )
+    expect(account().ethereumAddress.value).toBeNull()
+  })
+
+  it("keeps a login's Ethereum wallet off any other wallet", () => {
+    const ethereumAddress = '0x1111111111111111111111111111111111111111'
+    const viewed = account({ ethereumAddress, isWatchOnly: true })
+    const other = account({ ethereumAddress, walletType: WalletType.INJECTED })
+
+    expect(viewed.ethereumAddress.value).toBeNull()
+    expect(other.ethereumAddress.value).toBeNull()
   })
 
   it('is not connected when there is no wallet', () => {

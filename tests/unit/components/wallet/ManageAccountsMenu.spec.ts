@@ -7,7 +7,7 @@ interface FactoryProps {
   kind?: 'signing' | 'watchOnly'
   isActive?: boolean
   canViewPhrase?: boolean
-  exportNetwork?: 'ethereum' | 'bitcoin'
+  canViewKey?: boolean
   toggle?: () => void
 }
 
@@ -17,7 +17,7 @@ const factory = (props: FactoryProps = {}) =>
       kind: props.kind ?? 'signing',
       isActive: props.isActive ?? false,
       canViewPhrase: props.canViewPhrase,
-      exportNetwork: props.exportNetwork,
+      canViewKey: props.canViewKey,
       toggle: props.toggle,
     },
     global: { mocks: { $t: (k: string) => k } },
@@ -70,23 +70,37 @@ describe('ManageAccountsMenu', () => {
     expect(item.text()).toBe('multi_address.menu.recovery_phrase')
   })
 
-  // A Bitcoin wallet has no phrase of its own: its secret is a private key.
-  it('says "View Private Key" for a Bitcoin account, and "View Recovery Phrase" for an Ethereum one', () => {
-    const label = (exportNetwork: 'ethereum' | 'bitcoin') =>
-      factory({ canViewPhrase: true, exportNetwork }).get('[data-test="menu-phrase"]').text()
+  // The parent says which account that is: the connected Privy Bitcoin wallet.
+  it('shows "View Private Key" only to an account that can view its key', () => {
+    expect(factory().find('[data-test="menu-key"]').exists()).toBe(false)
+    expect(factory({ canViewPhrase: true }).find('[data-test="menu-key"]').exists()).toBe(false)
 
-    expect(label('bitcoin')).toBe('multi_address.menu.private_key')
-    expect(label('ethereum')).toBe('multi_address.menu.recovery_phrase')
+    const item = factory({ canViewKey: true }).get('[data-test="menu-key"]')
+    expect(item.text()).toBe('multi_address.menu.private_key')
   })
 
-  it('offers no private key either to an account that cannot view its secret', () => {
-    expect(factory({ exportNetwork: 'bitcoin' }).find('[data-test="menu-phrase"]').exists()).toBe(false)
+  // The phrase restores the Bitcoin wallet too, so its account has both.
+  it('shows both to an account that can view its phrase and its key, each under its own name', () => {
+    const w = factory({ canViewPhrase: true, canViewKey: true })
+
+    expect(w.get('[data-test="menu-phrase"]').text()).toBe('multi_address.menu.recovery_phrase')
+    expect(w.get('[data-test="menu-key"]').text()).toBe('multi_address.menu.private_key')
   })
 
-  it('emits phrase on "View Private Key" too', async () => {
-    const w = factory({ canViewPhrase: true, exportNetwork: 'bitcoin' })
-    await w.get('[data-test="menu-phrase"]').trigger('click')
-    expect(w.emitted('phrase')).toHaveLength(1)
+  it('shows the key alone to an account that can only view its key', () => {
+    const w = factory({ canViewKey: true })
+
+    expect(w.find('[data-test="menu-phrase"]').exists()).toBe(false)
+    expect(w.find('[data-test="menu-key"]').exists()).toBe(true)
+  })
+
+  it('emits key, not phrase, and closes the menu on "View Private Key"', async () => {
+    const toggle = vi.fn()
+    const w = factory({ canViewPhrase: true, canViewKey: true, toggle })
+    await w.get('[data-test="menu-key"]').trigger('click')
+    expect(w.emitted('key')).toHaveLength(1)
+    expect(w.emitted('phrase')).toBeUndefined()
+    expect(toggle).toHaveBeenCalledTimes(1)
   })
 
   it('emits phrase and closes the menu on "View Recovery Phrase"', async () => {

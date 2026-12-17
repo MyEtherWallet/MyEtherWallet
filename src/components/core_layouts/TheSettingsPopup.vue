@@ -229,18 +229,34 @@
                     </template>
                   </app-cell>
                   <app-cell
+                    v-if="phraseAddress"
                     size="small"
                     inset
-                    :title="
-                      exportNetwork === 'bitcoin'
-                        ? $t('settings.private_key')
-                        : $t('settings.recovery_phrase')
-                    "
-                    @click="openPhrase"
+                    :title="$t('settings.recovery_phrase')"
+                    @click="openSecret('phrase')"
                   >
                     <template #avatar>
                       <span class="flex size-7 items-center justify-center">
                         <AppIcon name="bars-3" size="s" />
+                      </span>
+                    </template>
+                    <template #accessory>
+                      <span class="flex items-center text-text-subtle">
+                        <AppIcon name="chevron-right" size="xxs" />
+                      </span>
+                    </template>
+                  </app-cell>
+                  <!-- Provisional: no design frame for the two rows yet. -->
+                  <app-cell
+                    v-if="keyAddress"
+                    size="small"
+                    inset
+                    :title="$t('settings.private_key')"
+                    @click="openSecret('key')"
+                  >
+                    <template #avatar>
+                      <span class="flex size-7 items-center justify-center">
+                        <AppIcon name="key" size="s" />
                       </span>
                     </template>
                     <template #accessory>
@@ -333,7 +349,7 @@
               }"
             >
               <settings-phrase-acknowledge
-                :network="exportNetwork"
+                :secret="secret"
                 @back="view = 'main'"
                 @view="openExportPage"
               />
@@ -607,7 +623,11 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { ToastType } from '@/types/notification'
 import { loginMethodsOffered } from '@/providers/privy/accountOffer'
-import { exportNetworkOf, walletExportLink } from '@/utils/walletExportLink'
+import {
+  exportNetworkOf,
+  walletExportLink,
+  type ExportSecret,
+} from '@/utils/walletExportLink'
 import { analytics } from '@/analytics'
 import { AccountSecurityEvent } from '@/analytics/events'
 import { getFiatIcon } from '@/utils/fiatIcons'
@@ -626,7 +646,7 @@ import AppIcon from '@/components/icon/AppIcon.vue'
 const GAP = 24
 
 const appLayoutStore = useAppLayoutStore()
-const { isSettingsOpen, recoveryPhraseRequested } = storeToRefs(appLayoutStore)
+const { isSettingsOpen, secretRequested } = storeToRefs(appLayoutStore)
 
 // Below xs the network selector lives inside this popup (see template).
 const { isXS } = useAppBreakpoints()
@@ -720,8 +740,13 @@ const view = ref<SettingsView>('main')
 // for any wallet that is connected, and is the same as disconnecting it.
 const walletStore = useWalletStore()
 const { isWalletUnlocked, walletAddress } = storeToRefs(walletStore)
-const { isPrivyConnected, email, loginMethod, emailNotifications } =
-  usePrivyAccount()
+const {
+  isPrivyConnected,
+  email,
+  loginMethod,
+  emailNotifications,
+  ethereumAddress,
+} = usePrivyAccount()
 const { setEmailNotifications } = useAuthStore()
 const { addToastMessage } = useToastStore()
 
@@ -748,39 +773,66 @@ const logOut = () => {
   view.value = 'main'
 }
 
-// The secret of the connected Privy wallet. Settings never holds it: Privy
+// The secrets of the connected Privy account. Settings never holds one: Privy
 // shows it, on the wallet export page, after the user has logged in again
-// there. Settings says what to know first and opens that page. The account's
-// Ethereum wallet has a recovery phrase. Its Bitcoin wallet has a key of its
-// own, which the phrase does not hold: there the row is "Private Key", and
-// what follows speaks of a private key in WIF format.
-const exportNetwork = computed(() => exportNetworkOf(walletAddress.value))
-const openPhrase = () => {
+// there. Settings says what to know first and opens that page.
+//
+// The account's two wallets come from one seed, so its recovery phrase
+// restores both. The export page shows the phrase for an Ethereum wallet and
+// a private key for a Bitcoin one, so each secret has the wallet the page is
+// opened for. The phrase: the account's Ethereum wallet, which on Bitcoin is
+// not the connected one and may not have been made yet. The private key (WIF
+// format): the Bitcoin wallet, while it is the connected one.
+const isOnBitcoin = computed(
+  () => exportNetworkOf(walletAddress.value) === 'bitcoin',
+)
+const phraseAddress = computed(() =>
+  isOnBitcoin.value ? ethereumAddress.value : walletAddress.value,
+)
+const keyAddress = computed(() =>
+  isOnBitcoin.value ? walletAddress.value : null,
+)
+const exportAddressOf = (asked: ExportSecret) =>
+  asked === 'key' ? keyAddress.value : phraseAddress.value
+/** What "Before you continue" is open for. */
+const secret = ref<ExportSecret>('phrase')
+const openSecret = (asked: ExportSecret) => {
+  secret.value = asked
   view.value = 'phrase-ack'
   void analytics.trackAccountSecurityEvent(
     AccountSecurityEvent.RECOVERY_PHRASE_OPENED,
   )
 }
 const openExportPage = () => {
+  // The page opened for no wallet shows the phrase: it is never opened for a
+  // secret the wallet in use no longer hands out.
+  const address = exportAddressOf(secret.value)
+  if (!address) {
+    view.value = 'main'
+    return
+  }
   // Its own tab, with no opener: the page gets nothing of this one, and this
-  // tab's wallet stays connected behind it. The link names the connected
-  // wallet, so the page shows the phrase of that wallet's account only.
-  window.open(walletExportLink(walletAddress.value), '_blank', 'noopener')
+  // tab's wallet stays connected behind it. The link names the wallet whose
+  // secret was asked for, so the page shows that account's secret only.
+  window.open(walletExportLink(address), '_blank', 'noopener')
   void analytics.trackAccountSecurityEvent(
     AccountSecurityEvent.RECOVERY_PHRASE_EXPORT_OPENED,
   )
   view.value = 'main'
 }
-// The account menu's "View Recovery Phrase" asks for the same screen from
-// outside the popup, and opens the popup with it. A request is used once. Like
-// the row, the screen is for the connected Privy account: for any other wallet
-// Settings opens on its main list.
+// The account menu's "View Recovery Phrase" and "View Private Key" ask for
+// the same screen from outside the popup, and open the popup with it. A
+// request is used once. Like the rows, the screen is for the connected Privy
+// account and for a secret it can hand out: otherwise Settings opens on its
+// main list.
 watch(
-  recoveryPhraseRequested,
+  secretRequested,
   requested => {
     if (!requested) return
-    recoveryPhraseRequested.value = false
-    if (isPrivyConnected.value) openPhrase()
+    secretRequested.value = null
+    if (isPrivyConnected.value && exportAddressOf(requested)) {
+      openSecret(requested)
+    }
   },
   { immediate: true },
 )
@@ -897,14 +949,28 @@ useResizeObserver(phraseAckPanelRef, () => measureHeight())
 watch(panelMaxHeight, () => nextTick(measureHeight))
 // The main panel gains and loses rows as the connected wallet changes, and a
 // screen that belongs to the Privy account closes when that account is gone.
-watch([isPrivyConnected, isWalletUnlocked, walletAddress], () => {
-  // The account's own screens close once the account is not the connected one.
-  const onStaleAccountScreen =
-    (view.value === 'login-methods' || view.value === 'phrase-ack') &&
-    !isPrivyConnected.value
-  if (onStaleAccountScreen) view.value = 'main'
-  nextTick(measureHeight)
-})
+watch(
+  [
+    isPrivyConnected,
+    isWalletUnlocked,
+    walletAddress,
+    phraseAddress,
+    keyAddress,
+  ],
+  () => {
+    // The account's own screens close once the account is not the connected
+    // one. So does "Before you continue" once the wallet in use cannot hand
+    // out the secret it is open for: the private key, after a change to the
+    // account's Ethereum wallet.
+    const onStaleAccountScreen =
+      (view.value === 'login-methods' || view.value === 'phrase-ack') &&
+      !isPrivyConnected.value
+    const onStaleSecretScreen =
+      view.value === 'phrase-ack' && !exportAddressOf(secret.value)
+    if (onStaleAccountScreen || onStaleSecretScreen) view.value = 'main'
+    nextTick(measureHeight)
+  },
+)
 
 const popupStyle = computed(() => {
   const buttonEl = containerRef.value

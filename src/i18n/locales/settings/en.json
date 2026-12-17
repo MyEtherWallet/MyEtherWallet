@@ -20,7 +20,7 @@
     "email_notifications": "Email notifications",
     "phrase": {
       "before_title": "Before you continue",
-      "warning": "Anyone who knows your Recovery Phrase can access your wallet and all funds.",
+      "warning": "Anyone who knows your Recovery Phrase can access your Ethereum and Bitcoin wallets and all funds in them.",
       "rule_share": "Never share your Recovery Phrase with anyone.",
       "rule_ask": "MEW will never ask you for your Recovery Phrase.",
       "rule_offline": "Write it down and keep it offline.",
@@ -28,7 +28,7 @@
       "next_step": "You'll log in again on a separate page, where you can copy it.",
       "bitcoin": {
         "warning": "Anyone who knows your Bitcoin private key can access your Bitcoin wallet and all funds in it.",
-        "wif_only": "Your Bitcoin wallet has its own key. You will only export a private key in WIF format: your Recovery Phrase does not include this wallet.",
+        "wif_only": "You will only export the private key of your Bitcoin wallet, in WIF format. Your Recovery Phrase restores this wallet too.",
         "rule_share": "Never share your private key with anyone.",
         "rule_ask": "MEW will never ask you for your private key.",
         "view": "Get Private Key"
@@ -37,7 +37,7 @@
     "export_page": {
       "network": "Network: Ethereum and other EVM networks",
       "title": "Recovery Phrase",
-      "intro": "Log in again to copy your Recovery Phrase. Privy hands it over on its own secure screen, and MEW never sees it. Anyone who has it can take your funds.",
+      "intro": "Log in again to copy your Recovery Phrase. It restores both your Ethereum wallet and your Bitcoin wallet. Privy hands it over on its own secure screen, and MEW never sees it. Anyone who has it can take your funds.",
       "log_in": "Log in",
       "starting": "One moment…",
       "showing": "Privy's window lets you copy your Recovery Phrase or your private key. Paste it only somewhere safe and offline, then close the window.",
@@ -53,7 +53,7 @@
       "bitcoin": {
         "network": "Network: Bitcoin",
         "title": "Bitcoin Private Key",
-        "intro": "Log in again to copy the private key of your Bitcoin wallet. It comes in WIF format and is not part of your Recovery Phrase. Privy hands it over on its own secure screen, and MEW never sees it. Anyone who has it can take your Bitcoin.",
+        "intro": "Log in again to copy the private key of your Bitcoin wallet. It comes in WIF format and opens this wallet only; your Recovery Phrase restores it too. Privy hands it over on its own secure screen, and MEW never sees it. Anyone who has it can take your Bitcoin.",
         "showing": "Privy's window lets you copy the private key of your Bitcoin wallet, in WIF format. Paste it only somewhere safe and offline, then close the window.",
         "done_body": "If you copied your Bitcoin private key, it is still on your clipboard. Paste it somewhere safe and offline first, then clear the clipboard.",
         "error": "We couldn't get your Bitcoin private key. Please try again.",

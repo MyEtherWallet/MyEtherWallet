@@ -17,9 +17,11 @@ import type { PrivyUser } from './user'
  * every other Bitcoin wallet, and `PrivyBitcoinWallet` does the signing work
  * in between.
  *
- * The wallet has a key of its own. The login's recovery phrase is the
- * Ethereum wallet's and does not hold it: the Bitcoin wallet is taken out of
- * Privy as a private key, on the wallet export page.
+ * The wallet comes from the same seed as the login's Ethereum wallet: the
+ * recovery phrase gives its address at m/84'/0'/0'/0/0 (checked against a
+ * live account on 2026-12-17, with the Bitcoin wallet made first). Privy
+ * hands the phrase out through the Ethereum wallet only. The Bitcoin wallet
+ * itself is taken out of Privy as a private key, on the wallet export page.
  *
  * Reach this module through a dynamic `import()` only, like every module that
  * loads the Privy SDK.
@@ -81,9 +83,10 @@ export const bitcoinWalletIdempotencyKey = async (
  * Have Privy create the user's Bitcoin wallet. The wallet shows up among the
  * user's linked accounts: ask Privy for the user again to read it.
  *
- * The wallet is made on its own. Privy can derive a wallet from another one,
- * so that both share a recovery phrase, but not for a wallet the user owns:
- * it refuses that ("derivation is not supported for user-owned wallets").
+ * Only the kind of wallet is asked for. A request that names a wallet to
+ * derive from is refused for a wallet the user owns ("derivation is not
+ * supported for user-owned wallets"), and is not needed: Privy makes every
+ * wallet of a user from that user's own seed.
  */
 export const createBitcoinWallet = async (
   privy: Privy,

@@ -20,7 +20,7 @@
     "email_notifications": "Notificaciones por correo",
     "phrase": {
       "before_title": "Antes de continuar",
-      "warning": "Cualquiera que conozca tu frase de recuperación puede acceder a tu billetera y a todos tus fondos.",
+      "warning": "Cualquiera que conozca tu frase de recuperación puede acceder a tus billeteras de Ethereum y de Bitcoin y a todos sus fondos.",
       "rule_share": "Nunca compartas tu frase de recuperación con nadie.",
       "rule_ask": "MEW nunca te pedirá tu frase de recuperación.",
       "rule_offline": "Escríbela y guárdala sin conexión.",
@@ -28,7 +28,7 @@
       "next_step": "Volverás a iniciar sesión en una página aparte, donde podrás copiarla.",
       "bitcoin": {
         "warning": "Cualquiera que conozca la clave privada de tu billetera de Bitcoin puede acceder a ella y a todos sus fondos.",
-        "wif_only": "Tu billetera de Bitcoin tiene su propia clave. Solo exportarás una clave privada en formato WIF: tu frase de recuperación no incluye esta billetera.",
+        "wif_only": "Solo exportarás la clave privada de tu billetera de Bitcoin, en formato WIF. Tu frase de recuperación también restaura esta billetera.",
         "rule_share": "Nunca compartas tu clave privada con nadie.",
         "rule_ask": "MEW nunca te pedirá tu clave privada.",
         "view": "Obtener clave privada"
@@ -37,7 +37,7 @@
     "export_page": {
       "network": "Red: Ethereum y otras redes EVM",
       "title": "Frase de recuperación",
-      "intro": "Inicia sesión de nuevo para copiar tu frase de recuperación. Privy te la entrega en su propia pantalla segura y MEW nunca la ve. Quien la tenga puede llevarse tus fondos.",
+      "intro": "Inicia sesión de nuevo para copiar tu frase de recuperación. Restaura tanto tu billetera de Ethereum como tu billetera de Bitcoin. Privy te la entrega en su propia pantalla segura y MEW nunca la ve. Quien la tenga puede llevarse tus fondos.",
       "log_in": "Iniciar sesión",
       "starting": "Un momento…",
       "showing": "La ventana de Privy te permite copiar tu frase de recuperación o tu clave privada. Pégala solo en un lugar seguro y sin conexión, y luego cierra la ventana.",
@@ -53,7 +53,7 @@
       "bitcoin": {
         "network": "Red: Bitcoin",
         "title": "Clave privada de Bitcoin",
-        "intro": "Inicia sesión de nuevo para copiar la clave privada de tu billetera de Bitcoin. Viene en formato WIF y no forma parte de tu frase de recuperación. Privy te la entrega en su propia pantalla segura y MEW nunca la ve. Quien la tenga puede llevarse tus Bitcoin.",
+        "intro": "Inicia sesión de nuevo para copiar la clave privada de tu billetera de Bitcoin. Viene en formato WIF y solo abre esta billetera; tu frase de recuperación también la restaura. Privy te la entrega en su propia pantalla segura y MEW nunca la ve. Quien la tenga puede llevarse tus Bitcoin.",
         "showing": "La ventana de Privy te permite copiar la clave privada de tu billetera de Bitcoin, en formato WIF. Pégala solo en un lugar seguro y sin conexión, y luego cierra la ventana.",
         "done_body": "Si copiaste tu clave privada de Bitcoin, sigue en tu portapapeles. Pégala primero en un lugar seguro y sin conexión, y luego borra el portapapeles.",
         "error": "No pudimos obtener tu clave privada de Bitcoin. Inténtalo de nuevo.",

@@ -166,10 +166,11 @@ describe('createBitcoinWallet', () => {
     )
   })
 
-  // Privy refuses a wallet derived from another one to a user's own wallets
-  // ("derivation is not supported for user-owned wallets"), so the wallet is
-  // asked for on its own and nothing else is.
-  it('asks for a wallet of its own, derived from no other wallet', async () => {
+  // Privy refuses a request that names a wallet to derive from, for a user's
+  // own wallets ("derivation is not supported for user-owned wallets"), so
+  // only the kind of wallet is asked for. Privy makes it from the user's own
+  // seed all the same.
+  it('asks for the kind of wallet and names no wallet to derive it from', async () => {
     const { privy, fetchPrivyRoute } = fakePrivy()
 
     await createBitcoinWallet(privy, userWith([ethereumWallet]))

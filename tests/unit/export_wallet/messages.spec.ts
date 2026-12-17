@@ -28,7 +28,7 @@ describe('exportPageMessages', () => {
     expect(exportPageMessages().log_in).toBe('Log in')
   })
 
-  // Each network's wallet has a secret of its own, and words of its own.
+  // The page has words of its own for each network's wallet.
   it('speaks of the recovery phrase unless told the network', () => {
     expect(exportPageMessages().title).toBe('Recovery Phrase')
     expect(exportPageMessages('ethereum').title).toBe('Recovery Phrase')
@@ -81,4 +81,20 @@ describe('exportPageMessages', () => {
     expect(intro).toContain('WIF')
     expect(showing).toContain('WIF')
   })
+
+  // Both wallets of an account come from one seed: the phrase restores the
+  // Bitcoin wallet too, and no language may say that it does not.
+  it.each([
+    ['en', 'Bitcoin', 'not part of'],
+    ['es', 'Bitcoin', 'no forma parte'],
+    ['zh', '比特币', '不属于'],
+  ])(
+    'says the phrase restores the Bitcoin wallet too in %s',
+    (language, bitcoin, denial) => {
+      expect(exportPageMessages('ethereum', language).intro).toContain(bitcoin)
+      expect(exportPageMessages('bitcoin', language).intro).not.toContain(
+        denial,
+      )
+    },
+  )
 })

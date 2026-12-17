@@ -47,7 +47,8 @@ describe('the link to the wallet export page', () => {
     expect(exportedWalletIn(hash)).toBeNull()
   })
 
-  // An account has a wallet on each network, each with a secret of its own.
+  // An account has a wallet on each network: the page gives the recovery
+  // phrase for the Ethereum one and a private key for the Bitcoin one.
   // Settings and the page both tell them apart by the address, so they agree.
   describe('the network of the wallet that is exported', () => {
     it.each([ETHEREUM, ETHEREUM.toUpperCase().replace('0X', '0x'), '0X1'])(

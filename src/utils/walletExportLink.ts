@@ -28,10 +28,17 @@ export const exportedWalletIn = (hash: string): string | null => {
 
 /**
  * The network whose wallet is exported. A Privy account has a wallet on each,
- * and each has a secret of its own: the Ethereum wallet a recovery phrase, the
- * Bitcoin wallet a private key that the phrase does not hold.
+ * both from one seed. The export page shows the recovery phrase for the
+ * Ethereum wallet, and that phrase restores the Bitcoin wallet too. For the
+ * Bitcoin wallet it shows that wallet's private key alone.
  */
 export type ExportNetwork = 'ethereum' | 'bitcoin'
+
+/**
+ * What the user asks to see: the account's recovery phrase, or the private
+ * key of its Bitcoin wallet.
+ */
+export type ExportSecret = 'phrase' | 'key'
 
 /**
  * The network of the wallet with this address. Settings and the export page

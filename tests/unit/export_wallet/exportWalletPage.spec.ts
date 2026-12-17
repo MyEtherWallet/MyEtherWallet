@@ -497,9 +497,10 @@ describe('the wallet export page', () => {
     })
   })
 
-  // The page says which network's wallet is exported, on every screen: an
-  // account has an Ethereum wallet and a Bitcoin wallet, and each has a
-  // secret of its own.
+  // The page says which network's wallet it was opened for, on every screen:
+  // an account has an Ethereum wallet and a Bitcoin wallet. Opened for the
+  // Ethereum one it gives the recovery phrase, which restores both; opened
+  // for the Bitcoin one, that wallet's private key.
   describe('the network it exports', () => {
     const openedFor = (address: string) => setUrl(`#for=${address}`)
     const network = () =>
@@ -530,6 +531,13 @@ describe('the wallet export page', () => {
         expect(network()).toContain('Ethereum')
         expect(network()).toContain('0x5290…9EE7')
         expect(heading()).toBe('Recovery Phrase')
+      })
+
+      // Both wallets come from one seed.
+      it('says the phrase restores the Bitcoin wallet too', () => {
+        expect(host.textContent).toContain(
+          'restores both your Ethereum wallet and your Bitcoin wallet',
+        )
       })
 
       it("still names it while Privy's export screen is open", async () => {
@@ -574,13 +582,20 @@ describe('the wallet export page', () => {
         expect(network()).toContain('bc1qw5…f3t4')
       })
 
-      // The Bitcoin wallet has a key of its own, which is no part of the
-      // recovery phrase: what comes out is a private key, in WIF.
+      // What comes out here is the wallet's private key, in WIF. The
+      // recovery phrase restores this wallet as well, and the page must not
+      // say otherwise.
       it('says a private key in WIF is what comes out, not the phrase', () => {
         expect(heading()).toBe('Bitcoin Private Key')
         expect(host.textContent).toContain('WIF')
-        expect(host.textContent).toContain('not part of your Recovery Phrase')
         expect(host.textContent).toContain('can take your Bitcoin')
+      })
+
+      it('says the phrase restores this wallet too', () => {
+        expect(host.textContent).toContain(
+          'your Recovery Phrase restores it too',
+        )
+        expect(host.textContent).not.toContain('not part of')
       })
 
       it("opens Privy's export screen for that wallet, and not the one for the phrase", async () => {

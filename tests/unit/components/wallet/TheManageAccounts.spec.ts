@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import BigNumber from 'bignumber.js'
@@ -39,18 +39,23 @@ vi.mock('@/stores/authStore', () => ({ useAuthStore: () => ({ email: ref(null), 
 vi.mock('@/stores/accessStore', () => ({ useAccessStore: () => ({ connectAddressInfo: ref(null), closeAccessDialog: vi.fn(), clearConnectAddressInfo: vi.fn() }) }))
 // Mock the module to cut the useConnectWallet → wagmi/ledger import chain.
 vi.mock('@/components/core_layouts/wallet/ManageAccountsConnectAddressView.vue', () => ({ default: { name: 'ManageAccountsConnectAddressView', template: '<div />' } }))
-vi.mock('@/stores/chainsStore', () => ({ useChainsStore: () => ({ selectedChain: { name: 'ETH', type: 'EVM', blockExplorerAddr: 'https://e/[[address]]' } }) }))
+// A test of the Bitcoin group sets the type; it is put back after each test.
+const selectedChain = { name: 'ETH', type: 'EVM', blockExplorerAddr: 'https://e/[[address]]' }
+vi.mock('@/stores/chainsStore', () => ({ useChainsStore: () => ({ selectedChain }) }))
 vi.mock('@/analytics', () => ({ analytics: { trackMultiAddressEvent: vi.fn() } }))
 vi.mock('@/analytics/events', () => ({ MultiAddressEvent: { OPENED: 'o', SWITCHED: 's', ADD_STARTED: 'a', DELETED: 'd', RENAMED: 'r', DETECTED_SAVED: 'ds', FUND_BUY: 'fb', FUND_DEPOSIT: 'fd' } }))
 // Whether the connected, signing wallet is the Privy one (the rule has its own spec).
 const isPrivyConnected = ref(false)
-vi.mock('@/composables/usePrivyAccount', () => ({ usePrivyAccount: () => ({ isPrivyConnected }) }))
+// The login's Ethereum wallet, through which its Recovery Phrase is handed out.
+const ethereumAddress = ref<string | null>(null)
+vi.mock('@/composables/usePrivyAccount', () => ({ usePrivyAccount: () => ({ isPrivyConnected, ethereumAddress }) }))
 const offer = { fundActions: true }
 vi.mock('@/providers/privy/accountOffer', () => ({ fundActionsOffered: () => offer.fundActions }))
 const openPanel = vi.fn()
 vi.mock('@/stores/walletMenuStore', () => ({ useWalletMenuStore: () => ({ openPanel }) }))
 const openRecoveryPhrase = vi.fn()
-vi.mock('@/stores/appLayoutStore', () => ({ useAppLayoutStore: () => ({ openRecoveryPhrase }) }))
+const openPrivateKey = vi.fn()
+vi.mock('@/stores/appLayoutStore', () => ({ useAppLayoutStore: () => ({ openRecoveryPhrase, openPrivateKey }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (k: string) => k }) }))
 
 import TheManageAccounts from '@/components/core_layouts/wallet/TheManageAccounts.vue'
@@ -75,19 +80,19 @@ const stubs = {
   },
   ManageAccountsCard: {
     name: 'ManageAccountsCard',
-    props: ['account', 'balance', 'canViewPhrase'],
+    props: ['account', 'balance', 'canViewPhrase', 'canViewKey'],
     template: '<div data-test="active-card" :data-id="account.id" @click="$emit(\'rename\')"><button data-test="card-disconnect" @click.stop="$emit(\'disconnect\')" /><button data-test="card-connect-btn" @click.stop="$emit(\'connect\')" /></div>',
   },
   ManageAccountsRow: {
     name: 'ManageAccountsRow',
-    props: ['account', 'isActive', 'balance', 'balanceLoading', 'scrollRoot', 'canViewPhrase'],
+    props: ['account', 'isActive', 'balance', 'balanceLoading', 'scrollRoot', 'canViewPhrase', 'canViewKey'],
     template: '<div class="row" :data-id="account.id" :data-active="isActive" @click="$emit(\'rename\')"></div>',
   },
 }
 const factory = () =>
   mount(TheManageAccounts, { props: { openDialog: true, anchor: document.body }, global: { stubs, mocks: { $t: (k: string) => k } } })
 
-beforeEach(() => { vi.clearAllMocks(); walletStore.detectedAddress.value = null; isPrivyConnected.value = false })
+beforeEach(() => { vi.clearAllMocks(); walletStore.detectedAddress.value = null; isPrivyConnected.value = false; ethereumAddress.value = null })
 
 describe('TheManageAccounts', () => {
   it('shows the no-address empty state (no card) when there is no active account', () => {
@@ -569,5 +574,86 @@ describe('TheManageAccounts "View Recovery Phrase"', () => {
 
     expect(w.emitted('update:openDialog')?.at(-1)).toEqual([false])
     expect(openRecoveryPhrase).toHaveBeenCalledTimes(1)
+    expect(openPrivateKey).not.toHaveBeenCalled()
+  })
+
+  // The Ethereum wallet's secret is the phrase: there is no key item for it.
+  it('offers no "View Private Key" on an Ethereum account', () => {
+    isPrivyConnected.value = true
+    const w = factory()
+
+    expect(card(w).props('canViewKey')).toBe(false)
+    expect(rows(w).map(r => r.props('canViewKey'))).toEqual([false, false])
+  })
+
+  // The Recovery Phrase restores the Bitcoin wallet too, and the wallet also
+  // has a private key of its own to take out: its account is offered both.
+  describe("on the login's Bitcoin wallet", () => {
+    const active = store.activeAccount
+    const saved = store.allAccounts
+    const bitcoin = { ...twoAccounts[0], id: 'BITCOIN:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', address: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', chainType: 'BITCOIN' }
+    // Another saved Bitcoin address, in the same (open) group of the list.
+    const otherBitcoin = { ...twoAccounts[1], id: 'BITCOIN:bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', chainType: 'BITCOIN' }
+
+    beforeEach(() => {
+      isPrivyConnected.value = true
+      selectedChain.type = 'BITCOIN'
+      store.activeAccount = bitcoin
+      store.allAccounts = [bitcoin, otherBitcoin]
+    })
+    afterEach(() => {
+      selectedChain.type = 'EVM'
+      store.activeAccount = active
+      store.allAccounts = saved
+    })
+
+    it('offers "View Private Key" on its card and its row, and no other row', () => {
+      const w = factory()
+
+      expect(card(w).props('canViewKey')).toBe(true)
+      expect(rows(w).map(r => r.props('canViewKey'))).toEqual([true, false])
+    })
+
+    it('offers "View Recovery Phrase" too once the login has its Ethereum wallet', () => {
+      ethereumAddress.value = '0xA000000000000000000000000000000000000001'
+      const w = factory()
+
+      expect(card(w).props('canViewPhrase')).toBe(true)
+      expect(rows(w).map(r => r.props('canViewPhrase'))).toEqual([true, false])
+      expect(card(w).props('canViewKey')).toBe(true)
+    })
+
+    // The phrase is handed out through the Ethereum wallet: without one
+    // there is nothing to open the export page for.
+    it('offers the key alone while the login has no Ethereum wallet', () => {
+      const w = factory()
+
+      expect(card(w).props('canViewPhrase')).toBe(false)
+      expect(rows(w).map(r => r.props('canViewPhrase'))).toEqual([false, false])
+      expect(card(w).props('canViewKey')).toBe(true)
+    })
+
+    it('offers neither while the connected wallet is not the Privy one', () => {
+      isPrivyConnected.value = false
+      ethereumAddress.value = '0xA000000000000000000000000000000000000001'
+      const w = factory()
+
+      expect(card(w).props('canViewPhrase')).toBe(false)
+      expect(card(w).props('canViewKey')).toBe(false)
+    })
+
+    it.each([
+      ['the card', (w: ReturnType<typeof factory>) => card(w)],
+      ['a row', (w: ReturnType<typeof factory>) => rows(w)[0]],
+    ])('closes the menu and opens Settings on its Private Key screen, from %s', async (_from, source) => {
+      const w = factory()
+
+      source(w).vm.$emit('key')
+      await w.vm.$nextTick()
+
+      expect(w.emitted('update:openDialog')?.at(-1)).toEqual([false])
+      expect(openPrivateKey).toHaveBeenCalledTimes(1)
+      expect(openRecoveryPhrase).not.toHaveBeenCalled()
+    })
   })
 })

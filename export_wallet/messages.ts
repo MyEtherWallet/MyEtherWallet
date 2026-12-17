@@ -7,9 +7,9 @@ import type { ExportNetwork } from '@/utils/walletExportLink'
  * The export page's words. The page is not part of the Vue app, so it reads
  * the app's own locale files directly instead of going through vue-i18n.
  *
- * The words are those for the Ethereum wallet and its recovery phrase. Under
- * `bitcoin` are the ones that differ for the Bitcoin wallet, whose secret is
- * a private key.
+ * The words are those for the Ethereum wallet, where the page gives the
+ * recovery phrase. Under `bitcoin` are the ones that differ for the Bitcoin
+ * wallet, where it gives a private key.
  */
 type LocaleWords = typeof en.settings.export_page
 export type ExportPageMessages = Omit<LocaleWords, 'bitcoin'>

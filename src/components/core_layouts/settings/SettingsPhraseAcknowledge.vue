@@ -21,9 +21,9 @@
       :dismissible="false"
     />
 
-    <!-- Provisional: no design frame for the Bitcoin wallet's screen yet. -->
+    <!-- Provisional: no design frame for the private key's screen yet. -->
     <p
-      v-if="network === 'bitcoin'"
+      v-if="secret === 'key'"
       data-test="phrase-wif-only"
       class="text-text-base font-semibold text-text-default"
     >
@@ -56,33 +56,33 @@ import AppBanner from '@/components/banner/AppBanner.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
 import type { IconName } from '@/components/icon/icons'
 import AppIconContainer from '@/components/icon_container/AppIconContainer.vue'
-import type { ExportNetwork } from '@/utils/walletExportLink'
+import type { ExportSecret } from '@/utils/walletExportLink'
 
 /**
  * Settings › Recovery Phrase › "Before you continue": what the user is told
  * before they go to see the phrase. The phrase itself is shown by Privy on
  * the wallet export page, which the button opens.
  *
- * For the Bitcoin wallet the secret is a private key: that wallet has a key
- * of its own, which the phrase does not hold, and only a private key in WIF
- * format is exported. The screen says so, and speaks of the key throughout.
+ * The account's Bitcoin wallet also has a private key to take out. Asked for
+ * that, only a private key in WIF format is exported: the screen says so, and
+ * speaks of the key throughout.
  */
 const props = withDefaults(
   defineProps<{
-    /** The network of the connected wallet, whose secret this is about. */
-    network?: ExportNetwork
+    /** What the user asked to see. */
+    secret?: ExportSecret
   }>(),
-  { network: 'ethereum' },
+  { secret: 'phrase' },
 )
 const emit = defineEmits<{
   back: []
   view: []
 }>()
 
-/** What is worded for the private key on the Bitcoin wallet's screen. */
+/** What is worded for the private key on its screen. */
 const BITCOIN_WORDS = new Set(['warning', 'rule_share', 'rule_ask', 'view'])
 const words = (key: string): string =>
-  props.network === 'bitcoin' && BITCOIN_WORDS.has(key)
+  props.secret === 'key' && BITCOIN_WORDS.has(key)
     ? `settings.phrase.bitcoin.${key}`
     : `settings.phrase.${key}`
 

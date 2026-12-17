@@ -102,11 +102,13 @@
                     :balance-loading="balanceLoadingFor(activeAccount)"
                     :connecting="connecting"
                     :can-view-phrase="canViewPhrase(activeAccount)"
+                    :can-view-key="canViewKey(activeAccount)"
                     @copy="copy(activeAccount.address)"
                     @refresh="refresh(activeAccount)"
                     @rename="onRenameRequest(activeAccount)"
                     @paper="onPaper(activeAccount)"
                     @phrase="onPhrase"
+                    @key="onKey"
                     @explorer="openExplorer(activeAccount)"
                     @disconnect="onDisconnect()"
                     @delete="onDeleteRequest(activeAccount)"
@@ -184,6 +186,7 @@
                               :balance-loading="balanceLoadingFor(acc)"
                               :scroll-root="scrollContainer"
                               :can-view-phrase="canViewPhrase(acc)"
+                              :can-view-key="canViewKey(acc)"
                               @visibility-change="onRowVisibility(acc, $event)"
                               @select="onSelect(acc)"
                               @copy="copy(acc.address)"
@@ -191,6 +194,7 @@
                               @rename="onRenameRequest(acc)"
                               @paper="onPaper(acc)"
                               @phrase="onPhrase"
+                              @key="onKey"
                               @explorer="openExplorer(acc)"
                               @disconnect="onDisconnect(acc)"
                               @delete="onDeleteRequest(acc)"
@@ -370,6 +374,7 @@ import ThePaperWallet from '@/components/core_layouts/wallet/ThePaperWallet.vue'
 import TheDepositDialog from '@/components/core_layouts/wallet/TheDepositDialog.vue'
 import ManageAccountsFundActions from '@/components/core_layouts/wallet/ManageAccountsFundActions.vue'
 import { usePrivyAccount } from '@/composables/usePrivyAccount'
+import { exportNetworkOf } from '@/utils/walletExportLink'
 import { fundActionsOffered } from '@/providers/privy/accountOffer'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useAppLayoutStore } from '@/stores/appLayoutStore'
@@ -860,7 +865,7 @@ const isRenameNameTaken = (name: string): boolean =>
 // counts as nothing), and loading balances never count as zero, so the cards
 // do not flash on a funded wallet. Each closes the popup before it opens its
 // target, the way the paper wallet does.
-const { isPrivyConnected } = usePrivyAccount()
+const { isPrivyConnected, ethereumAddress } = usePrivyAccount()
 const showFundActions = computed(
   () =>
     fundActionsOffered() &&
@@ -887,20 +892,33 @@ const onPaper = (acc: SavedAccount): void => {
   openDialog.value = false
   openPaperWallet.value = true
 }
-// "View Recovery Phrase" is offered where Settings offers its Recovery Phrase
-// row: to the connected Privy wallet, which is the wallet in use. Its row has
-// it, and the card while it shows that address. Another address of the same
-// login can still be connected without being in use (the Bitcoin wallet
-// beside the Ethereum one): it has a secret of its own, and Settings opens
-// for the wallet in use, so that row does not have it. For a Bitcoin account
-// the menu words it "View Private Key".
-const canViewPhrase = (acc: SavedAccount): boolean =>
+// "View Recovery Phrase" and "View Private Key" are offered where Settings
+// offers its rows: to the connected Privy wallet, which is the wallet in use.
+// Its row has them, and the card while it shows that address. Another address
+// of the same login can still be connected without being in use (the Bitcoin
+// wallet beside the Ethereum one): Settings opens for the wallet in use, so
+// that row has neither.
+const isPrivyInUse = (acc: SavedAccount): boolean =>
   isPrivyConnected.value && acc.id === activeAccount.value?.id
-// It runs the flow Settings has: close the popup, then open Settings on its
+const isBitcoinAccount = (acc: SavedAccount): boolean =>
+  exportNetworkOf(acc.address) === 'bitcoin'
+// The phrase restores both wallets of the login. It is handed out through the
+// Ethereum wallet, so a Bitcoin account has it once the login has that wallet.
+const canViewPhrase = (acc: SavedAccount): boolean =>
+  isPrivyInUse(acc) &&
+  (!isBitcoinAccount(acc) || ethereumAddress.value !== null)
+// The private key is the Bitcoin wallet's alone.
+const canViewKey = (acc: SavedAccount): boolean =>
+  isPrivyInUse(acc) && isBitcoinAccount(acc)
+// Both run the flow Settings has: close the popup, then open Settings on its
 // "Before you continue" screen, which leads to the wallet export page.
 const onPhrase = (): void => {
   openDialog.value = false
   useAppLayoutStore().openRecoveryPhrase()
+}
+const onKey = (): void => {
+  openDialog.value = false
+  useAppLayoutStore().openPrivateKey()
 }
 // Both the footer "Connect another" button and the watch-only card's "Connect
 // address" button open the existing connect flow. Close the popup first so the

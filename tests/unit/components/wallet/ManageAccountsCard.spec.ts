@@ -30,9 +30,9 @@ const acc = (over: Partial<SavedAccount> = {}): SavedAccount => ({
   icon: '', ...over,
 })
 
-const factory = (props: { account?: Partial<SavedAccount>; canViewPhrase?: boolean } = {}) =>
+const factory = (props: { account?: Partial<SavedAccount>; canViewPhrase?: boolean; canViewKey?: boolean } = {}) =>
   mount(ManageAccountsCard, {
-    props: { account: acc(props.account), balance: { usdValue: 130.23, tokenCount: 3 }, canViewPhrase: props.canViewPhrase },
+    props: { account: acc(props.account), balance: { usdValue: 130.23, tokenCount: 3 }, canViewPhrase: props.canViewPhrase, canViewKey: props.canViewKey },
     global: { stubs, mocks: { $t: (k: string) => k } },
   })
 
@@ -80,14 +80,23 @@ describe('ManageAccountsCard', () => {
     expect(w.emitted('phrase')).toHaveLength(1)
   })
 
-  // A Bitcoin wallet has no phrase of its own: its secret is a private key.
-  it('says "View Private Key" for a Bitcoin account, and "View Recovery Phrase" for an Ethereum one', () => {
-    const bitcoin = { address: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', chainType: 'BITCOIN' as const }
-    const label = (account?: Partial<SavedAccount>) =>
-      factory({ account, canViewPhrase: true }).get('[data-test="menu-phrase"]').text()
+  it('offers "View Private Key" only when told the account can view its key, and emits key', async () => {
+    expect(factory().find('[data-test="menu-key"]').exists()).toBe(false)
+    expect(factory({ canViewPhrase: true }).find('[data-test="menu-key"]').exists()).toBe(false)
+    const w = factory({ canViewKey: true })
+    await w.get('[data-test="menu-key"]').trigger('click')
+    expect(w.emitted('key')).toHaveLength(1)
+    expect(w.emitted('phrase')).toBeUndefined()
+  })
 
-    expect(label(bitcoin)).toBe('multi_address.menu.private_key')
-    expect(label()).toBe('multi_address.menu.recovery_phrase')
+  // What the menu offers is the parent's word, not read off the address: a
+  // Bitcoin account can view the phrase too, which restores its wallet.
+  it('offers the phrase to a Bitcoin account that can view it', () => {
+    const bitcoin = { address: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', chainType: 'BITCOIN' as const }
+    const w = factory({ account: bitcoin, canViewPhrase: true, canViewKey: true })
+
+    expect(w.get('[data-test="menu-phrase"]').text()).toBe('multi_address.menu.recovery_phrase')
+    expect(w.get('[data-test="menu-key"]').text()).toBe('multi_address.menu.private_key')
   })
 
   it('shows Disconnect (card is always active) and emits disconnect', async () => {

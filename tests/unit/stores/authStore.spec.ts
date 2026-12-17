@@ -274,8 +274,14 @@ describe('authStore', () => {
     fake.chain.selectedChain = { chainID: '1', name: 'ETHEREUM', type: 'EVM' }
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     window.history.replaceState({}, '', '/')
+    // A connection leaves work behind it: the account's other wallet is made
+    // in the background, and its request is keyed by a hash the browser
+    // computes off the main thread. Let that run to its end here, so that it
+    // does not land on the next test's fakes.
+    await crypto.subtle.digest('SHA-256', new Uint8Array(1))
+    await settled()
   })
 
   describe('startGoogleLogin', () => {
@@ -1096,13 +1102,16 @@ describe('authStore', () => {
         ).not.toHaveBeenCalled()
       })
 
-      it('creates neither wallet when the user already has a Bitcoin one', async () => {
+      it('does not create the Bitcoin wallet again for a user who has one', async () => {
         const store = await loggedInStore(userWithBitcoin)
+        fake.privy.embeddedWallet.create.mockResolvedValue({
+          user: userWithBoth,
+        })
 
         await store.provisionWallet(BITCOIN)
+        await settled()
 
         expect(fake.createBitcoinWallet).not.toHaveBeenCalled()
-        expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
       })
 
       it('creates the Bitcoin wallet for a user who has only an Ethereum one, and connects it', async () => {
@@ -1113,29 +1122,33 @@ describe('authStore', () => {
 
         await store.provisionWallet(BITCOIN)
 
-        // A wallet of its own: Privy derives none from the Ethereum wallet.
+        // Asked for by its network alone: Privy makes it from the account's
+        // seed without being told which wallet to derive it from.
         expect(fake.createBitcoinWallet).toHaveBeenCalledExactlyOnceWith(
           fake.privy,
           userWithWallet,
         )
+        await settled()
         expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
         expect(connectedBitcoinWallet().options.address).toBe(BITCOIN_ADDRESS)
         expect(store.user).toEqual(userWithBoth)
       })
 
-      // The Bitcoin wallet stands on its own, so someone who signs up on
-      // Bitcoin gets that wallet and no other. The Ethereum wallet is made
-      // when they first connect on an EVM network.
-      it('creates the Bitcoin wallet alone for a new user, with no Ethereum wallet made first', async () => {
+      // Someone who signs up on Bitcoin is connected with the Bitcoin
+      // wallet without waiting for an Ethereum one: that one is made behind
+      // the connection (see "the account's wallet on the other kind of
+      // network").
+      it('creates the Bitcoin wallet for a new user and connects it, with no Ethereum wallet needed first', async () => {
         const store = await loggedInStore(newUser, true)
         expect(store.hasWallet).toBe(false)
         fake.privy.user.get
           .mockResolvedValueOnce({ user: newUser })
           .mockResolvedValue({ user: userWithBitcoin })
+        // The Ethereum wallet is never made in this test.
+        fake.privy.embeddedWallet.create.mockReturnValue(new Promise(() => {}))
 
         await store.provisionWallet(BITCOIN)
 
-        expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
         expect(fake.createBitcoinWallet).toHaveBeenCalledExactlyOnceWith(
           fake.privy,
           newUser,
@@ -1163,7 +1176,7 @@ describe('authStore', () => {
         expect(connectedBitcoinWallet().options.address).toBe(BITCOIN_ADDRESS)
       })
 
-      it('creates it again for a new user when the first create failed, and still makes no Ethereum wallet', async () => {
+      it('creates it again for a new user when the first create failed, and a connection that failed makes no Ethereum wallet', async () => {
         const store = await loggedInStore(newUser, true)
         fake.createBitcoinWallet.mockRejectedValueOnce(new Error('timeout'))
         fake.privy.user.get
@@ -1172,9 +1185,10 @@ describe('authStore', () => {
           .mockResolvedValue({ user: userWithBitcoin })
 
         await expect(store.provisionWallet(BITCOIN)).rejects.toThrow('timeout')
+        await settled()
+        expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
         await store.provisionWallet(BITCOIN)
 
-        expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
         expect(fake.createBitcoinWallet).toHaveBeenCalledTimes(2)
         expect(fake.walletStore.setWallet).toHaveBeenCalledTimes(1)
       })
@@ -1305,6 +1319,272 @@ describe('authStore', () => {
     })
   })
 
+  // Both wallets come from one seed, which the Recovery Phrase holds. An
+  // account gets both, whichever network it was made on: the one it connects
+  // with first, and the other one behind it.
+  describe("the account's wallet on the other kind of network", () => {
+    /** A create that is answered when the test says so. */
+    const pendingCreate = () => {
+      let finish!: () => void
+      let fail!: (error: Error) => void
+      const promise = new Promise<void>((resolve, reject) => {
+        finish = resolve
+        fail = reject
+      })
+      return { promise, finish, fail }
+    }
+
+    it('is the Bitcoin wallet, made too for a user who connects on an EVM network', async () => {
+      const store = await loggedInStore(newUser, true)
+      fake.privy.embeddedWallet.create.mockResolvedValue({
+        user: userWithWallet,
+      })
+      fake.privy.user.get
+        .mockResolvedValueOnce({ user: newUser })
+        .mockResolvedValue({ user: userWithBoth })
+
+      await store.provisionWallet()
+      await settled()
+
+      expect(fake.createBitcoinWallet).toHaveBeenCalledExactlyOnceWith(
+        fake.privy,
+        userWithWallet,
+      )
+      expect(store.user).toEqual(userWithBoth)
+      // The wallet in use is still the one of the network connected on.
+      expect(fake.walletStore.setWallet).toHaveBeenCalledExactlyOnceWith(
+        expect.any(PrivyWallet),
+        'Privy',
+        'software',
+      )
+      expect(store.walletAddress).toBe(ADDRESS)
+    })
+
+    it('is the Ethereum wallet, made too for a user who connects on Bitcoin', async () => {
+      const store = await loggedInStore(newUser, true)
+      fake.privy.user.get
+        .mockResolvedValueOnce({ user: newUser })
+        .mockResolvedValue({ user: userWithBitcoin })
+      fake.privy.embeddedWallet.create.mockResolvedValue({
+        user: userWithBoth,
+      })
+
+      await store.provisionWallet(BITCOIN)
+      await settled()
+
+      expect(fake.privy.embeddedWallet.create).toHaveBeenCalledExactlyOnceWith({
+        idempotencyKey: expect.stringMatching(/^[0-9a-f]{64}$/),
+      })
+      expect(store.user).toEqual(userWithBoth)
+      expect(fake.walletStore.setWallet).toHaveBeenCalledExactlyOnceWith(
+        expect.any(FakeBitcoinWallet),
+        'Privy',
+        'software',
+      )
+      expect(store.walletAddress).toBe(BITCOIN_ADDRESS)
+    })
+
+    it('is made after the wallet connected on, never before it', async () => {
+      const store = await loggedInStore(newUser, true)
+      fake.privy.user.get
+        .mockResolvedValueOnce({ user: newUser })
+        .mockResolvedValue({ user: userWithBitcoin })
+      fake.privy.embeddedWallet.create.mockResolvedValue({
+        user: userWithBoth,
+      })
+
+      await store.provisionWallet(BITCOIN)
+      await settled()
+
+      expect(fake.createBitcoinWallet.mock.invocationCallOrder[0]).toBeLessThan(
+        fake.privy.embeddedWallet.create.mock.invocationCallOrder[0],
+      )
+      expect(
+        fake.walletStore.setWallet.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        fake.privy.embeddedWallet.create.mock.invocationCallOrder[0],
+      )
+    })
+
+    it('is not waited for: the wallet is connected while the other is still being made', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.privy.user.get.mockResolvedValue({ user: userWithWallet })
+      const making = pendingCreate()
+      fake.createBitcoinWallet.mockReturnValue(making.promise)
+
+      await store.provisionWallet()
+
+      expect(fake.walletStore.setWallet).toHaveBeenCalledTimes(1)
+      expect(store.walletAddress).toBe(ADDRESS)
+      making.finish()
+    })
+
+    it('is not made again for an account that has both', async () => {
+      const store = await loggedInStore(userWithBoth)
+      fake.privy.user.get.mockResolvedValue({ user: userWithBoth })
+
+      await store.provisionWallet()
+      await store.provisionWallet(BITCOIN)
+      await settled()
+
+      expect(fake.createBitcoinWallet).not.toHaveBeenCalled()
+      expect(fake.privy.embeddedWallet.create).not.toHaveBeenCalled()
+    })
+
+    describe('when it cannot be made', () => {
+      const failure = new Error('wallet api is down')
+
+      it('leaves the connection as it is, and reports the failure', async () => {
+        const store = await loggedInStore(userWithWallet)
+        fake.privy.user.get.mockResolvedValue({ user: userWithWallet })
+        fake.createBitcoinWallet.mockRejectedValue(failure)
+
+        await store.provisionWallet()
+        await settled()
+
+        expect(fake.walletStore.setWallet).toHaveBeenCalledTimes(1)
+        expect(store.walletAddress).toBe(ADDRESS)
+        expect(store.error).toBeNull()
+        expect(fake.captureException).toHaveBeenCalledExactlyOnceWith(failure)
+      })
+
+      // Only a connection that failed starts the wallet iframe afresh.
+      it('does not make the next connection start the wallet iframe afresh', async () => {
+        const store = await loggedInStore(userWithWallet)
+        fake.privy.user.get.mockResolvedValue({ user: userWithWallet })
+        fake.createBitcoinWallet.mockRejectedValueOnce(failure)
+
+        await store.provisionWallet()
+        await settled()
+        await store.provisionWallet()
+
+        expect(fake.reloadWalletIframe).not.toHaveBeenCalled()
+      })
+
+      it('is tried again at the next connection', async () => {
+        const store = await loggedInStore(userWithWallet)
+        fake.privy.user.get.mockResolvedValue({ user: userWithWallet })
+        fake.createBitcoinWallet.mockRejectedValueOnce(failure)
+
+        await store.provisionWallet()
+        await settled()
+        fake.privy.user.get
+          .mockResolvedValueOnce({ user: userWithWallet })
+          .mockResolvedValue({ user: userWithBoth })
+        await store.provisionWallet()
+        await settled()
+
+        expect(fake.createBitcoinWallet).toHaveBeenCalledTimes(2)
+        expect(store.user).toEqual(userWithBoth)
+      })
+    })
+
+    it('changes nothing for a login that ended while it was being made', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.privy.user.get.mockResolvedValue({ user: userWithWallet })
+      const making = pendingCreate()
+      fake.createBitcoinWallet.mockReturnValue(making.promise)
+      await store.provisionWallet()
+
+      await store.useDifferentAccount()
+      fake.privy.user.get.mockClear()
+      making.finish()
+      await settled()
+
+      expect(store.status).toBe('anonymous')
+      expect(store.user).toBeNull()
+      expect(fake.privy.user.get).not.toHaveBeenCalled()
+      expect(fake.captureException).not.toHaveBeenCalled()
+    })
+
+    // The wallet is made, and Privy is being asked for the user who now has
+    // it, when the login ends: that answer belongs to nobody.
+    it('changes nothing for a login that ended while the new wallet was being read back', async () => {
+      const store = await loggedInStore(userWithWallet)
+      let answer!: (result: { user: typeof userWithBoth }) => void
+      fake.privy.user.get
+        .mockResolvedValueOnce({ user: userWithWallet })
+        .mockReturnValueOnce(new Promise(resolve => (answer = resolve)))
+      await store.provisionWallet()
+      await vi.waitFor(() =>
+        expect(fake.privy.user.get).toHaveBeenCalledTimes(2),
+      )
+
+      await store.useDifferentAccount()
+      answer({ user: userWithBoth })
+      await settled()
+
+      expect(store.status).toBe('anonymous')
+      expect(store.user).toBeNull()
+      expect(store.ethereumAddress).toBeNull()
+      expect(fake.captureException).not.toHaveBeenCalled()
+    })
+
+    // The user goes to the other network while its wallet is still being
+    // made: it is waited for and connected, not asked for a second time.
+    it('is waited for by a connection on its own network, and not asked for twice', async () => {
+      const store = await loggedInStore(userWithWallet)
+      fake.privy.user.get.mockResolvedValue({ user: userWithWallet })
+      const making = pendingCreate()
+      fake.createBitcoinWallet.mockReturnValue(making.promise)
+      await store.provisionWallet()
+      await vi.waitFor(() =>
+        expect(fake.createBitcoinWallet).toHaveBeenCalledTimes(1),
+      )
+
+      const connecting = store.provisionWallet(BITCOIN)
+      await settled()
+      expect(fake.createBitcoinWallet).toHaveBeenCalledTimes(1)
+      expect(fake.walletStore.setWallet).toHaveBeenCalledTimes(1)
+      fake.privy.user.get.mockResolvedValue({ user: userWithBoth })
+      making.finish()
+      await connecting
+
+      expect(fake.createBitcoinWallet).toHaveBeenCalledTimes(1)
+      expect(fake.walletStore.setWallet.mock.calls[1][0]).toBeInstanceOf(
+        FakeBitcoinWallet,
+      )
+      expect(store.walletAddress).toBe(BITCOIN_ADDRESS)
+    })
+  })
+
+  // The Recovery Phrase is handed out through the Ethereum wallet, on the
+  // wallet export page: a Bitcoin connection needs to know that wallet.
+  describe("the address of the login's Ethereum wallet", () => {
+    it('is known from the login on, whichever wallet is then connected', async () => {
+      const store = await loggedInStore(userWithBoth)
+
+      expect(store.ethereumAddress).toBe(ADDRESS)
+    })
+
+    it('is not known for an account that has no Ethereum wallet yet', async () => {
+      const store = await loggedInStore(userWithBitcoin)
+
+      expect(store.ethereumAddress).toBeNull()
+    })
+
+    it('is known once that wallet has been made behind a Bitcoin connection', async () => {
+      const store = await loggedInStore(userWithBitcoin)
+      fake.privy.user.get.mockResolvedValue({ user: userWithBitcoin })
+      fake.privy.embeddedWallet.create.mockResolvedValue({
+        user: userWithBoth,
+      })
+
+      await store.provisionWallet(BITCOIN)
+      await settled()
+
+      expect(store.ethereumAddress).toBe(ADDRESS)
+    })
+
+    it('is forgotten with the login', async () => {
+      const store = await loggedInStore(userWithBoth)
+
+      await store.useDifferentAccount()
+
+      expect(store.ethereumAddress).toBeNull()
+    })
+  })
+
   describe('a user who has only a Bitcoin wallet', () => {
     it('counts as having a wallet at login, so the account is not set up a second time', async () => {
       const store = await loggedInStore(userWithBitcoin)
@@ -1319,6 +1599,7 @@ describe('authStore', () => {
       })
 
       await store.provisionWallet()
+      await settled()
 
       expect(fake.privy.embeddedWallet.create).toHaveBeenCalledTimes(1)
       expect(fake.createBitcoinWallet).not.toHaveBeenCalled()

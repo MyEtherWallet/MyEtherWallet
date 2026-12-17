@@ -11,9 +11,9 @@ import en from '@/i18n/locales/settings/en.json'
 import es from '@/i18n/locales/settings/es.json'
 import zh from '@/i18n/locales/settings/zh.json'
 
-const render = (network?: 'ethereum' | 'bitcoin') =>
+const render = (secret?: 'phrase' | 'key') =>
   mount(SettingsPhraseAcknowledge, {
-    props: { network },
+    props: { secret },
     global: { mocks: { $t: (key: string) => key } },
   })
 
@@ -42,25 +42,23 @@ describe('SettingsPhraseAcknowledge', () => {
     expect(w.emitted('view')).toHaveLength(1)
   })
 
-  it('says nothing of a private key for the Ethereum wallet', () => {
-    const text = render('ethereum').text()
+  it('says nothing of a private key for the Recovery Phrase', () => {
+    const text = render('phrase').text()
 
     expect(text).toContain('settings.phrase.warning')
     expect(text).toContain('settings.phrase.view')
     expect(text).not.toContain('settings.phrase.bitcoin')
   })
 
-  // The Bitcoin wallet has a key of its own, which the recovery phrase does
-  // not hold: all it gives is a private key, in WIF.
-  describe('for the Bitcoin wallet', () => {
+  // The Bitcoin wallet's own way out: its private key, in WIF. The Recovery
+  // Phrase restores that wallet too, and the screen says so.
+  describe("for the Bitcoin wallet's private key", () => {
     it('says that only a private key in WIF is exported', () => {
-      expect(render('bitcoin').text()).toContain(
-        'settings.phrase.bitcoin.wif_only',
-      )
+      expect(render('key').text()).toContain('settings.phrase.bitcoin.wif_only')
     })
 
     it('warns about the private key, and names it on its button', () => {
-      const text = render('bitcoin').text()
+      const text = render('key').text()
 
       for (const key of ['warning', 'rule_share', 'rule_ask', 'view']) {
         expect(text).toContain(`settings.phrase.bitcoin.${key}`)
@@ -69,7 +67,7 @@ describe('SettingsPhraseAcknowledge', () => {
     })
 
     it('keeps what holds for any secret', () => {
-      const text = render('bitcoin').text()
+      const text = render('key').text()
 
       expect(text).toContain('settings.phrase.before_title')
       expect(text).toContain('settings.phrase.rule_offline')
@@ -77,7 +75,7 @@ describe('SettingsPhraseAcknowledge', () => {
     })
 
     it('still asks to go on from its button', async () => {
-      const w = render('bitcoin')
+      const w = render('key')
 
       await w
         .findAll('button')
@@ -92,18 +90,40 @@ describe('SettingsPhraseAcknowledge', () => {
       ['es', es],
       ['zh', zh],
     ])(
-      'has words that say WIF, and none of the phrase as its own, in %s',
+      'has words that say WIF and that the phrase restores this wallet too, in %s',
       (_language, words) => {
         const { wif_only, warning, rule_share, rule_ask, view } =
           words.settings.phrase.bitcoin
         const phrase = words.settings.recovery_phrase
 
         expect(wif_only).toContain('WIF')
+        expect(wif_only.toLowerCase()).toContain(phrase.toLowerCase())
         for (const text of [warning, rule_share, rule_ask, view])
           expect(text.toLowerCase()).not.toContain(phrase.toLowerCase())
       },
     )
+
+    // What these screens said until the two wallets were found to share
+    // one seed.
+    it('no longer says that the wallet has a key of its own, apart from the phrase', () => {
+      const { wif_only } = en.settings.phrase.bitcoin
+
+      expect(wif_only).not.toContain('its own key')
+      expect(wif_only).not.toContain('does not include')
+    })
   })
+
+  // The phrase opens both wallets of the account.
+  it.each([
+    ['en', en, 'Bitcoin'],
+    ['es', es, 'Bitcoin'],
+    ['zh', zh, '比特币'],
+  ])(
+    'warns that the phrase gives access to the Bitcoin wallet too, in %s',
+    (_language, words, bitcoin) => {
+      expect(words.settings.phrase.warning).toContain(bitcoin)
+    },
+  )
 
   it('goes back from its back arrow', async () => {
     const w = render()

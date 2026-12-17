@@ -8,12 +8,13 @@ import { ownWallet, shortAddress, takeOpenedFor } from './openedFor'
 import { forgetSdkSession } from './sdkSession'
 
 /**
- * The page a Privy user gets the secret of a wallet from: the recovery phrase
- * of their Ethereum wallet, or the private key of their Bitcoin wallet. The
- * Bitcoin wallet has a key of its own, which the phrase does not hold, and
- * Privy gives it out as a private key (in WIF) and nothing else. Which of
- * the two it is follows from the wallet the page was opened for, and the
- * page says so on every screen.
+ * The page a Privy user gets a secret of their account from: its recovery
+ * phrase, or the private key of its Bitcoin wallet. Both wallets come from
+ * one seed, so the phrase restores the Bitcoin wallet too. Privy hands the
+ * phrase out through the Ethereum wallet, and gives the Bitcoin wallet out
+ * as a private key (in WIF) and nothing else. Which of the two it is follows
+ * from the wallet the page was opened for, and the page says so on every
+ * screen.
  *
  * Privy lets a wallet be exported only through its React SDK: Privy hands
  * the phrase over in its own modal on its own origin, through Copy buttons

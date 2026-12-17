@@ -9,7 +9,9 @@ const h = await vi.hoisted(async () => {
   const { ref } = await import('vue')
   return {
     isSettingsOpen: ref(true),
-    recoveryPhraseRequested: ref(false),
+    secretRequested: ref<'phrase' | 'key' | null>(null),
+    // The login's Ethereum wallet, through which the phrase is handed out.
+    ethereumAddress: ref<string | null>(null),
     // What the Privy account is offered; a test turns Login methods on.
     offer: { loginMethods: false },
     wallet: ref<FakeWallet>(null),
@@ -41,7 +43,7 @@ vi.mock('@/providers/privy/accountOffer', async importOriginal => ({
 vi.mock('@/stores/appLayoutStore', () => ({
   useAppLayoutStore: () => ({
     isSettingsOpen: h.isSettingsOpen,
-    recoveryPhraseRequested: h.recoveryPhraseRequested,
+    secretRequested: h.secretRequested,
   }),
 }))
 vi.mock('@/stores/walletStore', async () => {
@@ -63,6 +65,7 @@ vi.mock('@/stores/authStore', () => ({
     email: h.email,
     loginMethod: h.loginMethod,
     emailOptIn: h.emailOptIn,
+    ethereumAddress: h.ethereumAddress,
     setEmailNotifications: h.setEmailNotifications,
   }),
 }))
@@ -176,7 +179,8 @@ describe('TheSettingsPopup', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     h.isSettingsOpen.value = true
-    h.recoveryPhraseRequested.value = false
+    h.secretRequested.value = null
+    h.ethereumAddress.value = null
     h.wallet.value = null
     h.isWatchOnly.value = false
     h.email.value = null
@@ -494,9 +498,9 @@ describe('TheSettingsPopup', () => {
     // The account menu's "View Recovery Phrase" is a second way in: it asks
     // for this screen and opens Settings, which was closed.
     describe('asked for from outside Settings', () => {
-      /** What appLayoutStore's openRecoveryPhrase() does. */
-      const request = async () => {
-        h.recoveryPhraseRequested.value = true
+      /** What appLayoutStore's openRecoveryPhrase() / openPrivateKey() do. */
+      const request = async (secret: 'phrase' | 'key' = 'phrase') => {
+        h.secretRequested.value = secret
         h.isSettingsOpen.value = true
         await flushPromises()
       }
@@ -533,7 +537,7 @@ describe('TheSettingsPopup', () => {
         h.isSettingsOpen.value = false
         const w = open()
         await request()
-        expect(h.recoveryPhraseRequested.value).toBe(false)
+        expect(h.secretRequested.value).toBeNull()
 
         w.findComponent(SettingsPhraseAcknowledge).vm.$emit('back')
         h.isSettingsOpen.value = false
@@ -546,12 +550,12 @@ describe('TheSettingsPopup', () => {
 
       it('finds a request made before Settings was mounted', async () => {
         connectPrivy()
-        h.recoveryPhraseRequested.value = true
+        h.secretRequested.value = 'phrase'
         const w = open()
         await flushPromises()
 
         expect(isInert(acknowledge(w))).toBe(false)
-        expect(h.recoveryPhraseRequested.value).toBe(false)
+        expect(h.secretRequested.value).toBeNull()
       })
 
       it('opens on the main list for a wallet that is not the connected Privy one', async () => {
@@ -563,26 +567,43 @@ describe('TheSettingsPopup', () => {
 
         expect(isInert(main(w))).toBe(false)
         expect(isInert(acknowledge(w))).toBe(true)
-        expect(h.recoveryPhraseRequested.value).toBe(false)
+        expect(h.secretRequested.value).toBeNull()
         expect(h.track).not.toHaveBeenCalled()
       })
     })
 
-    it('tells "Before you continue" that the Ethereum wallet is the one', async () => {
+    it('tells "Before you continue" that the phrase is what is asked for', async () => {
       const w = await openAcknowledgement()
 
-      expect(w.findComponent(SettingsPhraseAcknowledge).props('network')).toBe(
-        'ethereum',
+      expect(w.findComponent(SettingsPhraseAcknowledge).props('secret')).toBe(
+        'phrase',
       )
     })
 
-    // The account's Bitcoin wallet has a key of its own, which the recovery
-    // phrase does not hold: what Settings offers for it is its private key.
+    it('does not open on a Private Key screen for the Ethereum wallet, when asked from outside', async () => {
+      connectPrivy()
+      h.isSettingsOpen.value = false
+      const w = open()
+
+      h.secretRequested.value = 'key'
+      h.isSettingsOpen.value = true
+      await flushPromises()
+
+      expect(isInert(main(w))).toBe(false)
+      expect(isInert(acknowledge(w))).toBe(true)
+      expect(h.secretRequested.value).toBeNull()
+    })
+
+    // The account's two wallets come from one seed: the Recovery Phrase
+    // restores the Bitcoin wallet too, and that wallet also has a private
+    // key to take out. Settings offers both on Bitcoin. The phrase is handed
+    // out through the account's Ethereum wallet.
     describe("while the account's Bitcoin wallet is the connected one", () => {
       const BITCOIN = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'
-      const openBitcoin = () => {
+      const openBitcoin = (ethereumAddress: string | null = ADDRESS) => {
         connectPrivy()
         h.walletAddress.value = BITCOIN
+        h.ethereumAddress.value = ethereumAddress
         h.selectedChain.value = {
           nameLong: 'Bitcoin',
           icon: '',
@@ -591,25 +612,43 @@ describe('TheSettingsPopup', () => {
         return open()
       }
 
-      it('has a Private Key row where the Recovery Phrase row is', () => {
+      it('has a Recovery Phrase row and a Private Key row', () => {
         const w = openBitcoin()
+
+        expect(row(w, 'settings.recovery_phrase')).toBeDefined()
+        expect(row(w, 'settings.private_key')).toBeDefined()
+      })
+
+      // Nothing to open the export page for: the phrase waits for the
+      // Ethereum wallet, which is made behind the connection.
+      it('has the Private Key row alone while the account has no Ethereum wallet', () => {
+        const w = openBitcoin(null)
 
         expect(row(w, 'settings.private_key')).toBeDefined()
         expect(row(w, 'settings.recovery_phrase')).toBeUndefined()
       })
 
-      it('opens "Before you continue" for the Bitcoin wallet from that row', async () => {
+      it('gets the Recovery Phrase row once the Ethereum wallet has been made', async () => {
+        const w = openBitcoin(null)
+
+        h.ethereumAddress.value = ADDRESS
+        await flushPromises()
+
+        expect(row(w, 'settings.recovery_phrase')).toBeDefined()
+      })
+
+      it('opens "Before you continue" for the private key from the Private Key row', async () => {
         const w = openBitcoin()
 
         await row(w, 'settings.private_key')!.trigger('click')
 
         expect(isInert(acknowledge(w))).toBe(false)
-        expect(
-          w.findComponent(SettingsPhraseAcknowledge).props('network'),
-        ).toBe('bitcoin')
+        expect(w.findComponent(SettingsPhraseAcknowledge).props('secret')).toBe(
+          'key',
+        )
       })
 
-      it('opens the export page for the Bitcoin wallet', async () => {
+      it('opens the export page for the Bitcoin wallet, for its private key', async () => {
         const w = openBitcoin()
         await row(w, 'settings.private_key')!.trigger('click')
 
@@ -619,6 +658,124 @@ describe('TheSettingsPopup', () => {
         expect(openWindow.mock.calls).toEqual([
           [`/wallet-export.html#for=${BITCOIN}`, '_blank', 'noopener'],
         ])
+      })
+
+      it('opens "Before you continue" for the phrase from the Recovery Phrase row', async () => {
+        const w = openBitcoin()
+
+        await row(w, 'settings.recovery_phrase')!.trigger('click')
+
+        expect(isInert(acknowledge(w))).toBe(false)
+        expect(w.findComponent(SettingsPhraseAcknowledge).props('secret')).toBe(
+          'phrase',
+        )
+      })
+
+      // The export page shows the phrase for an Ethereum wallet, and a
+      // private key for a Bitcoin one: it is opened for the account's
+      // Ethereum wallet.
+      it("opens the export page for the account's Ethereum wallet, for the phrase", async () => {
+        const w = openBitcoin()
+        await row(w, 'settings.recovery_phrase')!.trigger('click')
+
+        w.findComponent(SettingsPhraseAcknowledge).vm.$emit('view')
+        await flushPromises()
+
+        expect(openWindow.mock.calls).toEqual([
+          [`/wallet-export.html#for=${ADDRESS}`, '_blank', 'noopener'],
+        ])
+      })
+
+      it('asks for the key again after the phrase was asked for', async () => {
+        const w = openBitcoin()
+        await row(w, 'settings.recovery_phrase')!.trigger('click')
+        w.findComponent(SettingsPhraseAcknowledge).vm.$emit('back')
+        await flushPromises()
+
+        await row(w, 'settings.private_key')!.trigger('click')
+        w.findComponent(SettingsPhraseAcknowledge).vm.$emit('view')
+        await flushPromises()
+
+        expect(openWindow.mock.calls).toEqual([
+          [`/wallet-export.html#for=${BITCOIN}`, '_blank', 'noopener'],
+        ])
+      })
+
+      // The login's Ethereum wallet becomes the wallet in use while the
+      // screen for the private key is open: that wallet has no private key
+      // to hand out, and the export page would show the phrase instead.
+      describe('once the wallet in use has no private key to hand out', () => {
+        const switchToEthereum = async (w: ReturnType<typeof openBitcoin>) => {
+          await row(w, 'settings.private_key')!.trigger('click')
+          h.walletAddress.value = ADDRESS
+          await flushPromises()
+        }
+
+        it('goes back from "Before you continue" to the main list', async () => {
+          const w = openBitcoin()
+
+          await switchToEthereum(w)
+
+          expect(isInert(main(w))).toBe(false)
+          expect(isInert(acknowledge(w))).toBe(true)
+        })
+
+        it('opens no export page from the screen that was left', async () => {
+          const w = openBitcoin()
+          await switchToEthereum(w)
+
+          w.findComponent(SettingsPhraseAcknowledge).vm.$emit('view')
+          await flushPromises()
+
+          expect(openWindow).not.toHaveBeenCalled()
+        })
+      })
+
+      it('goes back to the main list when the phrase can no longer be handed out', async () => {
+        const w = openBitcoin()
+        await row(w, 'settings.recovery_phrase')!.trigger('click')
+
+        h.ethereumAddress.value = null
+        await flushPromises()
+
+        expect(isInert(main(w))).toBe(false)
+        expect(isInert(acknowledge(w))).toBe(true)
+      })
+
+      // The account menu's "View Private Key" and "View Recovery Phrase".
+      describe('asked for from outside Settings', () => {
+        const request = async (secret: 'phrase' | 'key') => {
+          h.secretRequested.value = secret
+          h.isSettingsOpen.value = true
+          await flushPromises()
+        }
+
+        it.each(['key', 'phrase'] as const)(
+          'opens Settings on "Before you continue" for the %s',
+          async secret => {
+            h.isSettingsOpen.value = false
+            const w = openBitcoin()
+
+            await request(secret)
+
+            expect(isInert(acknowledge(w))).toBe(false)
+            expect(
+              w.findComponent(SettingsPhraseAcknowledge).props('secret'),
+            ).toBe(secret)
+            expect(h.secretRequested.value).toBeNull()
+          },
+        )
+
+        it('opens on the main list for the phrase while the account has no Ethereum wallet', async () => {
+          h.isSettingsOpen.value = false
+          const w = openBitcoin(null)
+
+          await request('phrase')
+
+          expect(isInert(main(w))).toBe(false)
+          expect(isInert(acknowledge(w))).toBe(true)
+          expect(h.secretRequested.value).toBeNull()
+        })
       })
     })
 

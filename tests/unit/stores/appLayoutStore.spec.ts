@@ -7,11 +7,11 @@ beforeEach(() => {
 })
 
 describe('appLayoutStore', () => {
-  it('starts with Settings closed and no Recovery Phrase request', () => {
+  it('starts with Settings closed and no secret asked for', () => {
     const store = useAppLayoutStore()
 
     expect(store.isSettingsOpen).toBe(false)
-    expect(store.recoveryPhraseRequested).toBe(false)
+    expect(store.secretRequested).toBeNull()
   })
 
   // Settings reads the request and clears it; see TheSettingsPopup.spec.ts.
@@ -21,6 +21,15 @@ describe('appLayoutStore', () => {
     store.openRecoveryPhrase()
 
     expect(store.isSettingsOpen).toBe(true)
-    expect(store.recoveryPhraseRequested).toBe(true)
+    expect(store.secretRequested).toBe('phrase')
+  })
+
+  it('opens Settings and asks for its Private Key screen on openPrivateKey', () => {
+    const store = useAppLayoutStore()
+
+    store.openPrivateKey()
+
+    expect(store.isSettingsOpen).toBe(true)
+    expect(store.secretRequested).toBe('key')
   })
 })

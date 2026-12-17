@@ -216,6 +216,12 @@ export const useAuthStore = defineStore('authStore', () => {
   /** The logged-in user's email, shown in the header in place of the address. */
   const email = ref<string | null>(null)
   const walletAddress = ref<string | null>(null)
+  /**
+   * The address of the login's Ethereum wallet, or null while it has none.
+   * The account's Recovery Phrase is handed out through that wallet, on the
+   * wallet export page, so a Bitcoin connection asks for it by this address.
+   */
+  const ethereumAddress = ref<string | null>(null)
   /** Whether the logged-in user already has an embedded wallet. */
   const hasWallet = ref(false)
   /** Analytics only: the flow branches on `hasWallet`. */
@@ -274,6 +280,7 @@ export const useAuthStore = defineStore('authStore', () => {
     user.value = null
     email.value = null
     walletAddress.value = null
+    ethereumAddress.value = null
     hasWallet.value = false
     isNew.value = false
     loginMethod.value = null
@@ -447,11 +454,12 @@ export const useAuthStore = defineStore('authStore', () => {
   const applyUser = (loggedIn: PrivyUser, loaded: PrivyModules): void => {
     user.value = loggedIn
     email.value = loaded.primaryEmail(loggedIn) ?? null
-    // Either wallet makes an account that is set up: the other is made when
-    // the user first connects on its network.
+    const ethereum = loaded.embeddedWallet(loggedIn)
+    ethereumAddress.value = ethereum?.address ?? null
+    // Either wallet makes an account that is set up: the other is made
+    // behind the first connection (see `makeOtherWallet`).
     hasWallet.value =
-      loaded.embeddedWallet(loggedIn) !== null ||
-      loaded.embeddedBitcoinWallet(loggedIn) !== null
+      ethereum !== null || loaded.embeddedBitcoinWallet(loggedIn) !== null
     status.value = 'authenticated'
   }
 
@@ -648,14 +656,34 @@ export const useAuthStore = defineStore('authStore', () => {
   }
 
   /**
+   * The user once they have a Bitcoin wallet: as they are, or with the
+   * wallet created for a user who has none.
+   *
+   * @param stopIfEnded throws once the login this is done for has ended
+   */
+  const withBitcoinWallet = async (
+    loaded: PrivyModules,
+    signedIn: PrivyUser,
+    stopIfEnded: () => void,
+  ): Promise<PrivyUser> => {
+    if (loaded.embeddedBitcoinWallet(signedIn)) return signedIn
+    await loaded.createBitcoinWallet(loaded.privy, signedIn)
+    stopIfEnded()
+    // Privy lists the new wallet among the user's accounts: read them again.
+    const { user: withWallet } = await loaded.privy.user.get()
+    stopIfEnded()
+    applyUser(withWallet, loaded)
+    return withWallet
+  }
+
+  /**
    * The user's Bitcoin wallet, created first for a user who has none. Privy
    * only signs with it: MEW's API builds and broadcasts the transactions, as
    * for every other Bitcoin wallet (see `PrivyBitcoinWallet`).
    *
-   * It is a wallet of its own, with its own key: Privy derives no wallet
-   * from another for a user (see `createBitcoinWallet`). So it needs no
-   * Ethereum wallet, and a user who signs up on Bitcoin gets this one alone;
-   * their Ethereum wallet is made when they first connect on an EVM network.
+   * It needs no Ethereum wallet to be made: a user who signs up on Bitcoin
+   * gets this one first, and their Ethereum wallet behind it (see
+   * `makeOtherWallet`). Privy makes both from the account's one seed.
    *
    * @param stopIfEnded throws once the login this is done for has ended
    */
@@ -665,16 +693,7 @@ export const useAuthStore = defineStore('authStore', () => {
     chainName: string,
     stopIfEnded: () => void,
   ): Promise<WalletToConnect> => {
-    let account = signedIn
-    if (!loaded.embeddedBitcoinWallet(account)) {
-      await loaded.createBitcoinWallet(loaded.privy, account)
-      stopIfEnded()
-      // Privy lists the new wallet among the user's accounts: read them again.
-      const { user: withWallet } = await loaded.privy.user.get()
-      stopIfEnded()
-      applyUser(withWallet, loaded)
-      account = withWallet
-    }
+    const account = await withBitcoinWallet(loaded, signedIn, stopIfEnded)
     const bitcoin = loaded.embeddedBitcoinWallet(account)
     if (!bitcoin) throw new Error('The embedded wallet was not created')
     return {
@@ -697,6 +716,46 @@ export const useAuthStore = defineStore('authStore', () => {
   }
 
   /**
+   * The wallet of this login on the other kind of network being made, as
+   * something to wait for (see `makeOtherWallet`). Settles either way.
+   */
+  let makingOtherWallet: Promise<void> = Promise.resolve()
+
+  /**
+   * Make the account's wallet on the other kind of network, for an account
+   * that has none: the Bitcoin wallet behind a connection on an EVM network,
+   * the Ethereum wallet behind one on Bitcoin. An account then has both from
+   * its first connection on, whichever network it signed up on.
+   *
+   * Privy makes the wallets of an account from one seed, so its Recovery
+   * Phrase restores both; the phrase is handed out through the Ethereum
+   * wallet, which is why a Bitcoin account needs that one too.
+   *
+   * Nothing waits for it and nothing fails with it: the wallet connected on
+   * is in use by now. A wallet that could not be made is reported, and is
+   * asked for again at the next connection.
+   *
+   * @param stopIfEnded throws once the login this is done for has ended
+   * @param loginEnded whether that login has ended
+   */
+  const makeOtherWallet = (
+    loaded: PrivyModules,
+    account: PrivyUser,
+    connectedOnBitcoin: boolean,
+    stopIfEnded: () => void,
+    loginEnded: () => boolean,
+  ): void => {
+    const make = connectedOnBitcoin ? withEthereumWallet : withBitcoinWallet
+    makingOtherWallet = make(loaded, account, stopIfEnded).then(
+      () => undefined,
+      failure => {
+        // A login that ended is not a failure to make the wallet.
+        if (!loginEnded()) captureException(failure)
+      },
+    )
+  }
+
+  /**
    * A wallet connection failed, and Privy's wallet iframe may be why: one
    * that did not load, or stopped answering, fails every request after the
    * SDK has waited fifteen seconds on it, and nothing brings it back. The
@@ -713,7 +772,8 @@ export const useAuthStore = defineStore('authStore', () => {
   /**
    * Connect the embedded wallet of a network, creating it first for a user
    * who has none: the Bitcoin wallet on Bitcoin, the Ethereum wallet on every
-   * EVM network.
+   * EVM network. The account's other wallet is made behind the connection,
+   * for an account that has only one (see `makeOtherWallet`).
    *
    * Safe to retry. Privy is asked for the user before anything is created,
    * because a create whose answer was lost has still made the wallet, and the
@@ -733,6 +793,10 @@ export const useAuthStore = defineStore('authStore', () => {
       }
 
       const loaded = await loadPrivy()
+      // The wallet of the network may be the one an earlier connection is
+      // still making in the background: it is waited for, not asked for a
+      // second time while the first request is on its way.
+      await makingOtherWallet
       if (!user.value || loginEnded()) throw ended()
       const network = chain ?? useChainsStore().selectedChain
       const onBitcoin = network?.type === 'BITCOIN'
@@ -807,6 +871,7 @@ export const useAuthStore = defineStore('authStore', () => {
       hasWallet.value = true
       // Kept for as long as the login lasts (see `resumeWallet`).
       usePrivyWalletsStore().keep(address, wallet)
+      makeOtherWallet(loaded, account, onBitcoin, stopIfEnded, loginEnded)
     }).catch(suspectWalletFrame)
 
   /**
@@ -1175,6 +1240,7 @@ export const useAuthStore = defineStore('authStore', () => {
     user,
     email,
     walletAddress,
+    ethereumAddress,
     hasWallet,
     isNew,
     loginMethod,

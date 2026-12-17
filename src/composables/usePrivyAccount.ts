@@ -13,11 +13,13 @@ import { useWalletStore } from '@/stores/walletStore'
  * are null unless the connected, signing wallet is the Privy one: nothing that
  * reads them can put this login's email over another account's address. The
  * same goes for `emailNotifications`, whether the login's address gets email
- * updates.
+ * updates, and for `ethereumAddress`, the login's Ethereum wallet, through
+ * which its recovery phrase is handed out.
  */
 export const usePrivyAccount = () => {
   const { wallet, isWatchOnly } = storeToRefs(useWalletStore())
-  const { email, loginMethod, emailOptIn } = storeToRefs(useAuthStore())
+  const { email, loginMethod, emailOptIn, ethereumAddress } =
+    storeToRefs(useAuthStore())
 
   const isPrivyConnected = computed(
     () =>
@@ -33,6 +35,10 @@ export const usePrivyAccount = () => {
     /** On when the account's address gets email updates; not known counts as off. */
     emailNotifications: computed(
       () => isPrivyConnected.value && emailOptIn.value === true,
+    ),
+    /** The address of the login's Ethereum wallet; null until it has one. */
+    ethereumAddress: computed(() =>
+      isPrivyConnected.value ? ethereumAddress.value : null,
     ),
   }
 }

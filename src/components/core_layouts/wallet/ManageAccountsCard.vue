@@ -84,13 +84,14 @@
               :kind="account.kind"
               :is-active="true"
               :can-view-phrase="canViewPhrase"
-              :export-network="exportNetworkOf(account.address)"
+              :can-view-key="canViewKey"
               :toggle="toggleMenu"
               @rename="$emit('rename')"
               @copy="$emit('copy')"
               @refresh="$emit('refresh')"
               @paper="$emit('paper')"
               @phrase="$emit('phrase')"
+              @key="$emit('key')"
               @explorer="$emit('explorer')"
               @disconnect="$emit('disconnect')"
               @remove="$emit('delete')"
@@ -152,7 +153,6 @@ import AppPopUpMenu from '@/components/AppPopUpMenu.vue'
 import AccountConnectedDot from '@/components/core_layouts/wallet/AccountConnectedDot.vue'
 import ManageAccountsMenu from '@/components/core_layouts/wallet/ManageAccountsMenu.vue'
 import { truncateAddress, formatFiat } from '@/utils/filters'
-import { exportNetworkOf } from '@/utils/walletExportLink'
 import type { SavedAccount } from '@/stores/saved_accounts/savedAccountsLogic'
 import type { AccountBalance } from '@/composables/useAccountBalances'
 
@@ -163,6 +163,8 @@ const props = defineProps<{
   connecting?: boolean
   /** The menu offers "View Recovery Phrase": the connected Privy wallet. */
   canViewPhrase?: boolean
+  /** The menu offers "View Private Key": that wallet is a Bitcoin one. */
+  canViewKey?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -170,6 +172,7 @@ const emit = defineEmits<{
   refresh: []
   paper: []
   phrase: []
+  key: []
   explorer: []
   disconnect: []
   rename: []
