@@ -236,6 +236,10 @@ export const getLocalizedWalletConnectError = (
   if (message.includes('finish updating')) {
     return t('access_wallet.toast.wallet_update_pending')
   }
+  // Trust Wallet: "Wallet is not set up yet; complete onboarding first"
+  if (message.includes('not set up yet')) {
+    return t('access_wallet.toast.wallet_setup_pending')
+  }
   return undefined
 }
 

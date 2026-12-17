@@ -240,6 +240,10 @@ describe('getLocalizedWalletConnectError (APP-MEW-WEB-1R4)', () => {
         },
         'Your wallet needs to finish updating. Open it, complete the update, and try again.',
       ],
+      [
+        new Error('Wallet is not set up yet; complete onboarding first'),
+        "Your wallet isn't set up yet. Open it, finish the setup, and try again.",
+      ],
     ]
     for (const [walletError, expected] of cases) {
       expect(getLocalizedWalletConnectError(walletError)).toBe(expected)

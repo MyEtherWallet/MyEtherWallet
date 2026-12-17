@@ -31,7 +31,8 @@
       "wallet_region_restricted": "Esta billetera no está disponible en tu región.",
       "wallet_popup_blocked": "Tu navegador bloqueó la ventana emergente de la billetera. Permite las ventanas emergentes para este sitio e inténtalo de nuevo.",
       "wallet_logged_out": "Cerraste sesión en tu billetera. Inicia sesión e inténtalo de nuevo.",
-      "wallet_update_pending": "Tu billetera necesita terminar de actualizarse. Ábrela, completa la actualización e inténtalo de nuevo."
+      "wallet_update_pending": "Tu billetera necesita terminar de actualizarse. Ábrela, completa la actualización e inténtalo de nuevo.",
+      "wallet_setup_pending": "Tu billetera aún no está configurada. Ábrela, completa la configuración e inténtalo de nuevo."
     },
     "official": "Oficial",
     "tabs": {
