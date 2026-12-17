@@ -6,7 +6,7 @@
         symbol: stock.primaryMarket.symbol,
       },
     }"
-    class="rounded-16 bg-white shadow-button p-2 w-[200px] flex flex-col items-start"
+    class="rounded-16 bg-white hoverBGWhite shadow-button p-2 w-[200px] flex flex-col items-start"
   >
     <div class="flex items-center justify-start gap-3 my-2 mx-2 w-full">
       <app-token-logo
