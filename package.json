@@ -1,6 +1,6 @@
 {
   "name": "myetherwallet",
-  "version": "7.10.1-hotfix.1",
+  "version": "7.11.0",
   "private": true,
   "type": "module",
   "engines": {
