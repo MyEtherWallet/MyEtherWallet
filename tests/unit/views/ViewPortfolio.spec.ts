@@ -88,13 +88,12 @@ describe('ViewPortfolio', () => {
     expect(shown()).toEqual(['PortfolioBalanceCard', 'ConnectWallet'])
   })
 
-  it('asks for ETH on an empty account, with Explore portfolios below', () => {
+  it('asks for ETH on an empty account and shows nothing below', () => {
     isEmpty.value = true
     expect(shown()).toEqual([
       'PortfolioBalanceCard',
       'PortfolioPerpsCard',
       'PortfolioEmptyCard',
-      'PortfolioExplore',
     ])
   })
 

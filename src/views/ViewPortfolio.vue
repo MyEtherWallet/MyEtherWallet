@@ -13,11 +13,9 @@
       <PortfolioValueChart v-else />
     </div>
 
-    <template v-if="isWalletConnected && isEmpty">
-      <AppDivider />
-      <PortfolioExplore />
-    </template>
-    <template v-else-if="isWalletConnected">
+    <!-- TBD: Figma puts a divider + Explore portfolios (PortfolioExplore, mocked)
+         under an empty account; hidden until it has data and a destination. -->
+    <template v-if="isWalletConnected && !isEmpty">
       <PortfolioAssets />
       <PortfolioBreakdown />
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -36,10 +34,8 @@ import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useWalletStore } from '@/stores/walletStore'
 import { useGlobalStore } from '@/stores/globalStore'
-import AppDivider from '@/components/divider/AppDivider.vue'
 import ConnectWallet from '@/modules/portfolio/components/ConnectWallet.vue'
 import PortfolioEmptyCard from '@/modules/portfolio/components/PortfolioEmptyCard.vue'
-import PortfolioExplore from '@/modules/portfolio/components/PortfolioExplore.vue'
 import PortfolioBalanceCard from '@/modules/portfolio/PortfolioBalanceCard.vue'
 import PortfolioPerpsCard from '@/modules/portfolio/PortfolioPerpsCard.vue'
 import PortfolioValueChart from '@/modules/portfolio/PortfolioValueChart.vue'
@@ -55,6 +51,6 @@ const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
 const { isEmpty } = usePortfolioHoldings()
 
 // No wallet or nothing in it: the cards stack until xl, and only the balance
-// card plus a prompt show (Explore portfolios too once connected).
+// card plus a prompt show.
 const isBlank = computed(() => !isWalletConnected.value || isEmpty.value)
 </script>
