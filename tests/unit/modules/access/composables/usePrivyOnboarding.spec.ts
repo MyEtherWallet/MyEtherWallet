@@ -106,7 +106,7 @@ describe('usePrivyOnboarding', () => {
       await flow.enter()
 
       expect(flow.state.value).toBe('entry')
-      expect(events()).toContain('Onboarding_Entry_Viewed')
+      expect(events()).toContain('Privy_Onboarding_Entry_Viewed')
     })
 
     it('has nowhere to go back to from the entry screen: it is the first one', async () => {
@@ -203,7 +203,7 @@ describe('usePrivyOnboarding', () => {
         await entering
 
         expect(flow.state.value).toBe('entry')
-        expect(events()).not.toContain('Onboarding_Abandoned')
+        expect(events()).not.toContain('Privy_Onboarding_Abandoned')
         expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
       })
 
@@ -280,7 +280,7 @@ describe('usePrivyOnboarding', () => {
       it('still counts the screen as viewed', async () => {
         await flow.enter({ offerExistingLogin: false })
 
-        expect(events()).toContain('Onboarding_Entry_Viewed')
+        expect(events()).toContain('Privy_Onboarding_Entry_Viewed')
       })
 
       it('asks again once the screen is opened the usual way', async () => {
@@ -458,8 +458,8 @@ describe('usePrivyOnboarding', () => {
       expect(flow.state.value).toBe('google.verifying')
       expect(events()).toEqual(
         expect.arrayContaining([
-          'Onboarding_Method_Selected',
-          'Onboarding_Google_Started',
+          'Privy_Onboarding_Method_Selected',
+          'Privy_Onboarding_Google_Started',
         ]),
       )
     })
@@ -542,7 +542,7 @@ describe('usePrivyOnboarding', () => {
 
       expect(flow.state.value).toBe('error')
       expect(flow.errorKind.value).toBe('google')
-      expect(events()).toContain('Onboarding_Google_Failed')
+      expect(events()).toContain('Privy_Onboarding_Google_Failed')
     })
 
     it('shows the Google error when the callback carries no code', () => {
@@ -594,10 +594,13 @@ describe('usePrivyOnboarding', () => {
       await flow.submitCode('000000')
 
       expect(flow.state.value).toBe('email.code.error')
-      expect(fake.track).toHaveBeenCalledWith('Onboarding_Email_Code_Failed', {
-        attempt: 1,
-        reason: 'invalid_credentials',
-      })
+      expect(fake.track).toHaveBeenCalledWith(
+        'Privy_Onboarding_Email_Code_Failed',
+        {
+          attempt: 1,
+          reason: 'invalid_credentials',
+        },
+      )
     })
 
     it('shows every wrong code, not only the first', async () => {
@@ -617,10 +620,13 @@ describe('usePrivyOnboarding', () => {
       await submitting
 
       expect(flow.state.value).toBe('email.code.error')
-      expect(fake.track).toHaveBeenCalledWith('Onboarding_Email_Code_Failed', {
-        attempt: 2,
-        reason: 'unknown',
-      })
+      expect(fake.track).toHaveBeenCalledWith(
+        'Privy_Onboarding_Email_Code_Failed',
+        {
+          attempt: 2,
+          reason: 'unknown',
+        },
+      )
     })
 
     it('ignores a second submit while a code is being checked', async () => {
@@ -687,7 +693,7 @@ describe('usePrivyOnboarding', () => {
       expect(fake.auth.sendEmailCode).toHaveBeenCalledTimes(2)
       expect(flow.state.value).toBe('email.code')
       expect(flow.resendIn.value).toBe(RESEND_COOLDOWN_SECONDS)
-      expect(events()).toContain('Onboarding_Email_Code_Resent')
+      expect(events()).toContain('Privy_Onboarding_Email_Code_Resent')
     })
 
     it('returns to the entry screen with the back arrow', async () => {
@@ -776,7 +782,7 @@ describe('usePrivyOnboarding', () => {
       expect(flow.state.value).toBe('email.code.error')
       expect(flow.codeLocked.value).toBe(true)
       expect(flow.resendIn.value).toBe(0)
-      expect(events()).not.toContain('Onboarding_Email_Code_Resent')
+      expect(events()).not.toContain('Privy_Onboarding_Email_Code_Resent')
     })
 
     it('drops the resend error once a new code went out', async () => {
@@ -904,13 +910,19 @@ describe('usePrivyOnboarding', () => {
       await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
       await pending
 
-      expect(fake.track).toHaveBeenCalledWith('Onboarding_Method_Selected', {
-        method: 'passkey',
-      })
-      expect(fake.track).toHaveBeenCalledWith('Onboarding_Login_Succeeded', {
-        method: 'passkey',
-        isNew: false,
-      })
+      expect(fake.track).toHaveBeenCalledWith(
+        'Privy_Onboarding_Method_Selected',
+        {
+          method: 'passkey',
+        },
+      )
+      expect(fake.track).toHaveBeenCalledWith(
+        'Privy_Onboarding_Login_Succeeded',
+        {
+          method: 'passkey',
+          isNew: false,
+        },
+      )
     })
 
     it('goes back to the entry screen when the user dismisses the prompt', async () => {
@@ -918,8 +930,8 @@ describe('usePrivyOnboarding', () => {
 
       expect(flow.state.value).toBe('entry')
       expect(flow.errorKind.value).toBeNull()
-      expect(events()).not.toContain('Onboarding_Login_Succeeded')
-      expect(events()).not.toContain('Onboarding_Passkey_Failed')
+      expect(events()).not.toContain('Privy_Onboarding_Login_Succeeded')
+      expect(events()).not.toContain('Privy_Onboarding_Passkey_Failed')
       expect(fake.auth.provisionWallet).not.toHaveBeenCalled()
     })
 
@@ -939,9 +951,12 @@ describe('usePrivyOnboarding', () => {
 
       expect(flow.state.value).toBe('error')
       expect(flow.errorKind.value).toBe('passkey')
-      expect(fake.track).toHaveBeenCalledWith('Onboarding_Passkey_Failed', {
-        reason: 'invalid_credentials',
-      })
+      expect(fake.track).toHaveBeenCalledWith(
+        'Privy_Onboarding_Passkey_Failed',
+        {
+          reason: 'invalid_credentials',
+        },
+      )
     })
 
     it('starts over from the entry screen on "Try again"', async () => {
@@ -1019,7 +1034,7 @@ describe('usePrivyOnboarding', () => {
         await pending
 
         expect(flow.state.value).toBe('entry')
-        expect(events()).not.toContain('Onboarding_Passkey_Failed')
+        expect(events()).not.toContain('Privy_Onboarding_Passkey_Failed')
       })
     })
   })
@@ -1080,7 +1095,7 @@ describe('usePrivyOnboarding', () => {
       await flow.retry()
 
       expect(flow.state.value).toBe('done')
-      expect(events()).not.toContain('Onboarding_Wallet_Provisioned')
+      expect(events()).not.toContain('Privy_Onboarding_Wallet_Provisioned')
     })
 
     it('finishes quietly when the modal is dismissed while the wallet is being set up', async () => {
@@ -1166,7 +1181,7 @@ describe('usePrivyOnboarding', () => {
       expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
       expect(fake.auth.provisionWallet).not.toHaveBeenCalled()
       expect(flow.state.value).toBe('entry')
-      expect(fake.track).toHaveBeenCalledWith('Onboarding_Abandoned', {
+      expect(fake.track).toHaveBeenCalledWith('Privy_Onboarding_Abandoned', {
         state: 'google.connected',
         method: 'google',
       })
@@ -1337,7 +1352,7 @@ describe('usePrivyOnboarding', () => {
 
           expect(fake.access.closeAccessDialog).toHaveBeenCalledTimes(1)
           expect(fake.auth.useDifferentAccount).not.toHaveBeenCalled()
-          expect(events()).not.toContain('Onboarding_Abandoned')
+          expect(events()).not.toContain('Privy_Onboarding_Abandoned')
         })
 
         it('keeps the login that "Try again" connected', async () => {
@@ -1418,7 +1433,7 @@ describe('usePrivyOnboarding', () => {
       flow.chooseOptIn(true)
 
       const sent = JSON.stringify(fake.track.mock.calls)
-      expect(events()).toContain('Onboarding_Completed')
+      expect(events()).toContain('Privy_Onboarding_Completed')
       expect(sent).not.toContain('ada')
       expect(sent).not.toContain('example.com')
       expect(sent).not.toContain('000000')
@@ -1429,13 +1444,13 @@ describe('usePrivyOnboarding', () => {
       it('says the prompt was shown', async () => {
         await offeredToContinue()
 
-        expect(told('Onboarding_Existing_Login_Viewed')).toHaveLength(1)
+        expect(told('Privy_Onboarding_Existing_Login_Viewed')).toHaveLength(1)
       })
 
       it('says nothing of a prompt when the entry screen is shown', async () => {
         await flow.enter()
 
-        expect(told('Onboarding_Existing_Login_Viewed')).toHaveLength(0)
+        expect(told('Privy_Onboarding_Existing_Login_Viewed')).toHaveLength(0)
       })
 
       it('counts "Continue as" as a way to log in, and the login as that one', async () => {
@@ -1444,10 +1459,10 @@ describe('usePrivyOnboarding', () => {
 
         await flow.continueAsExisting()
 
-        expect(told('Onboarding_Method_Selected')).toEqual([
+        expect(told('Privy_Onboarding_Method_Selected')).toEqual([
           { method: 'existing' },
         ])
-        expect(told('Onboarding_Login_Succeeded')).toEqual([
+        expect(told('Privy_Onboarding_Login_Succeeded')).toEqual([
           { method: 'existing', isNew: false },
         ])
       })
@@ -1458,7 +1473,7 @@ describe('usePrivyOnboarding', () => {
 
         await flow.continueAsExisting()
 
-        expect(told('Onboarding_Existing_Login_Failed')).toEqual([
+        expect(told('Privy_Onboarding_Existing_Login_Failed')).toEqual([
           { reason: 'missing_or_invalid_token' },
         ])
       })
@@ -1473,7 +1488,7 @@ describe('usePrivyOnboarding', () => {
         continuing.reject(coded('missing_or_invalid_token'))
         await pending
 
-        expect(told('Onboarding_Existing_Login_Failed')).toHaveLength(0)
+        expect(told('Privy_Onboarding_Existing_Login_Failed')).toHaveLength(0)
       })
 
       it('says the user chose a different account', async () => {
@@ -1481,7 +1496,9 @@ describe('usePrivyOnboarding', () => {
 
         await flow.useDifferentAccount()
 
-        expect(told('Onboarding_Different_Account_Selected')).toHaveLength(1)
+        expect(
+          told('Privy_Onboarding_Different_Account_Selected'),
+        ).toHaveLength(1)
       })
     })
 
@@ -1491,10 +1508,10 @@ describe('usePrivyOnboarding', () => {
 
         await flow.chooseEmail('ada@example.com')
 
-        expect(told('Onboarding_Email_Code_Send_Failed')).toEqual([
+        expect(told('Privy_Onboarding_Email_Code_Send_Failed')).toEqual([
           { reason: 'invalid_credentials' },
         ])
-        expect(events()).not.toContain('Onboarding_Email_Code_Sent')
+        expect(events()).not.toContain('Privy_Onboarding_Email_Code_Sent')
       })
 
       it('says nothing of a code that could not be sent once the modal was closed', async () => {
@@ -1506,7 +1523,7 @@ describe('usePrivyOnboarding', () => {
         sending.reject(coded('invalid_credentials'))
         await pending
 
-        expect(told('Onboarding_Email_Code_Send_Failed')).toHaveLength(0)
+        expect(told('Privy_Onboarding_Email_Code_Send_Failed')).toHaveLength(0)
       })
 
       it('says why when a new code could not be sent', async () => {
@@ -1516,10 +1533,10 @@ describe('usePrivyOnboarding', () => {
 
         await flow.resendCode()
 
-        expect(told('Onboarding_Email_Code_Resend_Failed')).toEqual([
+        expect(told('Privy_Onboarding_Email_Code_Resend_Failed')).toEqual([
           { reason: 'too_many_requests' },
         ])
-        expect(events()).not.toContain('Onboarding_Email_Code_Resent')
+        expect(events()).not.toContain('Privy_Onboarding_Email_Code_Resent')
       })
 
       it('says nothing of a new code that could not be sent once the modal was closed', async () => {
@@ -1533,7 +1550,9 @@ describe('usePrivyOnboarding', () => {
         sending.reject(coded('too_many_requests'))
         await pending
 
-        expect(told('Onboarding_Email_Code_Resend_Failed')).toHaveLength(0)
+        expect(told('Privy_Onboarding_Email_Code_Resend_Failed')).toHaveLength(
+          0,
+        )
       })
 
       it('says a code was entered, and which try it was', async () => {
@@ -1543,7 +1562,7 @@ describe('usePrivyOnboarding', () => {
         await flow.submitCode('000000')
         await flow.submitCode('111111')
 
-        expect(told('Onboarding_Email_Code_Submitted')).toEqual([
+        expect(told('Privy_Onboarding_Email_Code_Submitted')).toEqual([
           { attempt: 1 },
           { attempt: 2 },
         ])
@@ -1556,7 +1575,7 @@ describe('usePrivyOnboarding', () => {
         void flow.submitCode('000000')
         await vi.advanceTimersByTimeAsync(0)
 
-        expect(told('Onboarding_Email_Code_Submitted')).toEqual([
+        expect(told('Privy_Onboarding_Email_Code_Submitted')).toEqual([
           { attempt: 1 },
         ])
       })
@@ -1566,7 +1585,7 @@ describe('usePrivyOnboarding', () => {
 
         flow.back()
 
-        expect(told('Onboarding_Back_Selected')).toEqual([
+        expect(told('Privy_Onboarding_Back_Selected')).toEqual([
           { state: 'email.code' },
         ])
       })
@@ -1576,7 +1595,7 @@ describe('usePrivyOnboarding', () => {
 
         flow.back()
 
-        expect(told('Onboarding_Back_Selected')).toHaveLength(0)
+        expect(told('Privy_Onboarding_Back_Selected')).toHaveLength(0)
       })
     })
 
@@ -1591,7 +1610,7 @@ describe('usePrivyOnboarding', () => {
         )
         await pending
 
-        expect(told('Onboarding_Wallet_Failed')).toEqual([
+        expect(told('Privy_Onboarding_Wallet_Failed')).toEqual([
           { reason: 'embedded_wallet_creation_error', method: 'google' },
         ])
       })
@@ -1605,7 +1624,7 @@ describe('usePrivyOnboarding', () => {
         await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
         await pending
 
-        expect(told('Onboarding_Wallet_Failed')).toEqual([
+        expect(told('Privy_Onboarding_Wallet_Failed')).toEqual([
           { reason: 'embedded_wallet_webview_not_loaded', method: 'email' },
         ])
       })
@@ -1622,7 +1641,7 @@ describe('usePrivyOnboarding', () => {
         await vi.advanceTimersByTimeAsync(WALLET_SETUP_MIN_MS)
         await pending
 
-        expect(told('Onboarding_Wallet_Failed')).toEqual([
+        expect(told('Privy_Onboarding_Wallet_Failed')).toEqual([
           { reason: 'unknown', method: 'google' },
         ])
       })
@@ -1639,7 +1658,7 @@ describe('usePrivyOnboarding', () => {
         connecting.reject(new Error('The Privy login ended'))
         await pending
 
-        expect(told('Onboarding_Wallet_Failed')).toHaveLength(0)
+        expect(told('Privy_Onboarding_Wallet_Failed')).toHaveLength(0)
       })
     })
 
@@ -1649,7 +1668,7 @@ describe('usePrivyOnboarding', () => {
 
         await flow.cancel()
 
-        expect(told('Onboarding_Abandoned')).toEqual([
+        expect(told('Privy_Onboarding_Abandoned')).toEqual([
           { state: 'error', method: 'google', error: 'google' },
         ])
       })
@@ -1661,7 +1680,7 @@ describe('usePrivyOnboarding', () => {
 
         await flow.cancel()
 
-        expect(told('Onboarding_Abandoned')).toEqual([
+        expect(told('Privy_Onboarding_Abandoned')).toEqual([
           { state: 'google.verifying', method: 'google' },
         ])
       })
@@ -1671,7 +1690,7 @@ describe('usePrivyOnboarding', () => {
 
         await flow.cancel()
 
-        expect(told('Onboarding_Abandoned')).toEqual([
+        expect(told('Privy_Onboarding_Abandoned')).toEqual([
           { state: 'email.code', method: 'email' },
         ])
       })
@@ -1687,7 +1706,9 @@ describe('usePrivyOnboarding', () => {
 
         await flow.retry()
 
-        expect(told('Onboarding_Retry_Selected')).toEqual([{ error: 'wallet' }])
+        expect(told('Privy_Onboarding_Retry_Selected')).toEqual([
+          { error: 'wallet' },
+        ])
       })
     })
 
@@ -1699,7 +1720,7 @@ describe('usePrivyOnboarding', () => {
         await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
         await pending
 
-        expect(told('Onboarding_Completed')).toEqual([
+        expect(told('Privy_Onboarding_Completed')).toEqual([
           { method: 'google', isNew: false },
         ])
       })
@@ -1716,11 +1737,11 @@ describe('usePrivyOnboarding', () => {
         )
         await pending
         expect(flow.state.value).toBe('account.ready')
-        expect(told('Onboarding_Completed')).toHaveLength(0)
+        expect(told('Privy_Onboarding_Completed')).toHaveLength(0)
 
         flow.chooseOptIn(false)
 
-        expect(told('Onboarding_Completed')).toEqual([
+        expect(told('Privy_Onboarding_Completed')).toEqual([
           { method: 'email', isNew: true },
         ])
       })
@@ -1735,7 +1756,7 @@ describe('usePrivyOnboarding', () => {
         await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
         await pending
 
-        expect(told('Onboarding_Completed')).toEqual([
+        expect(told('Privy_Onboarding_Completed')).toEqual([
           { method: 'passkey', isNew: false },
         ])
       })
@@ -1746,7 +1767,7 @@ describe('usePrivyOnboarding', () => {
 
         await flow.continueAsExisting()
 
-        expect(told('Onboarding_Completed')).toEqual([
+        expect(told('Privy_Onboarding_Completed')).toEqual([
           { method: 'existing', isNew: false },
         ])
       })
@@ -1763,7 +1784,7 @@ describe('usePrivyOnboarding', () => {
         await vi.advanceTimersByTimeAsync(WALLET_SETUP_MIN_MS)
         await pending
 
-        expect(told('Onboarding_Completed')).toEqual([
+        expect(told('Privy_Onboarding_Completed')).toEqual([
           { method: 'google', isNew: false },
         ])
       })
@@ -1780,7 +1801,7 @@ describe('usePrivyOnboarding', () => {
 
         await flow.retry()
 
-        expect(told('Onboarding_Completed')).toEqual([
+        expect(told('Privy_Onboarding_Completed')).toEqual([
           { method: 'email', isNew: false },
         ])
       })
@@ -1793,7 +1814,7 @@ describe('usePrivyOnboarding', () => {
         flow.failGoogle('access_denied')
         await flow.cancel()
 
-        expect(told('Onboarding_Abandoned')).toEqual([
+        expect(told('Privy_Onboarding_Abandoned')).toEqual([
           { state: 'error', method: 'google', error: 'google' },
         ])
       })

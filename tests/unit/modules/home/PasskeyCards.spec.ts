@@ -90,7 +90,7 @@ describe('PasskeyPromptCard', () => {
     h.isVisible.value = true
     render()
 
-    expect(h.track.mock.calls).toEqual([['Passkey_Prompt_Viewed']])
+    expect(h.track.mock.calls).toEqual([['Privy_Passkey_Prompt_Viewed']])
   })
 
   it('adds a passkey from the prompt', async () => {
@@ -120,7 +120,7 @@ describe('PasskeyPromptCard', () => {
     await closeButton(w).trigger('click')
 
     expect(h.dismiss).toHaveBeenCalledTimes(1)
-    expect(h.track).toHaveBeenLastCalledWith('Passkey_Prompt_Dismissed')
+    expect(h.track).toHaveBeenLastCalledWith('Privy_Passkey_Prompt_Dismissed')
   })
 
   it('says so when adding the passkey fails', async () => {
