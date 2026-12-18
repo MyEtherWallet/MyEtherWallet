@@ -589,15 +589,14 @@ describe('usePrivyOnboarding', () => {
 
     it('shows the incorrect-code state and counts the attempt', async () => {
       await flow.chooseEmail('ada@example.com')
-      ;(
-        fake.auth.loginWithEmailCode as ReturnType<typeof vi.fn>
-      ).mockRejectedValue(coded('invalid_credentials'))
+      refuses('loginWithEmailCode', 'invalid_credentials')
 
       await flow.submitCode('000000')
 
       expect(flow.state.value).toBe('email.code.error')
       expect(fake.track).toHaveBeenCalledWith('Onboarding_Email_Code_Failed', {
         attempt: 1,
+        reason: 'invalid_credentials',
       })
     })
 
@@ -620,6 +619,7 @@ describe('usePrivyOnboarding', () => {
       expect(flow.state.value).toBe('email.code.error')
       expect(fake.track).toHaveBeenCalledWith('Onboarding_Email_Code_Failed', {
         attempt: 2,
+        reason: 'unknown',
       })
     })
 
@@ -1168,6 +1168,7 @@ describe('usePrivyOnboarding', () => {
       expect(flow.state.value).toBe('entry')
       expect(fake.track).toHaveBeenCalledWith('Onboarding_Abandoned', {
         state: 'google.connected',
+        method: 'google',
       })
     })
 
@@ -1386,6 +1387,415 @@ describe('usePrivyOnboarding', () => {
         await leaving
 
         expect(fake.auth.useDifferentAccount).toHaveBeenCalledTimes(1)
+      })
+    })
+  })
+
+  // A funnel can only show where users leave if every way out of a screen
+  // says so: going on, a failure, Back, or the modal closing. A failure that
+  // sent nothing would look like a user who walked away.
+  describe('what analytics is told about where users leave', () => {
+    /** The payloads sent with an event, in order. */
+    const told = (event: string) =>
+      fake.track.mock.calls
+        .filter(call => call[0] === event)
+        .map(call => call[1])
+    const offeredToContinue = async () => {
+      mocked('findExistingLogin').mockResolvedValue({
+        email: 'ada@example.com',
+      })
+      await flow.enter()
+    }
+
+    it('is never told the email address or the code', async () => {
+      await flow.chooseEmail('ada@example.com')
+      refuses('loginWithEmailCode', 'invalid_credentials')
+      await flow.submitCode('000000')
+      loginSucceeds('loginWithEmailCode', false)
+      const pending = flow.submitCode('123456')
+      await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS + WALLET_SETUP_MIN_MS)
+      await pending
+      flow.chooseOptIn(true)
+
+      const sent = JSON.stringify(fake.track.mock.calls)
+      expect(events()).toContain('Onboarding_Completed')
+      expect(sent).not.toContain('ada')
+      expect(sent).not.toContain('example.com')
+      expect(sent).not.toContain('000000')
+      expect(sent).not.toContain('123456')
+    })
+
+    describe('the "Continue as" prompt', () => {
+      it('says the prompt was shown', async () => {
+        await offeredToContinue()
+
+        expect(told('Onboarding_Existing_Login_Viewed')).toHaveLength(1)
+      })
+
+      it('says nothing of a prompt when the entry screen is shown', async () => {
+        await flow.enter()
+
+        expect(told('Onboarding_Existing_Login_Viewed')).toHaveLength(0)
+      })
+
+      it('counts "Continue as" as a way to log in, and the login as that one', async () => {
+        await offeredToContinue()
+        loginSucceeds('continueWithExistingLogin', true)
+
+        await flow.continueAsExisting()
+
+        expect(told('Onboarding_Method_Selected')).toEqual([
+          { method: 'existing' },
+        ])
+        expect(told('Onboarding_Login_Succeeded')).toEqual([
+          { method: 'existing', isNew: false },
+        ])
+      })
+
+      it('says why when the login could not be continued', async () => {
+        await offeredToContinue()
+        refuses('continueWithExistingLogin', 'missing_or_invalid_token')
+
+        await flow.continueAsExisting()
+
+        expect(told('Onboarding_Existing_Login_Failed')).toEqual([
+          { reason: 'missing_or_invalid_token' },
+        ])
+      })
+
+      it('says nothing of a failure that comes after the modal was closed', async () => {
+        await offeredToContinue()
+        const continuing = deferred()
+        mocked('continueWithExistingLogin').mockReturnValue(continuing.promise)
+        const pending = flow.continueAsExisting()
+
+        await flow.cancel()
+        continuing.reject(coded('missing_or_invalid_token'))
+        await pending
+
+        expect(told('Onboarding_Existing_Login_Failed')).toHaveLength(0)
+      })
+
+      it('says the user chose a different account', async () => {
+        await offeredToContinue()
+
+        await flow.useDifferentAccount()
+
+        expect(told('Onboarding_Different_Account_Selected')).toHaveLength(1)
+      })
+    })
+
+    describe('the email code', () => {
+      it('says why when the code could not be sent', async () => {
+        refuses('sendEmailCode', 'invalid_credentials')
+
+        await flow.chooseEmail('ada@example.com')
+
+        expect(told('Onboarding_Email_Code_Send_Failed')).toEqual([
+          { reason: 'invalid_credentials' },
+        ])
+        expect(events()).not.toContain('Onboarding_Email_Code_Sent')
+      })
+
+      it('says nothing of a code that could not be sent once the modal was closed', async () => {
+        const sending = deferred()
+        mocked('sendEmailCode').mockReturnValue(sending.promise)
+        const pending = flow.chooseEmail('ada@example.com')
+
+        await flow.cancel()
+        sending.reject(coded('invalid_credentials'))
+        await pending
+
+        expect(told('Onboarding_Email_Code_Send_Failed')).toHaveLength(0)
+      })
+
+      it('says why when a new code could not be sent', async () => {
+        await flow.chooseEmail('ada@example.com')
+        await vi.advanceTimersByTimeAsync(RESEND_COOLDOWN_SECONDS * 1000)
+        refuses('sendEmailCode', 'too_many_requests')
+
+        await flow.resendCode()
+
+        expect(told('Onboarding_Email_Code_Resend_Failed')).toEqual([
+          { reason: 'too_many_requests' },
+        ])
+        expect(events()).not.toContain('Onboarding_Email_Code_Resent')
+      })
+
+      it('says nothing of a new code that could not be sent once the modal was closed', async () => {
+        await flow.chooseEmail('ada@example.com')
+        await vi.advanceTimersByTimeAsync(RESEND_COOLDOWN_SECONDS * 1000)
+        const sending = deferred()
+        mocked('sendEmailCode').mockReturnValue(sending.promise)
+        const pending = flow.resendCode()
+
+        await flow.cancel()
+        sending.reject(coded('too_many_requests'))
+        await pending
+
+        expect(told('Onboarding_Email_Code_Resend_Failed')).toHaveLength(0)
+      })
+
+      it('says a code was entered, and which try it was', async () => {
+        await flow.chooseEmail('ada@example.com')
+        refuses('loginWithEmailCode', 'invalid_credentials')
+
+        await flow.submitCode('000000')
+        await flow.submitCode('111111')
+
+        expect(told('Onboarding_Email_Code_Submitted')).toEqual([
+          { attempt: 1 },
+          { attempt: 2 },
+        ])
+      })
+
+      it('says a code was entered before it is known whether it is right', async () => {
+        await flow.chooseEmail('ada@example.com')
+        mocked('loginWithEmailCode').mockReturnValue(deferred().promise)
+
+        void flow.submitCode('000000')
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(told('Onboarding_Email_Code_Submitted')).toEqual([
+          { attempt: 1 },
+        ])
+      })
+
+      it('says the user went back from the code screen', async () => {
+        await flow.chooseEmail('ada@example.com')
+
+        flow.back()
+
+        expect(told('Onboarding_Back_Selected')).toEqual([
+          { state: 'email.code' },
+        ])
+      })
+
+      it('says nothing of a Back that leads nowhere', async () => {
+        await flow.enter()
+
+        flow.back()
+
+        expect(told('Onboarding_Back_Selected')).toHaveLength(0)
+      })
+    })
+
+    describe('the wallet', () => {
+      it('says why when the wallet of an account that has none could not be set up', async () => {
+        loginSucceeds('completeOAuth', false)
+        refuses('provisionWallet', 'embedded_wallet_creation_error')
+
+        const pending = flow.resumeGoogle('code-1', 'state-1')
+        await vi.advanceTimersByTimeAsync(
+          CONNECTED_HOLD_MS + WALLET_SETUP_MIN_MS,
+        )
+        await pending
+
+        expect(told('Onboarding_Wallet_Failed')).toEqual([
+          { reason: 'embedded_wallet_creation_error', method: 'google' },
+        ])
+      })
+
+      it('says why when the wallet of an account that has one could not be connected', async () => {
+        await flow.chooseEmail('ada@example.com')
+        loginSucceeds('loginWithEmailCode', true)
+        refuses('provisionWallet', 'embedded_wallet_webview_not_loaded')
+
+        const pending = flow.submitCode('123456')
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+        await pending
+
+        expect(told('Onboarding_Wallet_Failed')).toEqual([
+          { reason: 'embedded_wallet_webview_not_loaded', method: 'email' },
+        ])
+      })
+
+      it('says so when the setup fails behind a dismissed modal, where no error is shown', async () => {
+        loginSucceeds('completeOAuth', false)
+        const provisioning = deferred()
+        mocked('provisionWallet').mockReturnValue(provisioning.promise)
+        const pending = flow.resumeGoogle('code-1', 'state-1')
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+
+        await flow.cancel()
+        provisioning.reject(coded('embedded_wallet_creation_error'))
+        await vi.advanceTimersByTimeAsync(WALLET_SETUP_MIN_MS)
+        await pending
+
+        expect(told('Onboarding_Wallet_Failed')).toEqual([
+          { reason: 'unknown', method: 'google' },
+        ])
+      })
+
+      it('says nothing of a wallet that fails after the user closed the modal on it', async () => {
+        await offeredToContinue()
+        loginSucceeds('continueWithExistingLogin', true)
+        const connecting = deferred()
+        mocked('provisionWallet').mockReturnValue(connecting.promise)
+        const pending = flow.continueAsExisting()
+        await vi.advanceTimersByTimeAsync(0)
+
+        await flow.cancel()
+        connecting.reject(new Error('The Privy login ended'))
+        await pending
+
+        expect(told('Onboarding_Wallet_Failed')).toHaveLength(0)
+      })
+    })
+
+    describe('the error screen', () => {
+      it('says which error was up when the modal is closed', async () => {
+        flow.failGoogle('access_denied')
+
+        await flow.cancel()
+
+        expect(told('Onboarding_Abandoned')).toEqual([
+          { state: 'error', method: 'google', error: 'google' },
+        ])
+      })
+
+      it('says the login was a Google one when the modal is closed before leaving for Google', async () => {
+        mocked('startGoogleLogin').mockReturnValue(deferred<string>().promise)
+        void flow.chooseGoogle('/swap')
+        await vi.advanceTimersByTimeAsync(0)
+
+        await flow.cancel()
+
+        expect(told('Onboarding_Abandoned')).toEqual([
+          { state: 'google.verifying', method: 'google' },
+        ])
+      })
+
+      it('names no error for a modal closed on another screen', async () => {
+        await flow.chooseEmail('ada@example.com')
+
+        await flow.cancel()
+
+        expect(told('Onboarding_Abandoned')).toEqual([
+          { state: 'email.code', method: 'email' },
+        ])
+      })
+
+      it('says the user tried again, and after which error', async () => {
+        loginSucceeds('completeOAuth', true)
+        mocked('provisionWallet').mockRejectedValueOnce(
+          coded('embedded_wallet_webview_not_loaded'),
+        )
+        const pending = flow.resumeGoogle('code-1', 'state-1')
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+        await pending
+
+        await flow.retry()
+
+        expect(told('Onboarding_Retry_Selected')).toEqual([{ error: 'wallet' }])
+      })
+    })
+
+    describe('finishing', () => {
+      it('says a user who has a wallet finished, and how they logged in', async () => {
+        loginSucceeds('completeOAuth', true)
+
+        const pending = flow.resumeGoogle('code-1', 'state-1')
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+        await pending
+
+        expect(told('Onboarding_Completed')).toEqual([
+          { method: 'google', isNew: false },
+        ])
+      })
+
+      it('says a new user finished only once the opt-in is answered', async () => {
+        await flow.chooseEmail('ada@example.com')
+        mocked('loginWithEmailCode').mockImplementation(async () => {
+          fake.auth.hasWallet = false
+          fake.auth.isNew = true
+        })
+        const pending = flow.submitCode('123456')
+        await vi.advanceTimersByTimeAsync(
+          CONNECTED_HOLD_MS + WALLET_SETUP_MIN_MS,
+        )
+        await pending
+        expect(flow.state.value).toBe('account.ready')
+        expect(told('Onboarding_Completed')).toHaveLength(0)
+
+        flow.chooseOptIn(false)
+
+        expect(told('Onboarding_Completed')).toEqual([
+          { method: 'email', isNew: true },
+        ])
+      })
+
+      it('says a passkey login finished', async () => {
+        mocked('loginWithPasskey').mockImplementation(async () => {
+          fake.auth.hasWallet = true
+          return 'logged_in'
+        })
+
+        const pending = flow.choosePasskey()
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+        await pending
+
+        expect(told('Onboarding_Completed')).toEqual([
+          { method: 'passkey', isNew: false },
+        ])
+      })
+
+      it('says a login continued with finished', async () => {
+        await offeredToContinue()
+        loginSucceeds('continueWithExistingLogin', true)
+
+        await flow.continueAsExisting()
+
+        expect(told('Onboarding_Completed')).toEqual([
+          { method: 'existing', isNew: false },
+        ])
+      })
+
+      it('says a wallet set up behind a dismissed modal finished', async () => {
+        loginSucceeds('completeOAuth', false)
+        const provisioning = deferred()
+        mocked('provisionWallet').mockReturnValue(provisioning.promise)
+        const pending = flow.resumeGoogle('code-1', 'state-1')
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+
+        await flow.cancel()
+        provisioning.resolve(undefined)
+        await vi.advanceTimersByTimeAsync(WALLET_SETUP_MIN_MS)
+        await pending
+
+        expect(told('Onboarding_Completed')).toEqual([
+          { method: 'google', isNew: false },
+        ])
+      })
+
+      it('says a wallet connected by "Try again" finished, with the login it began with', async () => {
+        await flow.chooseEmail('ada@example.com')
+        loginSucceeds('loginWithEmailCode', true)
+        mocked('provisionWallet').mockRejectedValueOnce(
+          coded('embedded_wallet_webview_not_loaded'),
+        )
+        const pending = flow.submitCode('123456')
+        await vi.advanceTimersByTimeAsync(CONNECTED_HOLD_MS)
+        await pending
+
+        await flow.retry()
+
+        expect(told('Onboarding_Completed')).toEqual([
+          { method: 'email', isNew: false },
+        ])
+      })
+
+      it("does not carry one flow's login into the next", async () => {
+        await flow.chooseEmail('ada@example.com')
+        await flow.cancel()
+        fake.track.mockClear()
+
+        flow.failGoogle('access_denied')
+        await flow.cancel()
+
+        expect(told('Onboarding_Abandoned')).toEqual([
+          { state: 'error', method: 'google', error: 'google' },
+        ])
       })
     })
   })

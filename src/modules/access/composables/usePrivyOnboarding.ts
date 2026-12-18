@@ -55,6 +55,11 @@ let dismissedDuringSetup = false
  * not connected yet (see `cancel`).
  */
 let connectingLogin = false
+/**
+ * How the user of this pass logs in. Analytics only: the events past the
+ * choice carry it, so a funnel can be read for one way of logging in.
+ */
+let method: OnboardingPayload['method']
 let run = 0
 let resendTimer: ReturnType<typeof setInterval> | undefined
 
@@ -102,6 +107,7 @@ const reset = (): void => {
   inFlight.value = null
   dismissedDuringSetup = false
   connectingLogin = false
+  method = undefined
   stopResendCooldown()
   state.value = 'entry'
   email.value = ''
@@ -163,7 +169,15 @@ export const usePrivyOnboarding = () => {
   const connectWallet = (): Promise<void> =>
     auth.provisionWallet(walletChain() ?? undefined)
 
+  /** The Privy error code of the step that just failed. */
+  const failure = (): string => auth.error ?? 'unknown'
+
+  const trackWalletFailed = (): void => {
+    track(OnboardingEvent.WALLET_FAILED, { reason: failure(), method })
+  }
+
   const finish = (): void => {
+    track(OnboardingEvent.COMPLETED, { method, isNew: auth.isNew })
     // The wallet is connected, so the login is no longer one being connected.
     // This comes before the dialog is closed below: the dialog tells the flow
     // that it closed at once (`cancel`), and a login still marked would be
@@ -190,6 +204,7 @@ export const usePrivyOnboarding = () => {
       await Promise.all([wait(WALLET_SETUP_MIN_MS), connectWallet()])
     } catch {
       if (token !== run) return
+      trackWalletFailed()
       if (dismissedDuringSetup) {
         // Nobody is looking at the modal any more: no error screen, no login.
         reset()
@@ -226,7 +241,9 @@ export const usePrivyOnboarding = () => {
     try {
       await Promise.all([hold, connectWallet()])
     } catch {
-      if (token === run) fail('wallet')
+      if (token !== run) return
+      trackWalletFailed()
+      fail('wallet')
       return
     }
     if (token === run) finish()
@@ -274,6 +291,7 @@ export const usePrivyOnboarding = () => {
     }
     existingEmail.value = existing.email
     state.value = 'existing_login'
+    track(OnboardingEvent.EXISTING_LOGIN_VIEWED)
   }
 
   /** Reuse the login still valid in this tab: only ever on the user's click. */
@@ -281,15 +299,19 @@ export const usePrivyOnboarding = () => {
     exclusive(async () => {
       const token = run
       connectingLogin = true
+      method = 'existing'
+      track(OnboardingEvent.METHOD_SELECTED, { method })
       try {
         try {
           await auth.continueWithExistingLogin()
         } catch {
-          if (token === run) fail('generic')
+          if (token !== run) return
+          track(OnboardingEvent.EXISTING_LOGIN_FAILED, { reason: failure() })
+          fail('generic')
           return
         }
         if (token !== run) return
-        track(OnboardingEvent.LOGIN_SUCCEEDED, { isNew: false })
+        track(OnboardingEvent.LOGIN_SUCCEEDED, { method, isNew: false })
         await afterLogin(token, Promise.resolve())
       } finally {
         // Only this pass's own mark: a later pass has set its own by now.
@@ -300,6 +322,7 @@ export const usePrivyOnboarding = () => {
   const useDifferentAccount = (): Promise<void> =>
     exclusive(async () => {
       const token = run
+      track(OnboardingEvent.DIFFERENT_ACCOUNT_SELECTED)
       await auth.useDifferentAccount().catch(() => undefined)
       // The modal was closed meanwhile and something else may be under way:
       // that is not this logout's to reset.
@@ -313,7 +336,8 @@ export const usePrivyOnboarding = () => {
   const chooseGoogle = (returnTo: string): Promise<void> =>
     exclusive(async () => {
       const token = run
-      track(OnboardingEvent.METHOD_SELECTED, { method: 'google' })
+      method = 'google'
+      track(OnboardingEvent.METHOD_SELECTED, { method })
       track(OnboardingEvent.GOOGLE_STARTED)
       state.value = 'google.verifying'
       let url: string
@@ -343,6 +367,8 @@ export const usePrivyOnboarding = () => {
   ): Promise<void> => {
     run += 1
     const token = run
+    // The page was left for Google and loaded again: the choice is told anew.
+    method = 'google'
     inFlight.value = null
     errorKind.value = null
     state.value = 'google.verifying'
@@ -385,6 +411,7 @@ export const usePrivyOnboarding = () => {
   /** The callback arrived without a code: consent denied, or the user went back. */
   const failGoogle = (reason: string): void => {
     run += 1
+    method = 'google'
     track(OnboardingEvent.GOOGLE_FAILED, { reason })
     fail('google')
   }
@@ -392,12 +419,14 @@ export const usePrivyOnboarding = () => {
   const chooseEmail = (address: string): Promise<void> =>
     exclusive(async () => {
       emailError.value = null
-      track(OnboardingEvent.METHOD_SELECTED, { method: 'email' })
+      method = 'email'
+      track(OnboardingEvent.METHOD_SELECTED, { method })
       const token = run
       try {
         await auth.sendEmailCode(address)
       } catch {
         if (token !== run) return
+        track(OnboardingEvent.EMAIL_CODE_SEND_FAILED, { reason: failure() })
         emailError.value = TOO_MANY_ATTEMPTS.test(auth.error ?? '')
           ? 'access_wallet.social.error.rate_limited'
           : 'access_wallet.social.error.send_code'
@@ -422,6 +451,9 @@ export const usePrivyOnboarding = () => {
       // code enters it again and the screen reacts to it like the first.
       state.value = 'email.code'
       resendError.value = null
+      track(OnboardingEvent.EMAIL_CODE_SUBMITTED, {
+        attempt: codeAttempts.value + 1,
+      })
       try {
         await auth.loginWithEmailCode(email.value, code)
       } catch {
@@ -439,6 +471,7 @@ export const usePrivyOnboarding = () => {
         }
         track(OnboardingEvent.EMAIL_CODE_FAILED, {
           attempt: codeAttempts.value,
+          reason: failure(),
         })
         state.value = 'email.code.error'
         return
@@ -464,6 +497,7 @@ export const usePrivyOnboarding = () => {
         await auth.sendEmailCode(email.value)
       } catch {
         if (token !== run) return
+        track(OnboardingEvent.EMAIL_CODE_RESEND_FAILED, { reason: failure() })
         // No new code went out, so the screen stays as it is and says so.
         resendError.value = TOO_MANY_ATTEMPTS.test(auth.error ?? '')
           ? 'access_wallet.social.error.rate_limited'
@@ -486,7 +520,8 @@ export const usePrivyOnboarding = () => {
   const choosePasskey = (): Promise<void> =>
     exclusive(async () => {
       const token = run
-      track(OnboardingEvent.METHOD_SELECTED, { method: 'passkey' })
+      method = 'passkey'
+      track(OnboardingEvent.METHOD_SELECTED, { method })
       state.value = 'passkey.verifying'
       let outcome: 'logged_in' | 'cancelled'
       try {
@@ -524,6 +559,7 @@ export const usePrivyOnboarding = () => {
   /** The back arrow: from the code screens to the entry screen. */
   const back = (): void => {
     if (!CODE_ENTRY_STATES.includes(state.value)) return
+    track(OnboardingEvent.BACK_SELECTED, { state: state.value })
     run += 1
     inFlight.value = null
     stopResendCooldown()
@@ -536,6 +572,9 @@ export const usePrivyOnboarding = () => {
    */
   const retry = (): Promise<void> =>
     exclusive(async () => {
+      if (errorKind.value) {
+        track(OnboardingEvent.RETRY_SELECTED, { error: errorKind.value })
+      }
       if (errorKind.value !== 'wallet') {
         reset()
         return
@@ -575,7 +614,12 @@ export const usePrivyOnboarding = () => {
       LOGGED_IN_WITHOUT_WALLET.includes(leaving) ||
       (leaving === 'error' && errorKind.value === 'wallet')
     if (!IDLE_STATES.includes(leaving)) {
-      track(OnboardingEvent.ABANDONED, { state: leaving })
+      track(OnboardingEvent.ABANDONED, {
+        state: leaving,
+        method,
+        // The error screen is one state for every error: say which it was.
+        ...(errorKind.value ? { error: errorKind.value } : {}),
+      })
     }
     reset()
     if (dropLogin) await auth.useDifferentAccount().catch(() => undefined)

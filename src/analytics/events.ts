@@ -974,19 +974,43 @@ export type SellErrorPayload = SellPayloadShared & {
 // ONBOARDING (Privy Google / email login)
 // =============================================================================
 
+/**
+ * One event for every way out of a screen of the flow (going on, a failure,
+ * Back, the modal closing), so that a funnel shows where users leave it. Only
+ * a closed tab sends nothing: that user's last event is where they left.
+ */
 export const OnboardingEvent = {
   ENTRY_VIEWED: 'Onboarding_Entry_Viewed',
+  /** The "Continue as" prompt was shown in place of the entry screen. */
+  EXISTING_LOGIN_VIEWED: 'Onboarding_Existing_Login_Viewed',
+  EXISTING_LOGIN_FAILED: 'Onboarding_Existing_Login_Failed',
+  /** "Use a different account" on the "Continue as" prompt. */
+  DIFFERENT_ACCOUNT_SELECTED: 'Onboarding_Different_Account_Selected',
   METHOD_SELECTED: 'Onboarding_Method_Selected',
   GOOGLE_STARTED: 'Onboarding_Google_Started',
   GOOGLE_SUCCEEDED: 'Onboarding_Google_Succeeded',
   GOOGLE_FAILED: 'Onboarding_Google_Failed',
   EMAIL_CODE_SENT: 'Onboarding_Email_Code_Sent',
+  EMAIL_CODE_SEND_FAILED: 'Onboarding_Email_Code_Send_Failed',
   EMAIL_CODE_RESENT: 'Onboarding_Email_Code_Resent',
+  EMAIL_CODE_RESEND_FAILED: 'Onboarding_Email_Code_Resend_Failed',
+  /** A code was entered, before it is known whether it is right. */
+  EMAIL_CODE_SUBMITTED: 'Onboarding_Email_Code_Submitted',
   EMAIL_CODE_FAILED: 'Onboarding_Email_Code_Failed',
   PASSKEY_FAILED: 'Onboarding_Passkey_Failed',
   LOGIN_SUCCEEDED: 'Onboarding_Login_Succeeded',
+  /** A wallet was set up for an account that had none. */
   WALLET_PROVISIONED: 'Onboarding_Wallet_Provisioned',
+  /** The wallet could not be set up, or the account's own not connected. */
+  WALLET_FAILED: 'Onboarding_Wallet_Failed',
   OPT_IN: 'Onboarding_Opt_In',
+  /** The back arrow: `state` is the screen it was used on. */
+  BACK_SELECTED: 'Onboarding_Back_Selected',
+  /** "Try again" on the error screen: `error` is the error it showed. */
+  RETRY_SELECTED: 'Onboarding_Retry_Selected',
+  /** The wallet is connected and the flow closed itself: the funnel's end. */
+  COMPLETED: 'Onboarding_Completed',
+  /** The modal was closed on a screen past the entry screens (`state`). */
   ABANDONED: 'Onboarding_Abandoned',
 } as const
 export type OnboardingEvent =
@@ -1038,8 +1062,12 @@ export type AccountSecurityPayload = {
 
 /** Never an email, address or Privy id: none of those may reach analytics. */
 export type OnboardingPayload = {
-  method?: 'google' | 'email' | 'passkey' | 'wallet'
+  /** How the user logs in; `existing` is "Continue as", a login kept in the tab. */
+  method?: 'google' | 'email' | 'passkey' | 'wallet' | 'existing'
+  /** A Privy error code, or a short word of ours: never a message. */
   reason?: string
+  /** Which error screen was up: its kind, never a message. */
+  error?: string
   attempt?: number
   isNew?: boolean
   value?: boolean
