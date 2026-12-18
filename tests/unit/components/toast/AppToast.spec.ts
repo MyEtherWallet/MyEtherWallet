@@ -128,6 +128,14 @@ describe('AppToast — design-library Toast (MEW-1975)', () => {
     expect(wrapper.emitted('action')).toHaveLength(1)
   })
 
+  it('swaps the status glyph for the icon given, keeping the tone', () => {
+    const avatar = mountToast({ type: 'info', icon: 'star' }).findComponent(
+      AppAvatar,
+    )
+    expect(avatar.props('tone')).toBe('info')
+    expect(avatar.findComponent({ name: 'AppIcon' }).props('name')).toBe('star')
+  })
+
   it('renders the default slot below the body', () => {
     const wrapper = mountToast({}, { default: '<i data-test="slot" />' })
     expect(wrapper.find('[data-test="slot"]').exists()).toBe(true)

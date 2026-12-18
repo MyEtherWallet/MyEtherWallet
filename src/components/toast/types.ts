@@ -15,12 +15,16 @@ export const TOAST_TYPES = [
 ] as const
 export type ToastType = (typeof TOAST_TYPES)[number]
 
-/** Figma only gives these four a `Show Button`. */
+/**
+ * Figma's library gives these a `Show Button`; info too since the Portfolio
+ * handoff (Stocks trading unlocked, with Start trading).
+ */
 export const TOAST_TYPES_WITH_BUTTON: readonly ToastType[] = [
   'transaction-completed',
   'warning',
   'success',
   'error',
+  'info',
 ]
 
 /** Status types lead with an Avatar Icon: solid tone + stroke glyph. */

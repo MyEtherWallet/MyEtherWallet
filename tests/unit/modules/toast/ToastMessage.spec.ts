@@ -118,4 +118,23 @@ describe('ToastMessage — store toast through AppToast', () => {
     vi.advanceTimersByTime(1)
     expect(store.messages).toHaveLength(0)
   })
+
+  it('runs an in-app action, then closes the toast', async () => {
+    const onClick = vi.fn()
+    const wrapper = showToast({
+      type: ToastType.Info,
+      icon: 'star',
+      text: 'Stocks trading unlocked',
+      action: { title: 'Start trading', onClick },
+    })
+    const toast = wrapper.findComponent(AppToast)
+    expect(toast.props()).toMatchObject({
+      icon: 'star',
+      buttonLabel: 'Start trading',
+    })
+
+    await toast.vm.$emit('action')
+    expect(onClick).toHaveBeenCalledOnce()
+    expect(store.messages).toHaveLength(0)
+  })
 })

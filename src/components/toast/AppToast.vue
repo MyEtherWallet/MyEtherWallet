@@ -6,6 +6,7 @@ import AppBaseButton from '@/components/AppBaseButton.vue'
 import AppBtnIcon from '@/components/AppBtnIcon.vue'
 import AppContentGroup from '@/components/content_group/AppContentGroup.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
+import type { IconName } from '@/components/icon/icons'
 import AppSpinner from '@/components/spinner/AppSpinner.vue'
 import configs from '@/configs'
 import {
@@ -32,21 +33,29 @@ const props = withDefaults(
     description?: string
     /** `transaction-completed` only: the received asset. */
     asset?: ToastAsset
-    /** CTA label; Figma shows it on completed, warning, success and error. */
+    /** CTA label; Figma shows it on completed, warning, success, error and info. */
     buttonLabel?: string
+    /** Status types only: replaces the type's glyph, the tone stays. */
+    icon?: IconName
   }>(),
-  { description: undefined, asset: undefined, buttonLabel: undefined },
+  {
+    description: undefined,
+    asset: undefined,
+    buttonLabel: undefined,
+    icon: undefined,
+  },
 )
 
 const emit = defineEmits<{ dismiss: []; action: [] }>()
 
 const { t } = useI18n()
 
-const statusAvatar = computed(() =>
-  props.type === 'processing' || props.type === 'transaction-completed'
-    ? null
-    : TOAST_STATUS_AVATAR[props.type],
-)
+const statusAvatar = computed(() => {
+  if (props.type === 'processing' || props.type === 'transaction-completed')
+    return null
+  const avatar = TOAST_STATUS_AVATAR[props.type]
+  return props.icon ? { ...avatar, icon: props.icon } : avatar
+})
 
 const showButton = computed(
   () => !!props.buttonLabel && TOAST_TYPES_WITH_BUTTON.includes(props.type),

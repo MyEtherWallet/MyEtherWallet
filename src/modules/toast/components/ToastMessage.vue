@@ -26,9 +26,13 @@ const dismiss = () => {
   if (props.toast.id) toastStore.removeToastById(props.toast.id)
 }
 
-const openLink = () => {
-  if (props.toast.link) {
-    window.open(props.toast.link.url, '_blank', 'noopener,noreferrer')
+const onAction = () => {
+  const { action, link } = props.toast
+  if (action) {
+    action.onClick()
+    dismiss()
+  } else if (link) {
+    window.open(link.url, '_blank', 'noopener,noreferrer')
   }
 }
 
@@ -84,11 +88,12 @@ onBeforeUnmount(() => clearTimeout(timer))
     :title="toast.text"
     :description="toast.textSecondary"
     :asset="asset"
-    :button-label="toast.link?.title"
+    :icon="toast.icon"
+    :button-label="toast.action?.title ?? toast.link?.title"
     class="mt-4"
     :class="{ 'mx-auto': isXS }"
     @dismiss="dismiss"
-    @action="openLink"
+    @action="onAction"
     @mouseenter="isHovered = true"
     @mouseleave="isHovered = false"
     @focusin="hasFocus = true"
