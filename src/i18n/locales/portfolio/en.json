@@ -126,6 +126,7 @@
       "title": "Value over time",
       "up": "You're up {percent} in this period",
       "down": "You're down {percent} in this period",
+      "funded": "You funded your account this period",
       "no_data": "No chart data for this period",
       "period_1d": "1D",
       "period_7d": "7D",

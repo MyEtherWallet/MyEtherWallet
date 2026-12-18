@@ -126,6 +126,7 @@
       "title": "价值走势",
       "up": "本期上涨 {percent}",
       "down": "本期下跌 {percent}",
+      "funded": "你在此期间为账户充值了",
       "no_data": "此期间暂无图表数据",
       "period_1d": "1天",
       "period_7d": "7天",

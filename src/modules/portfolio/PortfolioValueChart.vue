@@ -86,8 +86,13 @@ const { width } = useElementSize(useTemplateRef('cardEl'))
 const isWide = computed(() => width.value >= 560)
 
 const isUp = computed(() => !change.value.fiat.isNegative())
+// Starting from $0 there's no percent to give: the account was just funded.
 const changeKey = computed(() =>
-  isUp.value ? 'portfolio.value_chart.up' : 'portfolio.value_chart.down',
+  change.value.fiat.gt(0) && change.value.percent.isZero()
+    ? 'portfolio.value_chart.funded'
+    : isUp.value
+      ? 'portfolio.value_chart.up'
+      : 'portfolio.value_chart.down',
 )
 const percentLabel = computed(() =>
   formatChange(change.value.percent.toNumber()),

@@ -126,6 +126,7 @@
       "title": "Valor a lo largo del tiempo",
       "up": "Has subido {percent} en este período",
       "down": "Has bajado {percent} en este período",
+      "funded": "Agregaste fondos a tu cuenta en este período",
       "no_data": "No hay datos del gráfico para este período",
       "period_1d": "1D",
       "period_7d": "7D",
