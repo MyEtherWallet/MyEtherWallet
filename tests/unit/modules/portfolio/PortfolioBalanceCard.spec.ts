@@ -6,14 +6,23 @@ import { ref } from 'vue'
 import BigNumber from 'bignumber.js'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 
+const isWalletConnected = ref(true)
+const total = ref(BigNumber(80.03))
+const stocks = ref(BigNumber(32.01))
 // walletStore / chainsStore pull in the Ledger SDK, which breaks test load.
 vi.mock('@/stores/walletStore', () => ({
   useWalletStore: defineStore('wallet', () => ({
     walletAddress: ref('0x71C8000000000000000000000000000000389a'),
+    isWalletConnected,
     isWatchOnly: ref(false),
     isLoadingBalances: ref(false),
-    totalFiatPortfolioValueBN: ref(BigNumber(80.03)),
-    totalStockBalanceFiatBN: ref(BigNumber(32.01)),
+    totalFiatPortfolioValueBN: total,
+    totalStockBalanceFiatBN: stocks,
+  })),
+}))
+vi.mock('@/stores/globalStore', () => ({
+  useGlobalStore: defineStore('global', () => ({
+    isTradingRestrictedInRegion: ref(false),
   })),
 }))
 vi.mock('@/stores/chainsStore', () => ({
@@ -28,8 +37,9 @@ vi.mock('@/composables/useCurrency', () => ({
     }),
   }),
 }))
+const isEmpty = ref(false)
 vi.mock('@/modules/portfolio/composables/usePortfolioHoldings', () => ({
-  usePortfolioHoldings: () => ({ holdings: ref([]) }),
+  usePortfolioHoldings: () => ({ holdings: ref([]), isEmpty }),
 }))
 vi.mock('@/components/core_layouts/wallet/TheDepositDialog.vue', () => ({
   default: {
@@ -55,6 +65,9 @@ const i18n = createI18n({
           trade_stocks: 'Trade stocks',
           buy_crypto: 'Buy crypto',
           deposit_assets: 'Deposit assets',
+          wallet_not_connected: 'Wallet not connected',
+          start_trading: 'Start trading',
+          stocks_hint: 'Stocks hint',
         },
       },
     },
@@ -75,7 +88,13 @@ const pick = async (w: ReturnType<typeof mountCard>, title: string) => {
 }
 
 describe('PortfolioBalanceCard', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    isWalletConnected.value = true
+    isEmpty.value = false
+    total.value = BigNumber(80.03)
+    stocks.value = BigNumber(32.01)
+  })
 
   it('shows the address, network, total and its crypto / stocks split', () => {
     const text = mountCard().text()
@@ -112,5 +131,49 @@ describe('PortfolioBalanceCard', () => {
     expect(
       wrapper.getComponent({ name: 'TheDepositDialog' }).props('openDialog'),
     ).toBe(true)
+  })
+
+  it('greys out at $0.00 with a disabled + before a wallet is connected', () => {
+    isWalletConnected.value = false
+    total.value = BigNumber(0)
+    stocks.value = BigNumber(0)
+    const wrapper = mountCard()
+
+    expect(wrapper.text()).toContain('Wallet not connected')
+    expect(wrapper.text()).not.toContain('0x71C8')
+    expect(wrapper.get('[data-testid="portfolio-total"]').classes()).toContain(
+      'text-text-disabled',
+    )
+    expect(
+      wrapper.get('[aria-label="Add to portfolio"]').attributes(),
+    ).toHaveProperty('disabled')
+    expect(wrapper.find('[data-testid="tooltip-trigger"]').exists()).toBe(true)
+  })
+
+  it('explains stocks on an empty account, with no Start trading', () => {
+    isEmpty.value = true
+    total.value = BigNumber(0)
+    stocks.value = BigNumber(0)
+    const wrapper = mountCard()
+
+    expect(wrapper.text()).toContain('0x71C8...389a')
+    expect(wrapper.find('[data-testid="tooltip-trigger"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="start-trading"]').exists()).toBe(false)
+  })
+
+  it('offers Start trading while the account holds crypto but no stocks', async () => {
+    total.value = BigNumber(187)
+    stocks.value = BigNumber(0)
+    const wrapper = mountCard()
+
+    expect(wrapper.find('[data-testid="tooltip-trigger"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="start-trading"]').trigger('click')
+    expect(useWalletMenuStore().walletPanel).toBe('trade')
+  })
+
+  it('has no Start trading once the account holds stocks', () => {
+    expect(mountCard().find('[data-testid="start-trading"]').exists()).toBe(
+      false,
+    )
   })
 })

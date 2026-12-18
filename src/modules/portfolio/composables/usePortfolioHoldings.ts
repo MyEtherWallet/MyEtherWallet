@@ -22,7 +22,8 @@ import { mergeHoldings, type CustomTokenBalance } from '../helpers/holdings'
  * sections (one fetch of the custom token balances for all of them).
  */
 export const usePortfolioHoldings = createSharedComposable(() => {
-  const { allTokens, walletAddress } = storeToRefs(useWalletStore())
+  const { allTokens, walletAddress, hasBalances, isLoadingBalances } =
+    storeToRefs(useWalletStore())
   const { selectedChain } = storeToRefs(useChainsStore())
   const { customTokens } = storeToRefs(useCustomTokenStore())
   const { formatFiat } = useCurrency()
@@ -55,7 +56,9 @@ export const usePortfolioHoldings = createSharedComposable(() => {
   // Wallet tokens by lower-cased contract, to tell listed custom tokens apart.
   const listed = computed(
     () =>
-      new Map(allTokens.value.map(token => [token.contract?.toLowerCase(), token])),
+      new Map(
+        allTokens.value.map(token => [token.contract?.toLowerCase(), token]),
+      ),
   )
 
   watch(
@@ -113,5 +116,11 @@ export const usePortfolioHoldings = createSharedComposable(() => {
     () => chainCustomTokens.value.filter(token => token.hidden).length,
   )
 
-  return { holdings, customAssetRows, hiddenCount }
+  // Custom tokens count: a wallet holding only those is not empty.
+  const isEmpty = computed(
+    () =>
+      !isLoadingBalances.value && !hasBalances.value && !holdings.value.length,
+  )
+
+  return { holdings, customAssetRows, hiddenCount, isEmpty }
 })

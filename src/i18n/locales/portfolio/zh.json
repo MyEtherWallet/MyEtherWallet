@@ -16,7 +16,10 @@
       "add": "添加到投资组合",
       "trade_stocks": "交易股票",
       "buy_crypto": "购买加密货币",
-      "deposit_assets": "存入资产"
+      "deposit_assets": "存入资产",
+      "wallet_not_connected": "钱包未连接",
+      "start_trading": "开始交易",
+      "stocks_hint": "你有 ETH 支付网络费用后，即可开始交易股票。"
     },
     "perps": {
       "title": "永续合约账户",

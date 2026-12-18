@@ -16,7 +16,10 @@
       "add": "Agregar al portafolio",
       "trade_stocks": "Operar acciones",
       "buy_crypto": "Comprar cripto",
-      "deposit_assets": "Depositar activos"
+      "deposit_assets": "Depositar activos",
+      "wallet_not_connected": "Billetera no conectada",
+      "start_trading": "Empieza a operar",
+      "stocks_hint": "El trading de acciones se habilita cuando tienes ETH para pagar las comisiones de red."
     },
     "perps": {
       "title": "Cuenta de perpetuos",

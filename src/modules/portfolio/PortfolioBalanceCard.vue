@@ -7,6 +7,8 @@ import AppCell from '@/components/cell/AppCell.vue'
 import AppIcon from '@/components/icon/AppIcon.vue'
 import AppDivider from '@/components/divider/AppDivider.vue'
 import AppSkeleton from '@/components/skeleton/AppSkeleton.vue'
+import AppTooltip from '@/components/tooltip/AppTooltip.vue'
+import AppBaseButton from '@/components/AppBaseButton.vue'
 import AvatarStatusDot from '@/components/avatar/AvatarStatusDot.vue'
 import TheDepositDialog from '@/components/core_layouts/wallet/TheDepositDialog.vue'
 import {
@@ -15,6 +17,7 @@ import {
 } from '@/components/btnIconTypes'
 import { useWalletStore } from '@/stores/walletStore'
 import { useChainsStore } from '@/stores/chainsStore'
+import { useGlobalStore } from '@/stores/globalStore'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useCurrency } from '@/composables/useCurrency'
 import { truncateAddress } from '@/utils/filters'
@@ -25,14 +28,30 @@ const { t } = useI18n()
 const { formatFiat } = useCurrency()
 const {
   walletAddress,
+  isWalletConnected,
   isWatchOnly,
   isLoadingBalances,
   totalFiatPortfolioValueBN,
   totalStockBalanceFiatBN,
 } = storeToRefs(useWalletStore())
 const { selectedChain } = storeToRefs(useChainsStore())
+const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
 const { openPanel, setSelectedPurchaseCoinId } = useWalletMenuStore()
-const { holdings } = usePortfolioHoldings()
+const { holdings, isEmpty } = usePortfolioHoldings()
+
+// No wallet or nothing in it: the wallet line sits in a grey pill and Stocks
+// gets a hint instead of a value story.
+const isBlank = computed(() => !isWalletConnected.value || isEmpty.value)
+// Crypto but no stocks yet (e.g. right after the first ETH deposit).
+const canStartTrading = computed(
+  () =>
+    !isBlank.value &&
+    !isLoadingBalances.value &&
+    !isWatchOnly.value &&
+    !isTradingRestrictedInRegion.value &&
+    totalFiatPortfolioValueBN.value.gt(0) &&
+    totalStockBalanceFiatBN.value.isZero(),
+)
 
 const openDepositDialog = ref(false)
 
@@ -49,6 +68,9 @@ const parts = computed(() => [
     label: t('common.stocks'),
     value: totalStockBalanceFiatBN.value,
     tokens: byValue.value.filter(holding => holding.ondo),
+    // TBD(design): Figma has the (i) icon but no tooltip copy yet.
+    hint: isBlank.value ? t('portfolio.balance.stocks_hint') : undefined,
+    startTrading: canStartTrading.value,
   },
 ])
 
@@ -63,17 +85,25 @@ const buyCrypto = () => {
     class="flex flex-col gap-4 rounded-16 bg-background-alternative p-6"
     data-testid="portfolio-balance-card"
   >
-    <p class="flex items-center gap-1 text-text-base text-text-subtle">
+    <p
+      class="flex items-center gap-1 text-text-base text-text-subtle"
+      :class="{ '-mx-4 -mt-4 rounded-12 bg-background-default p-3': isBlank }"
+    >
       <span class="flex size-5 items-center justify-center">
         <span class="size-2">
-          <AvatarStatusDot :type="isWatchOnly ? 'muted' : 'success'" />
+          <AvatarStatusDot
+            :type="isWalletConnected && !isWatchOnly ? 'success' : 'muted'"
+          />
         </span>
       </span>
-      <span>{{ truncateAddress(walletAddress ?? '') }}</span>
-      <span aria-hidden="true">•</span>
-      <span>{{ selectedChain?.nameLong }}</span>
+      <template v-if="isWalletConnected">
+        <span>{{ truncateAddress(walletAddress ?? '') }}</span>
+        <span aria-hidden="true">•</span>
+        <span>{{ selectedChain?.nameLong }}</span>
+      </template>
+      <span v-else>{{ t('portfolio.balance.wallet_not_connected') }}</span>
     </p>
-    <AppDivider />
+    <AppDivider v-if="!isBlank" />
 
     <div class="flex items-center justify-between gap-4">
       <AppSkeleton
@@ -83,7 +113,8 @@ const buyCrypto = () => {
       />
       <p
         v-else
-        class="min-w-0 truncate text-heading-3xl text-text-default sm:text-heading-4xl"
+        class="min-w-0 truncate text-heading-3xl sm:text-heading-4xl"
+        :class="isWalletConnected ? 'text-text-default' : 'text-text-disabled'"
         data-testid="portfolio-total"
       >
         {{ formatFiat(totalFiatPortfolioValueBN).display }}
@@ -92,11 +123,17 @@ const buyCrypto = () => {
         :title="t('portfolio.balance.add')"
         menu-role="menu"
         menu-align="end"
+        :disabled="!isWalletConnected"
       >
         <template #trigger>
           <span
             class="flex items-center justify-center rounded-full"
-            :class="[BTN_ICON_SIZE.l.box, BTN_ICON_VARIANT_CLASS.brand]"
+            :class="[
+              BTN_ICON_SIZE.l.box,
+              isWalletConnected
+                ? BTN_ICON_VARIANT_CLASS.brand
+                : 'bg-background-default text-icon-disabled',
+            ]"
           >
             <AppIcon name="plus-small" size="l" />
           </span>
@@ -129,12 +166,32 @@ const buyCrypto = () => {
       <li
         v-for="part in parts"
         :key="part.label"
-        class="flex items-center gap-3 text-heading-base text-text-default"
+        class="flex flex-col gap-3"
+        :class="{
+          '-mx-4 rounded-16 bg-background-brand-subtle p-4': part.startTrading,
+        }"
       >
-        <PortfolioLogoStack :tokens="part.tokens" size="s" />
-        <span class="min-w-0 flex-1 truncate">{{ part.label }}</span>
-        <AppSkeleton v-if="isLoadingBalances" class="h-5 w-20" />
-        <span v-else>{{ formatFiat(part.value).display }}</span>
+        <div
+          class="flex items-center gap-3 text-heading-base"
+          :class="
+            isWalletConnected ? 'text-text-default' : 'text-text-disabled'
+          "
+        >
+          <PortfolioLogoStack :tokens="part.tokens" size="s" />
+          <span class="min-w-0 flex-1 truncate">{{ part.label }}</span>
+          <AppTooltip v-if="part.hint" :text="part.hint" />
+          <AppSkeleton v-if="isLoadingBalances" class="h-5 w-20" />
+          <span v-else>{{ formatFiat(part.value).display }}</span>
+        </div>
+        <AppBaseButton
+          v-if="part.startTrading"
+          size="medium"
+          class="self-center"
+          data-testid="start-trading"
+          @click="openPanel('trade')"
+        >
+          {{ t('portfolio.balance.start_trading') }}
+        </AppBaseButton>
       </li>
     </ul>
 

@@ -16,7 +16,10 @@
       "add": "Add to portfolio",
       "trade_stocks": "Trade stocks",
       "buy_crypto": "Buy crypto",
-      "deposit_assets": "Deposit assets"
+      "deposit_assets": "Deposit assets",
+      "wallet_not_connected": "Wallet not connected",
+      "start_trading": "Start trading",
+      "stocks_hint": "Stocks trading unlocks once you have ETH to pay network fees."
     },
     "perps": {
       "title": "Perpetuals account",
