@@ -162,13 +162,14 @@ const buyCrypto = () => {
       </AppDropdown>
     </div>
 
-    <ul class="flex flex-col gap-6">
+    <ul class="flex flex-1 flex-col gap-6">
       <li
         v-for="part in parts"
         :key="part.label"
         class="flex flex-col gap-3"
         :class="{
-          '-mx-4 rounded-16 bg-background-brand-subtle p-4': part.startTrading,
+          '-mx-4 flex-1 rounded-16 bg-background-brand-subtle p-4':
+            part.startTrading,
         }"
       >
         <div
@@ -183,15 +184,19 @@ const buyCrypto = () => {
           <AppSkeleton v-if="isLoadingBalances" class="h-5 w-20" />
           <span v-else>{{ formatFiat(part.value).display }}</span>
         </div>
-        <AppBaseButton
+        <!-- The box takes the card's spare height, the button centred in it. -->
+        <div
           v-if="part.startTrading"
-          size="medium"
-          class="self-center"
-          data-testid="start-trading"
-          @click="openPanel('trade')"
+          class="flex flex-1 items-center justify-center"
         >
-          {{ t('portfolio.balance.start_trading') }}
-        </AppBaseButton>
+          <AppBaseButton
+            size="medium"
+            data-testid="start-trading"
+            @click="openPanel('trade')"
+          >
+            {{ t('portfolio.balance.start_trading') }}
+          </AppBaseButton>
+        </div>
       </li>
     </ul>
 
