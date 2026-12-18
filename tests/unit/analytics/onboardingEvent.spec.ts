@@ -19,9 +19,7 @@ describe('onboarding analytics', () => {
       value: true,
     })
 
-    expect(track).toHaveBeenCalledWith('Privy_Onboarding_Opt_In', {
-      value: true,
-    })
+    expect(track).toHaveBeenCalledWith('Onboarding_Opt_In', { value: true })
   })
 
   it('sends an onboarding event that has no payload', async () => {
@@ -30,7 +28,7 @@ describe('onboarding analytics', () => {
 
     await analytics.trackOnboardingEvent(OnboardingEvent.ENTRY_VIEWED)
 
-    expect(track).toHaveBeenCalledWith('Privy_Onboarding_Entry_Viewed', {})
+    expect(track).toHaveBeenCalledWith('Onboarding_Entry_Viewed', {})
   })
 })
 
@@ -44,7 +42,7 @@ describe('account security analytics', () => {
       { source: 'home_prompt', reason: 'unknown' },
     )
 
-    expect(track).toHaveBeenCalledWith('Privy_Passkey_Add_Failed', {
+    expect(track).toHaveBeenCalledWith('Passkey_Add_Failed', {
       source: 'home_prompt',
       reason: 'unknown',
     })
@@ -58,15 +56,6 @@ describe('account security analytics', () => {
       AccountSecurityEvent.RECOVERY_PHRASE_OPENED,
     )
 
-    expect(track).toHaveBeenCalledWith('Privy_Recovery_Phrase_Opened', {})
-  })
-})
-
-describe('names of the Privy events', () => {
-  it.each([
-    ...Object.values(OnboardingEvent),
-    ...Object.values(AccountSecurityEvent),
-  ])('%s starts with Privy_', name => {
-    expect(name).toMatch(/^Privy_[A-Z]/)
+    expect(track).toHaveBeenCalledWith('Recovery_Phrase_Opened', {})
   })
 })

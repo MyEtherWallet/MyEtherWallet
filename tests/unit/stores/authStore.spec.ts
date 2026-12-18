@@ -1700,7 +1700,7 @@ describe('authStore', () => {
       // The add is complete only now, and the user is told so.
       expect(store.passkeyAdded).toBe(true)
       expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
-        'Privy_Passkey_Add_Succeeded',
+        'Passkey_Add_Succeeded',
         { source: 'settings' },
       )
     })
@@ -1800,9 +1800,9 @@ describe('authStore', () => {
       await expect(store.addPasskey('home_prompt')).rejects.toThrow('nope')
 
       expect(fake.trackAccountSecurityEvent.mock.calls).toEqual([
-        ['Privy_Passkey_Add_Started', { source: 'home_prompt' }],
+        ['Passkey_Add_Started', { source: 'home_prompt' }],
         [
-          'Privy_Passkey_Add_Failed',
+          'Passkey_Add_Failed',
           { source: 'home_prompt', reason: 'failed_to_create_passkey' },
         ],
       ])
@@ -1868,7 +1868,7 @@ describe('authStore', () => {
       )
       expect(store.walletChecks).toEqual(['sms'])
       expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
-        'Privy_Code_Check_Add_Succeeded',
+        'Code_Check_Add_Succeeded',
         { method: 'sms' },
       )
     })
@@ -1893,7 +1893,7 @@ describe('authStore', () => {
       await expect(store.beginAuthenticatorCheck()).resolves.toEqual(SETUP)
 
       expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
-        'Privy_Code_Check_Add_Started',
+        'Code_Check_Add_Started',
         { method: 'totp' },
       )
       expect(tracked()).not.toContain('ABC')
@@ -1921,7 +1921,7 @@ describe('authStore', () => {
 
       expect(store.walletChecks).toEqual([])
       expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
-        'Privy_Code_Check_Add_Failed',
+        'Code_Check_Add_Failed',
         { method: 'totp', reason: 'invalid_mfa_code' },
       )
     })
@@ -1935,7 +1935,7 @@ describe('authStore', () => {
       expect(fake.removeCodeCheck).toHaveBeenCalledWith('totp')
       expect(store.walletChecks).toEqual(['sms'])
       expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
-        'Privy_Code_Check_Removed',
+        'Code_Check_Removed',
         { method: 'totp' },
       )
     })
@@ -1958,7 +1958,7 @@ describe('authStore', () => {
 
       expect(store.status).toBe('anonymous')
       expect(store.user).toBeNull()
-      expect(tracked()).not.toContain('Privy_Code_Check_Add_Succeeded')
+      expect(tracked()).not.toContain('Code_Check_Add_Succeeded')
     })
 
     describe("answering Privy's check", () => {
@@ -1995,9 +1995,9 @@ describe('authStore', () => {
       })
 
       it.each([
-        ['passed', 'Privy_Code_Check_Passed'],
-        ['failed', 'Privy_Code_Check_Failed'],
-        ['cancelled', 'Privy_Code_Check_Cancelled'],
+        ['passed', 'Code_Check_Passed'],
+        ['failed', 'Code_Check_Failed'],
+        ['cancelled', 'Code_Check_Cancelled'],
       ])(
         'counts a code check that %s, with its kind',
         async (outcome, event) => {
@@ -2020,7 +2020,7 @@ describe('authStore', () => {
         handedToPrivy()[0]('cancelled', null)
 
         expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
-          'Privy_Code_Check_Cancelled',
+          'Code_Check_Cancelled',
           undefined,
         )
       })
@@ -2031,7 +2031,7 @@ describe('authStore', () => {
         handedToPrivy()[0]('passed', 'passkey')
 
         expect(fake.trackAccountSecurityEvent).toHaveBeenLastCalledWith(
-          'Privy_Passkey_Check_Passed',
+          'Passkey_Check_Passed',
         )
       })
     })
@@ -2641,7 +2641,7 @@ describe('authStore', () => {
 
       expect(store.emailOptIn).toBe(true)
       expect(fake.trackOnboardingEvent).toHaveBeenCalledWith(
-        'Privy_Onboarding_Opt_In',
+        'Onboarding_Opt_In',
         { value: true },
       )
     })
@@ -2667,7 +2667,7 @@ describe('authStore', () => {
 
       expect(store.emailOptIn).toBe(false)
       expect(fake.trackOnboardingEvent).toHaveBeenCalledWith(
-        'Privy_Onboarding_Opt_In',
+        'Onboarding_Opt_In',
         { value: false },
       )
       expect(fake.subscribeToEmailUpdates).not.toHaveBeenCalled()

@@ -453,7 +453,7 @@ describe('TheSettingsPopup', () => {
       expect(isInert(acknowledge(w))).toBe(false)
       expect(isInert(main(w))).toBe(true)
       expect(openWindow).not.toHaveBeenCalled()
-      expect(h.track).toHaveBeenCalledWith('Privy_Recovery_Phrase_Opened')
+      expect(h.track).toHaveBeenCalledWith('Recovery_Phrase_Opened')
     })
 
     it('opens the wallet export page in its own tab when the user asks to view the phrase', async () => {
@@ -468,9 +468,7 @@ describe('TheSettingsPopup', () => {
       expect(openWindow.mock.calls).toEqual([
         [`/wallet-export.html#for=${ADDRESS}`, '_blank', 'noopener'],
       ])
-      expect(h.track).toHaveBeenCalledWith(
-        'Privy_Recovery_Phrase_Export_Opened',
-      )
+      expect(h.track).toHaveBeenCalledWith('Recovery_Phrase_Export_Opened')
       expect(isInert(main(w))).toBe(false)
     })
 
@@ -512,7 +510,7 @@ describe('TheSettingsPopup', () => {
 
         expect(isInert(acknowledge(w))).toBe(false)
         expect(isInert(main(w))).toBe(true)
-        expect(h.track).toHaveBeenCalledWith('Privy_Recovery_Phrase_Opened')
+        expect(h.track).toHaveBeenCalledWith('Recovery_Phrase_Opened')
         expect(openWindow).not.toHaveBeenCalled()
       })
 
