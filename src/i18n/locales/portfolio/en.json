@@ -21,7 +21,7 @@
     "perps": {
       "title": "Perpetuals account",
       "open_positions": "No open positions | {count} open position | {count} open positions",
-      "not_connected": "Not connected"
+      "sign_up": "Sign up"
     },
     "assets": {
       "title": "Your assets",

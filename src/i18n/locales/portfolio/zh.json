@@ -21,7 +21,7 @@
     "perps": {
       "title": "永续合约账户",
       "open_positions": "没有未平仓头寸 | {count} 个未平仓头寸 | {count} 个未平仓头寸",
-      "not_connected": "未连接"
+      "sign_up": "注册"
     },
     "assets": {
       "title": "您的资产",

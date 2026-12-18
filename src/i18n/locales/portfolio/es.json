@@ -21,7 +21,7 @@
     "perps": {
       "title": "Cuenta de perpetuos",
       "open_positions": "Sin posiciones abiertas | {count} posición abierta | {count} posiciones abiertas",
-      "not_connected": "No conectada"
+      "sign_up": "Regístrate"
     },
     "assets": {
       "title": "Tus activos",
