@@ -8,9 +8,9 @@
     },
     "connect_wallet": {
       "title": "Connect wallet to see your portfolio",
-      "description": "Unlock your wallet to see full features. Manage your crypto assets across multiple blockchains: trade tokenized stocks and ETFs, swap crypto tokens, stake, and more.",
-      "connect_button": "Connect Wallet",
-      "or": "or"
+      "description": "Unlock your wallet to see full features. Manage your crypto assets across multiple blockchains",
+      "connect_button": "Connect wallet",
+      "create_button": "Create wallet"
     },
     "balance": {
       "add": "Add to portfolio",
@@ -54,7 +54,11 @@
       }
     },
     "empty": {
-      "title": "Your portfolio is empty"
+      "title": "Get some ETH to get started",
+      "description": "You must have ETH to pay for network fees.",
+      "deposit": "Deposit",
+      "buy": "Buy",
+      "discover_stocks": "Discover stocks"
     },
     "custom_assets": {
       "title": "Custom assets",
@@ -137,6 +141,10 @@
       "period_1y": "1Y",
       "period_ytd": "YTD",
       "period_all": "All time"
+    },
+    "explore": {
+      "title": "Explore portfolios",
+      "description": "Find portfolios to inspire your investments"
     }
   }
 }

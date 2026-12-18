@@ -8,9 +8,9 @@
     },
     "connect_wallet": {
       "title": "Conecta tu billetera para ver tu portafolio",
-      "description": "Desbloquea tu billetera para acceder a todas las funciones. Administra tus criptoactivos en múltiples blockchains: opera con acciones tokenizadas y ETF, intercambia tokens cripto, haz staking y mucho más.",
+      "description": "Desbloquea tu billetera para ver todas las funciones. Administra tus criptoactivos en varias blockchains",
       "connect_button": "Conectar billetera",
-      "or": "o"
+      "create_button": "Crear billetera"
     },
     "balance": {
       "add": "Agregar al portafolio",
@@ -54,7 +54,11 @@
       }
     },
     "empty": {
-      "title": "Tu portafolio está vacío"
+      "title": "Consigue ETH para empezar",
+      "description": "Necesitas ETH para pagar las comisiones de red.",
+      "deposit": "Depositar",
+      "buy": "Comprar",
+      "discover_stocks": "Descubre acciones"
     },
     "custom_assets": {
       "title": "Activos personalizados",
@@ -137,6 +141,10 @@
       "period_1y": "1A",
       "period_ytd": "YTD",
       "period_all": "Todo"
+    },
+    "explore": {
+      "title": "Explora portafolios",
+      "description": "Encuentra portafolios que inspiren tus inversiones"
     }
   }
 }
