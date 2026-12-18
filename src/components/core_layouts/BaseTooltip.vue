@@ -11,12 +11,15 @@
       <div
         v-if="visible"
         :style="isAnchored ? anchoredStyle : undefined"
-        class="fixed z-[200] w-[360px] min-h-36 bg-white rounded-20 shadow-[0px_16px_36px_-6px_rgba(0,0,0,0.45)] p-4"
-        :class="
+        class="fixed z-[200] w-[360px] rounded-20 shadow-[0px_16px_36px_-6px_rgba(0,0,0,0.45)] p-4"
+        :class="[
           isAnchored
             ? 'origin-right'
-            : 'bottom-6 left-6 max-w-[calc(100vw-3rem)] origin-bottom-left'
-        "
+            : 'bottom-6 left-6 max-w-[calc(100vw-3rem)] origin-bottom-left',
+          isDark
+            ? 'bg-background-info text-text-inverted'
+            : 'min-h-36 bg-white',
+        ]"
         role="tooltip"
         aria-live="polite"
       >
@@ -33,7 +36,7 @@
         >
           <path
             d="M11.7061 6.50337C14.4493 8.02739 14.4493 11.9726 11.7061 13.4966L0 20L0 0L11.7061 6.50337Z"
-            fill="white"
+            :fill="isDark ? 'var(--background-info)' : 'white'"
           />
         </svg>
 
@@ -42,8 +45,10 @@
         <!-- Dismiss button -->
         <AppBtnIcon
           size="s"
+          :variant="isDark ? 'naked-contrast' : 'naked'"
           :label="$t('trade.weekend.dismiss_tooltip')"
-          class="absolute top-2 right-2 text-text-subtle"
+          class="absolute top-2 right-2"
+          :class="{ 'text-text-subtle': !isDark }"
           @click="emit('dismiss')"
         >
           <AppIcon name="x-mark" variant="filled" size="xxs" />
@@ -73,8 +78,10 @@ const props = withDefaults(
     anchor?: HTMLElement | null
     visible: boolean
     placement?: 'anchor' | 'bottom-left'
+    /** `dark`: the toast-like surface (Stocks trading unlocked reminder). */
+    tone?: 'light' | 'dark'
   }>(),
-  { anchor: null, placement: 'anchor' },
+  { anchor: null, placement: 'anchor', tone: 'light' },
 )
 
 const emit = defineEmits<{
@@ -82,6 +89,7 @@ const emit = defineEmits<{
 }>()
 
 const isAnchored = computed(() => props.placement === 'anchor')
+const isDark = computed(() => props.tone === 'dark')
 
 const anchorRect = ref<DOMRect | null>(null)
 

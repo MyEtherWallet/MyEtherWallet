@@ -57,6 +57,9 @@ vi.mock('@/modules/purchase/ModulePurchase.vue', stub)
 vi.mock('@/components/core_layouts/MarketingTooltip.vue', () => ({
   default: { props: ['anchor'], render: () => null },
 }))
+vi.mock('@/components/core_layouts/StocksUnlockedTooltip.vue', () => ({
+  default: { props: ['anchor'], render: () => null },
+}))
 vi.mock('@/modules/rwa_rewards/RwaRewardModal.vue', stub)
 vi.mock('@/components/core_layouts/wallet/TheDepositDialog.vue', () => ({
   default: {
@@ -70,6 +73,7 @@ import LayoutWallet from '@/components/core_layouts/LayoutWallet.vue'
 import AppBtnIconClose from '@/components/AppBtnIconClose.vue'
 import AppActionBar from '@/components/action_bar/AppActionBar.vue'
 import MarketingTooltip from '@/components/core_layouts/MarketingTooltip.vue'
+import StocksUnlockedTooltip from '@/components/core_layouts/StocksUnlockedTooltip.vue'
 import RwaRewardModal from '@/modules/rwa_rewards/RwaRewardModal.vue'
 import configs from '@/configs'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
@@ -203,11 +207,14 @@ describe('LayoutWallet action bar wiring', () => {
     w.unmount()
   })
 
-  it('anchors the marketing tooltip on the Trade button', async () => {
+  it('anchors the marketing and stocks unlocked tooltips on the Trade button', async () => {
     const w = factory()
     // The rail's template ref is set after the first render.
     await nextTick()
     expect(w.findComponent(MarketingTooltip).props('anchor')).toBe(
+      w.get('[data-action-id="trade"]').element,
+    )
+    expect(w.findComponent(StocksUnlockedTooltip).props('anchor')).toBe(
       w.get('[data-action-id="trade"]').element,
     )
   })

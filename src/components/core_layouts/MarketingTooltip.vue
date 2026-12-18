@@ -1,7 +1,7 @@
 <template>
   <base-tooltip
     :anchor="anchor"
-    :visible="visible"
+    :visible="visible && !showReminder"
     :placement="placement"
     @dismiss="onDismiss"
   >
@@ -53,6 +53,7 @@ import AppBaseButton from '@components/AppBaseButton.vue'
 import { useMarketingVariantStore } from '@/stores/marketingVariantStore'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useGlobalStore } from '@/stores/globalStore'
+import { useStocksUnlockStore } from '@/stores/stocksUnlockStore'
 import { strapiMediaUrl } from '@/utils/strapiMedia'
 import type { MarketingEntry, MarketingVariant } from '@/types/marketing'
 
@@ -67,6 +68,8 @@ const walletMenu = useWalletMenuStore()
 const { walletPanel, isOpenSideMenu } = storeToRefs(walletMenu)
 
 const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
+// The Stocks trading unlocked reminder points at the same button and wins.
+const { showReminder } = storeToRefs(useStocksUnlockStore())
 
 const visible = ref(false)
 // Both held locally so the rendered copy and placement can't change under the
@@ -89,6 +92,7 @@ onMounted(() => {
 const tryShow = () => {
   if (visible.value) return
   if (isTradingRestrictedInRegion.value) return
+  if (showReminder.value) return
   // The anchor is awaited for both arms: the bucket isn't known until the
   // exposure is committed below, and waiting costs nothing (the Trade button
   // exists as soon as the parent mounts) while avoiding a mispositioned first
@@ -123,7 +127,7 @@ const onCta = () => {
 }
 
 watch(
-  [canShow, () => props.anchor, isTradingRestrictedInRegion],
+  [canShow, () => props.anchor, isTradingRestrictedInRegion, showReminder],
   () => tryShow(),
   { immediate: true },
 )

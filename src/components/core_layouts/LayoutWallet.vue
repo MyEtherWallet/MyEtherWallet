@@ -67,6 +67,7 @@
          `shouldShowTooltip` gate in weekendTradingAnnouncementStore are
          unchanged. The WeekendTradingDialog is unaffected. -->
     <marketing-tooltip :anchor="tradeBtnRef" />
+    <stocks-unlocked-tooltip :anchor="tradeBtnRef" />
     <rwa-reward-modal v-if="configs.RWA_REWARDS_API_ENABLED" />
   </div>
 </template>
@@ -95,6 +96,7 @@ import {
 } from '@/router/routeNames'
 import TheDepositDialog from '@/components/core_layouts/wallet/TheDepositDialog.vue'
 import MarketingTooltip from '@/components/core_layouts/MarketingTooltip.vue'
+import StocksUnlockedTooltip from '@/components/core_layouts/StocksUnlockedTooltip.vue'
 import RwaRewardModal from '@/modules/rwa_rewards/RwaRewardModal.vue'
 import configs from '@/configs'
 import { useRoute } from 'vue-router'
@@ -199,7 +201,7 @@ const actionBar = useTemplateRef<ComponentPublicInstance>('actionBar')
 const actionButton = (id: ActionId): HTMLElement | null =>
   actionBar.value?.$el.querySelector(`[data-action-id="${id}"]`) ?? null
 
-// MarketingTooltip anchors on the Trade button inside the rail.
+// MarketingTooltip and StocksUnlockedTooltip anchor on the rail's Trade button.
 const tradeBtnRef = computed(() => actionButton('trade'))
 
 // The drawer's X leaves the DOM with the panel, so focus goes back to the
