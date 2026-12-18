@@ -108,14 +108,9 @@ const rows = computed<AssetRow[]>(() =>
 
 const sorted = computed(() => {
   const { key, direction } = sort.value ?? DEFAULT_SORT
-  // sortObjectArrayString's 'desc' is A→Z; flip it so the list follows the
-  // header arrow (same as ModuleAllStock).
+  // sortObjectArrayString's 'desc' is A→Z: names open A→Z on the ↓ arrow.
   return key === 'symbol'
-    ? sortObjectArrayString(
-        rows.value,
-        'symbol',
-        direction === 'asc' ? 'desc' : 'asc',
-      )
+    ? sortObjectArrayString(rows.value, 'symbol', direction)
     : sortObjectArrayNumber(rows.value, key as keyof AssetRow, direction)
 })
 
@@ -274,8 +269,9 @@ const canSwap = (holding: Holding) =>
       {{ t(EMPTY_KEY[TABS[tab]]) }}
     </p>
 
+    <!-- Custom tokens are never stocks, so the Stocks tab leaves it out. -->
     <p
-      v-if="hiddenCount"
+      v-if="hiddenCount && TABS[tab] !== 'stocks'"
       class="flex flex-wrap items-center gap-2 pt-2 text-text-sm text-text-subtle"
       :class="{ 'px-2': size === 's' }"
       data-testid="assets-hidden-line"

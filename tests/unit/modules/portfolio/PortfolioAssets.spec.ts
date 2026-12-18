@@ -137,14 +137,14 @@ describe('PortfolioAssets', () => {
     expect(symbols(mountAssets())).toEqual(['AAPLon', 'ETH', 'USDC', 'PNDA'])
   })
 
-  it('sorts names the way the header arrow points', async () => {
+  it('sorts names A→Z on the first click, then Z→A', async () => {
     const wrapper = mountAssets()
     const name = wrapper.get('[role="columnheader"] button')
     await name.trigger('click')
     expect(wrapper.get('[aria-sort="descending"]').text()).toBe(name.text())
-    expect(symbols(wrapper)).toEqual(['USDC', 'PNDA', 'ETH', 'AAPLon'])
-    await name.trigger('click')
     expect(symbols(wrapper)).toEqual(['AAPLon', 'ETH', 'PNDA', 'USDC'])
+    await name.trigger('click')
+    expect(symbols(wrapper)).toEqual(['USDC', 'PNDA', 'ETH', 'AAPLon'])
   })
 
   it('filters the Stocks and Crypto tabs', async () => {
@@ -178,6 +178,12 @@ describe('PortfolioAssets', () => {
     await line.get('button').trigger('click')
     expect(wrapper.getComponent({ name: 'CustomAssets' }).props('view')).toBe(
       'list',
+    )
+
+    // Custom tokens are never stocks, so the Stocks tab leaves the line out.
+    await wrapper.findAll('[data-test="tab-bar-item"]')[1].trigger('click')
+    expect(wrapper.find('[data-testid="assets-hidden-line"]').exists()).toBe(
+      false,
     )
   })
 

@@ -106,6 +106,24 @@ describe('PortfolioBreakdown', () => {
     expect(rows[0].text()).toContain('2 assets')
   })
 
+  it('re-sorts by a column title, the bars restacking in the new order', async () => {
+    const wrapper = mountBreakdown()
+    const category = wrapper.get('[role="columnheader"] button')
+    await category.trigger('click')
+
+    const rows = wrapper.findAll('[data-testid="breakdown-category"]')
+    expect(titles(rows)).toEqual(['Altcoins', 'Stablecoins', 'Technology'])
+    expect(
+      rows.map(r =>
+        r.get('[data-testid="allocation-segment"]').attributes('style'),
+      ),
+    ).toEqual([
+      'left: 0%; width: 20%;',
+      'left: 20%; width: 60%;',
+      'left: 80%; width: 20%;',
+    ])
+  })
+
   it('expands a category into its assets, largest first', async () => {
     const wrapper = mountBreakdown()
     const stables = wrapper.get('[data-testid="breakdown-category"]')

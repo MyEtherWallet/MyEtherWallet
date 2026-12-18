@@ -7,7 +7,7 @@ import AppAvatar from '@/components/avatar/AppAvatar.vue'
 import AppTable from '@/components/table/AppTable.vue'
 import AppTableRow from '@/components/table/AppTableRow.vue'
 import AppTableCell from '@/components/table/AppTableCell.vue'
-import type { TableColumn } from '@/components/table/types'
+import type { TableColumn, TableSort } from '@/components/table/types'
 import { useWalletStore } from '@/stores/walletStore'
 import { useCurrency } from '@/composables/useCurrency'
 import { getTokenCategory, type TokenCategory } from '@/utils/tokenCategories'
@@ -20,14 +20,16 @@ import { usePortfolioTableSize } from './composables/usePortfolioTableSize'
 import { useTokenActions } from './composables/useTokenActions'
 import {
   avatarTypeOf,
+  BREAKDOWN_DEFAULT_SORT,
   groupByCategory,
   tokenRouteOf,
   type Holding,
 } from './helpers/holdings'
 
 /**
- * Holdings grouped by category, largest share first, so the allocation bars
- * step down the table. Each category expands into its assets.
+ * Holdings grouped by category, Balance ↓ until a column title re-sorts them.
+ * The allocation bars follow row order, so they line up end to end. Each
+ * category expands into its assets.
  */
 const { t } = useI18n()
 const { formatFiat } = useCurrency()
@@ -47,19 +49,37 @@ const FALLBACK_KEY: Record<TokenCategory, string> = {
 const labelOf = (holding: Holding) =>
   holding.category || t(FALLBACK_KEY[getTokenCategory(holding)])
 
-const groups = computed(() => groupByCategory(holdings.value, labelOf))
+const sort = ref<TableSort | null>(null)
+const groups = computed(() =>
+  groupByCategory(
+    holdings.value,
+    labelOf,
+    sort.value ?? BREAKDOWN_DEFAULT_SORT,
+  ),
+)
 
 const columns = computed<TableColumn[]>(() => [
-  { key: 'category', label: t('portfolio.breakdown.category_column') },
-  { key: 'balance', label: t('portfolio.assets.balance'), primary: true },
+  {
+    key: 'category',
+    label: t('portfolio.breakdown.category_column'),
+    sortable: true,
+  },
+  {
+    key: 'balance',
+    label: t('portfolio.assets.balance'),
+    sortable: true,
+    primary: true,
+  },
   {
     key: 'change',
     label: t('portfolio.assets.change_24h'),
+    sortable: true,
     largeOnly: true,
   },
   {
     key: 'allocation',
     label: t('portfolio.breakdown.allocation'),
+    sortable: true,
     wide: true,
   },
 ])
@@ -86,7 +106,9 @@ const toggle = (label: string) => {
       {{ t('portfolio.breakdown.title') }}
     </h2>
     <AppTable
+      v-model:sort="sort"
       :columns="columns"
+      :default-sort="BREAKDOWN_DEFAULT_SORT"
       :size="size"
       :aria-label="t('portfolio.breakdown.title')"
       :loading="isLoadingBalances"

@@ -2,6 +2,8 @@ import BigNumber from 'bignumber.js'
 import type { TokenBalance } from '@/mew_api/types'
 import { gainOrLossOver } from '@/utils/gainOrLoss'
 import type { StoredCustomToken } from '@/stores/customTokenStore'
+import type { TableSort } from '@/components/table/types'
+import { sortObjectArrayNumber, sortObjectArrayString } from '@/utils/sortArray'
 import {
   STOCK_INFO_ROUTE_NAMES,
   TOKEN_INFO_ROUTE_NAMES,
@@ -57,7 +59,7 @@ export const tokenRouteOf = (token: TokenBalance) =>
         params: { tokenId: token.coinId || token.symbol.toLowerCase() },
       }
 
-export const toHolding =(token: TokenBalance, isCustom = false): Holding => {
+export const toHolding = (token: TokenBalance, isCustom = false): Holding => {
   const fiat = BigNumber(token.price || 0).times(token.balance || 0)
   const percent = token.price_change_percentage_24h
   return {
@@ -120,14 +122,58 @@ export const mergeHoldings = (
 const shareOf = (fiat: BigNumber, total: BigNumber) =>
   total.isZero() ? 0 : fiat.div(total).times(100).toNumber()
 
+export const BREAKDOWN_DEFAULT_SORT: TableSort = {
+  key: 'balance',
+  direction: 'desc',
+}
+
 /**
- * Breakdown rows: holdings grouped by `labelOf`, largest share first. Each
- * group's bar slice starts where the previous one ended (and each holding's
- * where its sibling's did), so the bars step down the table.
+ * Orders rows by `valueOf` with the table's sort utils: text ↓ reads A→Z,
+ * numbers ↓ highest first, and a missing value (undefined) always goes last.
+ */
+const sortRows = <T>(
+  rows: T[],
+  valueOf: (row: T) => string | number | undefined,
+  { key, direction }: TableSort,
+): T[] => {
+  const keyed = rows.map(row => ({ row, value: valueOf(row) ?? NaN }))
+  const sorted =
+    key === 'category'
+      ? sortObjectArrayString(keyed, 'value', direction)
+      : sortObjectArrayNumber(keyed, 'value', direction)
+  return sorted.map(({ row }) => row)
+}
+
+const groupValue = (
+  group: { label: string; fiat: BigNumber; change24hPercent?: number },
+  key: string,
+) =>
+  key === 'category'
+    ? group.label
+    : key === 'change'
+      ? group.change24hPercent
+      : group.fiat.toNumber()
+
+// Unpriced assets (—) have no balance to compare, so they go last too.
+const holdingValue = (holding: Holding, key: string) =>
+  key === 'category'
+    ? holding.symbol
+    : key === 'change'
+      ? (holding.price_change_percentage_24h ?? undefined)
+      : holding.price
+        ? holding.fiat.toNumber()
+        : undefined
+
+/**
+ * Breakdown rows: holdings grouped by `labelOf`, groups and the assets inside
+ * them ordered by the table's sort (Balance ↓ by default). Each group's bar
+ * slice starts where the previous row's ended (and each asset's where its
+ * sibling's did), so the bars line up end to end down the table.
  */
 export const groupByCategory = (
   holdings: Holding[],
   labelOf: (holding: Holding) => string,
+  sort: TableSort = BREAKDOWN_DEFAULT_SORT,
 ): CategoryGroup[] => {
   const total = sumFiat(holdings.map(holding => holding.fiat))
   const byLabel = new Map<string, Holding[]>()
@@ -145,7 +191,7 @@ export const groupByCategory = (
     const before = change24h ? fiat.minus(change24h) : undefined
     return {
       label,
-      items: [...items].sort((a, b) => b.fiat.comparedTo(a.fiat) ?? 0),
+      items: sortRows(items, holding => holdingValue(holding, sort.key), sort),
       fiat,
       change24h,
       change24hPercent: !change24h
@@ -156,19 +202,20 @@ export const groupByCategory = (
       share: shareOf(fiat, total),
     }
   })
-  groups.sort((a, b) => b.share - a.share)
 
   let offset = 0
-  return groups.map(({ items, ...group }) => {
-    let inner = offset
-    const slices = items.map(holding => {
-      const share = shareOf(holding.fiat, total)
-      const slice = { ...holding, offset: inner, share }
-      inner += share
-      return slice
-    })
-    const result = { ...group, holdings: slices, offset }
-    offset += group.share
-    return result
-  })
+  return sortRows(groups, group => groupValue(group, sort.key), sort).map(
+    ({ items, ...group }) => {
+      let inner = offset
+      const slices = items.map(holding => {
+        const share = shareOf(holding.fiat, total)
+        const slice = { ...holding, offset: inner, share }
+        inner += share
+        return slice
+      })
+      const result = { ...group, holdings: slices, offset }
+      offset += group.share
+      return result
+    },
+  )
 }

@@ -31,9 +31,21 @@ describe('mergeHoldings', () => {
     ]
     const custom = [
       { name: 'Panda', symbol: 'PNDA', address: '0xpnda', decimals: 18 },
-      { name: 'Hidden', symbol: 'HID', address: '0xHID', decimals: 18, hidden: true },
+      {
+        name: 'Hidden',
+        symbol: 'HID',
+        address: '0xHID',
+        decimals: 18,
+        hidden: true,
+      },
       { name: 'Kite', symbol: 'KITE', address: '0xkite', decimals: 18 },
-      { name: 'Frog', symbol: 'FROG', address: '0xfrog', decimals: 18, hidden: true },
+      {
+        name: 'Frog',
+        symbol: 'FROG',
+        address: '0xfrog',
+        decimals: 18,
+        hidden: true,
+      },
     ]
     const holdings = mergeHoldings(tokens, custom, {
       '0xkite': { balance: '10', price: 0.5 },
@@ -48,8 +60,9 @@ describe('mergeHoldings', () => {
 describe('toHolding', () => {
   it('derives the 24h fiat change only when the API has one', () => {
     expect(
-      toHolding(token({ price: 110, price_change_percentage_24h: 10 }))
-        .change24h?.toNumber(),
+      toHolding(
+        token({ price: 110, price_change_percentage_24h: 10 }),
+      ).change24h?.toNumber(),
     ).toBe(10)
     expect(toHolding(token({})).change24h).toBeUndefined()
   })
@@ -57,11 +70,19 @@ describe('toHolding', () => {
 
 describe('groupByCategory', () => {
   const holdings = [
-    toHolding(token({ symbol: 'A', contract: '0x1', price: 10, price_change_percentage_24h: 25 })),
+    toHolding(
+      token({
+        symbol: 'A',
+        contract: '0x1',
+        price: 10,
+        price_change_percentage_24h: 25,
+      }),
+    ),
     toHolding(token({ symbol: 'B', contract: '0x2', price: 60 })),
     toHolding(token({ symbol: 'C', contract: '0x3', price: 30 })),
   ]
-  const labelOf = (h: { symbol: string }) => (h.symbol === 'B' ? 'Big' : 'Small')
+  const labelOf = (h: { symbol: string }) =>
+    h.symbol === 'B' ? 'Big' : 'Small'
 
   it('orders groups by share and stacks the bar slices', () => {
     const groups = groupByCategory(holdings, labelOf)
@@ -85,6 +106,30 @@ describe('groupByCategory', () => {
     // A moved +2 (10 now, 8 before); C has no change: 2 over 38 before.
     expect(small.change24h?.toNumber()).toBe(2)
     expect(small.change24hPercent).toBeCloseTo((2 / 38) * 100)
+  })
+
+  it('sorts groups and their assets by the chosen column, bars in row order', () => {
+    // Small has a 24h change, Big has none: missing values always go last.
+    const byChange = groupByCategory(holdings, labelOf, {
+      key: 'change',
+      direction: 'desc',
+    })
+    expect(byChange.map(g => [g.label, g.offset])).toEqual([
+      ['Small', 0],
+      ['Big', 40],
+    ])
+    expect(byChange[0].holdings.map(h => [h.symbol, h.offset])).toEqual([
+      ['A', 0],
+      ['C', 10],
+    ])
+
+    // Text columns read A→Z on the ↓ arrow.
+    const byName = groupByCategory(holdings, labelOf, {
+      key: 'category',
+      direction: 'desc',
+    })
+    expect(byName.map(g => g.label)).toEqual(['Big', 'Small'])
+    expect(byName[1].holdings.map(h => h.symbol)).toEqual(['A', 'C'])
   })
 
   it('gives every group a 0 share on an empty portfolio value', () => {
