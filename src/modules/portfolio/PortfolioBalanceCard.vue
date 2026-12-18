@@ -17,7 +17,7 @@ import {
 } from '@/components/btnIconTypes'
 import { useWalletStore } from '@/stores/walletStore'
 import { useChainsStore } from '@/stores/chainsStore'
-import { useGlobalStore } from '@/stores/globalStore'
+import { useStocksUnlockStore } from '@/stores/stocksUnlockStore'
 import { useWalletMenuStore } from '@/stores/walletMenuStore'
 import { useCurrency } from '@/composables/useCurrency'
 import { truncateAddress } from '@/utils/filters'
@@ -35,23 +35,13 @@ const {
   totalStockBalanceFiatBN,
 } = storeToRefs(useWalletStore())
 const { selectedChain } = storeToRefs(useChainsStore())
-const { isTradingRestrictedInRegion } = storeToRefs(useGlobalStore())
+const { canStartTrading } = storeToRefs(useStocksUnlockStore())
 const { openPanel, setSelectedPurchaseCoinId } = useWalletMenuStore()
 const { holdings, isEmpty } = usePortfolioHoldings()
 
 // No wallet or nothing in it: the wallet line sits in a grey pill and Stocks
 // gets a hint instead of a value story.
 const isBlank = computed(() => !isWalletConnected.value || isEmpty.value)
-// Crypto but no stocks yet (e.g. right after the first ETH deposit).
-const canStartTrading = computed(
-  () =>
-    !isBlank.value &&
-    !isLoadingBalances.value &&
-    !isWatchOnly.value &&
-    !isTradingRestrictedInRegion.value &&
-    totalFiatPortfolioValueBN.value.gt(0) &&
-    totalStockBalanceFiatBN.value.isZero(),
-)
 
 const openDepositDialog = ref(false)
 
@@ -194,7 +184,7 @@ const buyCrypto = () => {
             data-testid="start-trading"
             @click="openPanel('trade')"
           >
-            {{ t('portfolio.balance.start_trading') }}
+            {{ t('portfolio.stocks_unlocked.start_trading') }}
           </AppBaseButton>
         </div>
       </li>

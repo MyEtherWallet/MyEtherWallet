@@ -18,7 +18,6 @@
       "buy_crypto": "购买加密货币",
       "deposit_assets": "存入资产",
       "wallet_not_connected": "钱包未连接",
-      "start_trading": "开始交易",
       "stocks_hint": "您有 ETH 支付网络费用后，即可开始交易股票。"
     },
     "perps": {
@@ -145,6 +144,12 @@
     "explore": {
       "title": "探索投资组合",
       "description": "寻找能为您的投资带来灵感的投资组合"
+    },
+    "stocks_unlocked": {
+      "title": "股票交易已解锁",
+      "description": "您的账户中已有 ETH，可以开始交易了。",
+      "start_trading": "开始交易",
+      "dismiss": "关闭"
     }
   }
 }

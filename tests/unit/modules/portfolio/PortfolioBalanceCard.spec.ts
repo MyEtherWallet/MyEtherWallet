@@ -20,9 +20,11 @@ vi.mock('@/stores/walletStore', () => ({
     totalStockBalanceFiatBN: stocks,
   })),
 }))
-vi.mock('@/stores/globalStore', () => ({
-  useGlobalStore: defineStore('global', () => ({
-    isTradingRestrictedInRegion: ref(false),
+// Its own rules are covered in stocksUnlockStore.spec.
+const canStartTrading = ref(false)
+vi.mock('@/stores/stocksUnlockStore', () => ({
+  useStocksUnlockStore: defineStore('stocksUnlock', () => ({
+    canStartTrading,
   })),
 }))
 vi.mock('@/stores/chainsStore', () => ({
@@ -66,9 +68,9 @@ const i18n = createI18n({
           buy_crypto: 'Buy crypto',
           deposit_assets: 'Deposit assets',
           wallet_not_connected: 'Wallet not connected',
-          start_trading: 'Start trading',
           stocks_hint: 'Stocks hint',
         },
+        stocks_unlocked: { start_trading: 'Start trading' },
       },
     },
   },
@@ -92,6 +94,7 @@ describe('PortfolioBalanceCard', () => {
     setActivePinia(createPinia())
     isWalletConnected.value = true
     isEmpty.value = false
+    canStartTrading.value = false
     total.value = BigNumber(80.03)
     stocks.value = BigNumber(32.01)
   })
@@ -164,6 +167,7 @@ describe('PortfolioBalanceCard', () => {
   it('offers Start trading while the account holds crypto but no stocks', async () => {
     total.value = BigNumber(187)
     stocks.value = BigNumber(0)
+    canStartTrading.value = true
     const wrapper = mountCard()
 
     expect(wrapper.find('[data-testid="tooltip-trigger"]').exists()).toBe(false)

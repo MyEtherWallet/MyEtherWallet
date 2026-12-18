@@ -18,7 +18,6 @@
       "buy_crypto": "Comprar cripto",
       "deposit_assets": "Depositar activos",
       "wallet_not_connected": "Billetera no conectada",
-      "start_trading": "Empieza a operar",
       "stocks_hint": "El trading de acciones se habilita cuando tienes ETH para pagar las comisiones de red."
     },
     "perps": {
@@ -145,6 +144,12 @@
     "explore": {
       "title": "Explora portafolios",
       "description": "Encuentra portafolios que inspiren tus inversiones"
+    },
+    "stocks_unlocked": {
+      "title": "Trading de acciones habilitado",
+      "description": "Con ETH en tu cuenta, todo está listo para empezar a operar.",
+      "start_trading": "Empieza a operar",
+      "dismiss": "Descartar"
     }
   }
 }

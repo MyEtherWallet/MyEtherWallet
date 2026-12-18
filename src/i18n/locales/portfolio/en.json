@@ -18,7 +18,6 @@
       "buy_crypto": "Buy crypto",
       "deposit_assets": "Deposit assets",
       "wallet_not_connected": "Wallet not connected",
-      "start_trading": "Start trading",
       "stocks_hint": "Stocks trading unlocks once you have ETH to pay network fees."
     },
     "perps": {
@@ -145,6 +144,12 @@
     "explore": {
       "title": "Explore portfolios",
       "description": "Find portfolios to inspire your investments"
+    },
+    "stocks_unlocked": {
+      "title": "Stocks trading unlocked",
+      "description": "With ETH in your account, all is set to start your trading journey.",
+      "start_trading": "Start trading",
+      "dismiss": "Dismiss"
     }
   }
 }
