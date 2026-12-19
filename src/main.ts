@@ -37,6 +37,7 @@ import {
   isMetaMaskSdkDecryptError,
   isMetaMaskSdkKeysNotExchangedError,
   isMetaMaskSdkUndefinedProviderError,
+  isNullishUnhandledRejection,
   isProviderNotFoundError,
   isProviderProxyRemoveListenerError,
   isRainbowKitNotFoundError,
@@ -187,6 +188,9 @@ if (dsn && process.env.NODE_ENV === 'production') {
         // iOS injected-script "Maximum call stack" RangeErrors with no app
         // frame — external, unactionable noise (APP-MEW-WEB-BB / MEW-2065).
         isForeignStackOverflow(event) ||
+        // Promise rejected with null/undefined: no stack and no message to
+        // act on (APP-MEW-WEB-AP).
+        isNullishUnhandledRejection(event, originalException) ||
         // Purchase-info 403 from a region/wallet the fiat-purchase backend
         // denies — expected, already-handled business rule, not an app bug
         // (APP-MEW-WEB-1F5 / MEW-2173).
