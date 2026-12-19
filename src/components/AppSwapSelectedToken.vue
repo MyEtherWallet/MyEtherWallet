@@ -37,6 +37,7 @@
       isFromView ? $t('select_token.swap_from') : $t('select_token.swap_to')
     "
     :items="items"
+    :quick-picks="quickPicks"
     :recent-items="recentItems"
     :selected-id="selectedToken?.address"
     :sort-options="sortOptions"
@@ -68,6 +69,9 @@ import { useChainsStore } from '@/stores/chainsStore'
 import { useRecentlyViewedTokensStore } from '@/stores/recentlyViewedTokensStore'
 import { useStocksStore } from '@/stores/stocksStore'
 import { useI18n } from 'vue-i18n'
+import { useFetchMewApi } from '@/composables/useFetchMewApi'
+import type { GetWebTokensTableResponse } from '@/mew_api/types'
+import { isStablecoin } from '@/utils/tokenCategories'
 import { refDebounced } from '@vueuse/core'
 import AppTokenLogo from './AppTokenLogo.vue'
 import { formatUnits } from 'viem'
@@ -364,7 +368,8 @@ const toItem = (
 
 const items = computed(() => searchResults.value.map(toItem))
 
-// Bare rows keep the recent scan cheap; only the picks get formatted.
+// Bare rows keep the recent and top-volume scans cheap; only the picks get
+// formatted.
 const bareItem = (
   token: TokenBalanceWithUsd,
 ): TokenSelectorItem<TokenBalanceWithUsd> => ({
@@ -374,14 +379,55 @@ const bareItem = (
   raw: token,
 })
 
-// Store ids are the CoinGecko id, or the address for tokens without one.
+const bareItems = computed(() => enrichedTokens.value.map(bareItem))
+
+// Ids are the CoinGecko id, or the address for tokens without one.
+const matchesId = (
+  { raw }: TokenSelectorItem<TokenBalanceWithUsd>,
+  id: string,
+) =>
+  (!!raw.cgId && raw.cgId === id) ||
+  raw.address?.toLowerCase() === id?.toLowerCase()
+
 const recentItems = computed(() =>
   pickRecentItems(
-    enrichedTokens.value.map(bareItem),
+    bareItems.value,
     recentlyViewedCrypto.value.map(({ id }) => id),
-    ({ raw }, id) =>
-      (!!raw.cgId && raw.cgId === id) ||
-      raw.address?.toLowerCase() === id?.toLowerCase(),
+    matchesId,
+  ).map(({ raw }) => toItem(raw)),
+)
+
+// "To" cards (MEW-2658): the chain's top tokens by volume, stablecoins out,
+// that the swap list carries. Fetched with the list so they're ready on open.
+const { useMEWFetch } = useFetchMewApi()
+const topVolumeUrl = computed(() =>
+  props.isFromView || !props.networkName
+    ? ''
+    : `/v1/web/tokens-table?filterChain=${props.networkName}&sort=TOTAL_VOLUME_DESC&perPage=50`,
+)
+const { data: topVolume } = useMEWFetch(topVolumeUrl, {
+  refetch: true,
+  beforeFetch: ({ cancel }) => {
+    if (!topVolumeUrl.value) cancel()
+  },
+})
+  .get()
+  .json<GetWebTokensTableResponse>()
+
+// Coin id plus its address on this chain: bridge tokens may lack a cgId.
+const quickPicks = computed(() =>
+  pickRecentItems(
+    bareItems.value,
+    (topVolume.value?.items ?? [])
+      .filter(item => !isStablecoin(item))
+      .flatMap(({ coinId, chains }) => {
+        const onChain = chains.find(
+          ({ chainName }) => chainName === props.networkName,
+        )
+        return onChain ? [coinId, onChain.address] : [coinId]
+      }),
+    matchesId,
+    4,
   ).map(({ raw }) => toItem(raw)),
 )
 

@@ -1,5 +1,26 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+// Each useMEWFetch call hands back its URL ref and a data ref the test fills.
+const fetches = vi.hoisted(
+  () => [] as { url: { value: string }; data: { value: unknown } }[],
+)
+vi.mock('@/composables/useFetchMewApi', async () => {
+  const { ref } = await import('vue')
+  return {
+    useFetchMewApi: () => ({
+      useMEWFetch: (url: { value: string }) => ({
+        get: () => ({
+          json: () => {
+            const data = ref<unknown>(null)
+            fetches.push({ url, data })
+            return { data }
+          },
+        }),
+      }),
+    }),
+  }
+})
+
 // chainsStore pulls the wallet configs, which load Ledger.
 vi.mock('@/modules/access/common/walletConfigs', () => ({
   WalletConfigType: {},
@@ -97,6 +118,7 @@ const modalOf = (wrapper: ReturnType<typeof mountWrapper>) =>
 
 beforeEach(() => {
   localStorage.clear()
+  fetches.length = 0
   setActivePinia(createPinia())
   useChainsStore().setChainData([
     {
@@ -146,10 +168,63 @@ describe('AppSwapSelectedToken', () => {
     })
   })
 
-  it('passes no quick-pick cards and badges rows with the chain icon', () => {
-    const modal = modalOf(mountWrapper())
+  it('badges rows with the chain icon', () => {
+    expect(modalOf(mountWrapper()).props('networkIcon')).toBe('eth-chain.svg')
+  })
+
+  it('fills the "to" cards with the chain top-volume tokens, stablecoins out', async () => {
+    const wrapper = mountWrapper({
+      chainTokens: [
+        ...TOKENS.map(t =>
+          t.symbol === 'ETH' ? { ...t, cgId: 'ethereum' } : t,
+        ),
+        token('LINK', '0xLINK', { cgId: 'chainlink' }),
+        token('UNI', '0xUNI', { cgId: 'uniswap' }),
+        token('PEPE', '0xPEPE', { cgId: 'pepe' }),
+        // No cgId (bridge tokens): matched by its address on this chain.
+        token('ARB', '0xARB'),
+      ],
+    })
+    const [{ url, data }] = fetches
+    expect(url.value).toBe(
+      '/v1/web/tokens-table?filterChain=ETHEREUM&sort=TOTAL_VOLUME_DESC&perPage=50',
+    )
+
+    // By volume: stables and tokens missing from the swap list are skipped.
+    const row = (coinId: string, symbol: string, address = '') => ({
+      coinId,
+      symbol,
+      chains: address ? [{ chainName: 'ETHEREUM', address }] : [],
+    })
+    data.value = {
+      items: [
+        row('tether', 'USDT', '0xUSDT'),
+        row('ethereum', 'ETH'),
+        row('solana', 'SOL'),
+        row('usd-coin', 'USDC', '0xUSDC'),
+        row('arbitrum', 'ARB', '0xarb'),
+        row('wrapped-bitcoin', 'WBTC'),
+        row('chainlink', 'LINK'),
+        row('uniswap', 'UNI'),
+      ],
+    }
+    await wrapper.vm.$nextTick()
+    const picks = modalOf(wrapper).props('quickPicks') as TokenSelectorItem[]
+    expect(picks.map(item => item.id)).toEqual([
+      '0xEEE',
+      '0xARB',
+      '0xWBTC',
+      '0xLINK',
+    ])
+
+    await wrapper.setProps({ networkName: 'BASE' })
+    expect(url.value).toContain('filterChain=BASE&')
+  })
+
+  it('fetches no cards for the "from" side', () => {
+    const modal = modalOf(mountWrapper({ isFromView: true }))
+    expect(fetches.every(({ url }) => !url.value)).toBe(true)
     expect(modal.props('quickPicks')).toEqual([])
-    expect(modal.props('networkIcon')).toBe('eth-chain.svg')
   })
 
   it('turns recently viewed entries into rows of this chain', () => {
