@@ -39,14 +39,11 @@ vi.mock('@/analytics', () => ({
   analytics: { trackClickMainMenuEvent: vi.fn() },
   ClickMainMenuEvent: 'click_main_menu',
 }))
-const panel = vi.hoisted(
-  () => (id: string, rootComment = false) =>
-    () => ({
-      default: {
-        template: `${rootComment ? '<!-- root note -->' : ''}<div data-panel="${id}">${id}</div>`,
-      },
-    }),
-)
+const panel = vi.hoisted(() => (id: string, rootComment = false) => () => ({
+  default: {
+    template: `${rootComment ? '<!-- root note -->' : ''}<div data-panel="${id}">${id}</div>`,
+  },
+}))
 vi.mock('@/modules/send/ModuleSend.vue', panel('send'))
 vi.mock('@/modules/swap/ModuleSwap.vue', panel('swap'))
 vi.mock('@/modules/trade/ModuleTrade.vue', panel('trade'))
@@ -54,6 +51,7 @@ vi.mock('@/modules/perps/ModulePerpsTrade.vue', panel('perps', true))
 vi.mock('@/modules/purchase/ModulePurchase.vue', panel('purchase'))
 const empty = vi.hoisted(() => () => ({ default: { render: () => null } }))
 vi.mock('@/components/core_layouts/MarketingTooltip.vue', empty)
+vi.mock('@/components/core_layouts/StocksUnlockedTooltip.vue', empty)
 vi.mock('@/modules/rwa_rewards/RwaRewardModal.vue', empty)
 vi.mock('@/components/core_layouts/wallet/TheDepositDialog.vue', empty)
 

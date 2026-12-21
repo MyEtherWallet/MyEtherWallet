@@ -83,6 +83,10 @@ vi.mock('@/modules/home/components/HeroBanner.vue', () => ({
 vi.mock('@/modules/rwa_rewards/RwaHomeBanner.vue', () => ({
   default: { template: '<div data-test="rwa-home-banner" />' },
 }))
+// Same story: its store reaches walletStore. Covered in its own spec.
+vi.mock('@/modules/home/components/HomeStocksUnlockedBanner.vue', () => ({
+  default: { template: '<div data-test="stocks-unlocked-banner" />' },
+}))
 vi.mock('@/modules/home/components/HeroWatchlistBanner.vue', () => ({
   default: {
     emits: ['add'],
