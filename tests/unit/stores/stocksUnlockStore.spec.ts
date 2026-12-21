@@ -145,12 +145,20 @@ describe('stocksUnlockStore', () => {
   it('polls balances while the connected wallet is empty', async () => {
     useStocksUnlockStore()
     await settle(0)
-    vi.advanceTimersByTime(60_000)
+    vi.advanceTimersByTime(120_000)
     expect(refreshBalances).toHaveBeenCalledWith({ silent: true })
 
     await settle(187)
     refreshBalances.mockClear()
-    vi.advanceTimersByTime(60_000)
+    vi.advanceTimersByTime(120_000)
+    expect(refreshBalances).not.toHaveBeenCalled()
+  })
+
+  it('leaves watch-only wallets alone: they never get the toast', async () => {
+    isWatchOnly.value = true
+    useStocksUnlockStore()
+    await settle(0)
+    vi.advanceTimersByTime(120_000)
     expect(refreshBalances).not.toHaveBeenCalled()
   })
 })

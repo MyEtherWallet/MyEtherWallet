@@ -10,8 +10,9 @@ import { useRefreshBalances } from '@/composables/useRefreshBalances'
 import { safeLocalStorage } from '@/utils/safeStorage'
 import { ToastType } from '@/types/notification'
 
-// An empty wallet is waiting for its first deposit: check for it this often.
-const EMPTY_WALLET_POLL_MS = 60_000
+// An empty wallet is waiting for its first deposit: check for it this often
+// (same pace as the Home hero card's balance poll).
+const EMPTY_WALLET_POLL_MS = 120_000
 
 /**
  * "Stocks trading unlocked": the wallet holds crypto (ETH pays the fees) but no
@@ -130,9 +131,11 @@ export const useStocksUnlockStore = defineStore('stocksUnlock', () => {
   )
 
   // No push for incoming funds, so an empty wallet is re-read until one lands.
+  // Watch-only wallets never get the toast, so they aren't polled.
   const isWaitingForDeposit = computed(
     () =>
       isWalletConnected.value &&
+      !isWatchOnly.value &&
       !isLoadingBalances.value &&
       cryptoFiat.value.isZero() &&
       !hasStocks.value,
