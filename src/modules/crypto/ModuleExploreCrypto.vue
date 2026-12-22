@@ -3,7 +3,7 @@
     <AppTableWrapper
       v-model:search="searchInput"
       :title="$t('crypto.explore_tokens')"
-      :search-placeholder="$t('crypto.search')"
+      :search-placeholder="$t('common.search_by_name_or_address')"
       title-tag="h1"
     >
       <template #filters>
@@ -224,16 +224,16 @@
         class="w-full flex flex-col items-center justify-center mx-auto text-text-subtle py-10 text-s-14"
       >
         <p
-          v-if="selectedCryptoFilter.value === 'watchlist' && !searchInput"
+          v-if="selectedCryptoFilter.value === 'watchlist' && !searchQuery"
           class="mb-1 text-center lg:mt-10"
         >
           {{ $t('crypto.no_watchlisted_tokens') }}
         </p>
-        <p v-if="searchInput" class="mb-1 text-center lg:my-10">
-          {{ $t('crypto.no_results_for', { search: searchInput }) }}
+        <p v-if="searchQuery" class="mb-1 text-center lg:my-10">
+          {{ $t('crypto.no_results_for', { search: searchQuery }) }}
         </p>
         <button
-          v-if="selectedCryptoFilter.value === 'watchlist' && !searchInput"
+          v-if="selectedCryptoFilter.value === 'watchlist' && !searchQuery"
           class="underline lg:mb-10"
           @click="selectedCryptoFilter = cryptoFilterOptions[0]"
         >
@@ -309,6 +309,7 @@ import {
   CryptoMarketEvent,
   CryptoMarketLocation,
 } from '@/analytics'
+import { redactSearchAddress } from '@/analytics/redactSearchAddress'
 import { useI18n } from 'vue-i18n'
 import AppIcon from '@/components/icon/AppIcon.vue'
 
@@ -335,6 +336,8 @@ const {
   currentChainhasSwapSupport,
 } = storeToRefs(chainsStore)
 const searchInput = ref('')
+// Pasted addresses often carry stray whitespace.
+const searchQuery = computed(() => searchInput.value.trim())
 const activeSort = ref({ label: '', value: '' })
 const selectedChainFilter = ref<Chain | null>(null)
 const openChainDialog = ref<boolean>(false)
@@ -658,7 +661,7 @@ const fetchGainersUrl = computed(() => {
       : `filterChain=${selectedChainFilter.value.name}`
   const direction =
     selectedCryptoFilter.value.value !== 'topGainers' ? 'ASC' : 'DESC'
-  return `${baseUrl}?${defaultChain}&page=${page.value}&perPage=${PER_PAGE}&sort=PRICE_CHANGE_PERCENTAGE_24H_${direction}&search=${searchInput.value}`
+  return `${baseUrl}?${defaultChain}&page=${page.value}&perPage=${PER_PAGE}&sort=PRICE_CHANGE_PERCENTAGE_24H_${direction}&search=${encodeURIComponent(searchQuery.value)}`
 })
 
 const fetchTableUrl = computed(() => {
@@ -667,7 +670,7 @@ const fetchTableUrl = computed(() => {
     !selectedChainFilter.value || selectedChainFilter.value.name === 'all'
       ? ''
       : `filterChain=${selectedChainFilter.value.name}`
-  return `${baseUrl}?${defaultChain}&page=${page.value}&perPage=${PER_PAGE}&sort=${sort.value.key}_${sort.value.direction.toUpperCase()}&search=${searchInput.value}${selectedCryptoFilter.value.value !== 'all' ? '&category=' + selectedCryptoFilter.value.value : ''}`
+  return `${baseUrl}?${defaultChain}&page=${page.value}&perPage=${PER_PAGE}&sort=${sort.value.key}_${sort.value.direction.toUpperCase()}&search=${encodeURIComponent(searchQuery.value)}${selectedCryptoFilter.value.value !== 'all' ? '&category=' + selectedCryptoFilter.value.value : ''}`
 })
 
 const {
@@ -870,15 +873,15 @@ onFetchTokenTableResponse(() => {
 const debounceTrackSearch = useDebounceFn((value: string) => {
   if (value) {
     analytics.trackCryptoMarketSearchEvent(CryptoMarketEvent.SEARCH_TOKEN, {
-      searchValue: value,
+      searchValue: redactSearchAddress(value),
     })
   }
 }, 500)
 
 watch(
-  () => searchInput.value,
+  () => searchQuery.value,
   () => {
-    debounceTrackSearch(searchInput.value)
+    debounceTrackSearch(searchQuery.value)
     page.value = 1
     isLoading.value = true
     tokens.value = []

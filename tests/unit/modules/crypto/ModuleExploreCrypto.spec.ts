@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { ref, type Ref } from 'vue'
@@ -21,6 +21,7 @@ vi.mock('@vueuse/core', async importOriginal => ({
 
 const trackSort = vi.fn()
 const trackClickToken = vi.fn()
+const trackSearch = vi.fn()
 vi.mock('@/analytics', async () => ({
   ...(await vi.importActual('@/analytics/events')),
   analytics: new Proxy(
@@ -31,7 +32,9 @@ vi.mock('@/analytics', async () => ({
           ? trackSort
           : key === 'trackCryptoMarketClickTokenEvent'
             ? trackClickToken
-            : () => {},
+            : key === 'trackCryptoMarketSearchEvent'
+              ? trackSearch
+              : () => {},
     },
   ),
 }))
@@ -119,7 +122,11 @@ import ModuleExploreCrypto from '@/modules/crypto/ModuleExploreCrypto.vue'
 import AppTableRow from '@/components/table/AppTableRow.vue'
 import AppTableCell from '@/components/table/AppTableCell.vue'
 import { useChainsStore } from '@/stores/chainsStore'
-import { CryptoMarketEvent, CryptoMarketLocation } from '@/analytics/events'
+import {
+  CryptoMarketEvent,
+  CryptoMarketLocation,
+  SEARCH_VALUE_ADDRESS,
+} from '@/analytics/events'
 import { TOKEN_INFO_ROUTE_NAMES } from '@/router/routeNames'
 
 const i18n = createI18n({
@@ -297,4 +304,72 @@ describe('ModuleExploreCrypto table (MEW-2469)', () => {
       }
     },
   )
+})
+
+describe('ModuleExploreCrypto search by address (MEW-2769)', () => {
+  const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    setActivePinia(createPinia())
+    fetches.length = 0
+    trackSearch.mockClear()
+    cardWidth.value = 1300
+    respond = true
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    delete routeQuery.category
+  })
+
+  const search = async (value: string) => {
+    const w = await mountModule()
+    fetches.forEach(f => f.execute.mockClear())
+    await w.get('input').setValue(value)
+    await vi.advanceTimersByTimeAsync(600)
+    return w
+  }
+
+  it('sends a pasted address without the surrounding whitespace', async () => {
+    await search(`  ${USDC} `)
+    expect(tableUrl().searchParams.get('search')).toBe(USDC)
+    expect(fetches[1].execute).toHaveBeenCalledTimes(1)
+  })
+
+  it('cleans the query in Top Gainers too', async () => {
+    routeQuery.category = 'topGainers'
+    await search(` ${USDC} `)
+    const { searchParams } = new URL(fetches[0].url.value)
+    expect(searchParams.get('search')).toBe(USDC)
+  })
+
+  it('encodes characters that would break the query string', async () => {
+    await search('a&category=b#c')
+    expect(tableUrl().searchParams.get('search')).toBe('a&category=b#c')
+    expect(tableUrl().searchParams.get('category')).toBeNull()
+  })
+
+  it('does not refetch when only whitespace is typed', async () => {
+    await search('   ')
+    expect(fetches[1].execute).not.toHaveBeenCalled()
+    expect(trackSearch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [USDC, SEARCH_VALUE_ADDRESS],
+    ['usdc', 'usdc'],
+  ])('tracks a search for %s as %s', async (value, searchValue) => {
+    await search(value)
+    expect(trackSearch).toHaveBeenCalledExactlyOnceWith(
+      CryptoMarketEvent.SEARCH_TOKEN,
+      { searchValue },
+    )
+  })
+
+  it('tells the user the search takes an address', async () => {
+    const w = await mountModule()
+    expect(w.get('input').attributes('placeholder')).toBe(
+      'common.search_by_name_or_address',
+    )
+  })
 })
