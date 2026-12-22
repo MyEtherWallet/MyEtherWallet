@@ -115,6 +115,15 @@ describe('the policy', () => {
     )
   })
 
+  // Only the Translate path, not every stylesheet gstatic.com serves.
+  it('lets Chrome’s Google Translate style a translated page', () => {
+    expect(directive(policy, 'style-src')).toEqual([
+      "'self'",
+      "'unsafe-inline'",
+      'https://www.gstatic.com/_/translate_http/',
+    ])
+  })
+
   it('keeps other sites from framing the app', () => {
     expect(directive(policy, 'frame-ancestors')).toEqual(["'none'"])
   })
