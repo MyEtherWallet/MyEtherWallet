@@ -80,6 +80,7 @@
 import { ref, computed, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { analytics, GlobalSearchEvent } from '@/analytics'
+import { redactSearchAddress } from '@/analytics/redactSearchAddress'
 import { useGlobalSearch } from '../composables/useGlobalSearch'
 import GlobalSearchSection from './GlobalSearchSection.vue'
 import RecentlyViewedChips from './RecentlyViewedChips.vue'
@@ -120,7 +121,7 @@ watch(showEmptyState, empty => {
   if (empty) {
     analytics.trackGlobalSearchTokenNotFoundEvent(
       GlobalSearchEvent.TOKEN_NOT_FOUND,
-      { searchString: debouncedQuery.value },
+      { searchString: redactSearchAddress(debouncedQuery.value) },
     )
   }
 })

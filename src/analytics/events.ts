@@ -651,6 +651,9 @@ export type CryptoMarketFilterPayload = {
   value: string
 }
 
+/** Sent in place of the search text when the user searched for an address. */
+export const SEARCH_VALUE_ADDRESS = 'contract_address'
+
 export type CryptoMarketSearchPayload = {
   searchValue: string
 }
