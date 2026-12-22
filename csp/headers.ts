@@ -100,6 +100,9 @@ const INTERCOM = {
   media: ['https://js.intercomcdn.com', 'https://downloads.intercomcdn.com'],
 }
 
+/** The stylesheet Chrome's built-in Google Translate adds to a translated page. */
+const GOOGLE_TRANSLATE_STYLES = 'https://www.gstatic.com/_/translate_http/'
+
 /** `<script>` types the browser runs; any other type is a data block. */
 const RUNS = /^(module|(text|application)\/(java|ecma)script)?$/i
 
@@ -151,7 +154,7 @@ export const reportOnlyPolicy = (scriptHashes: string[]): string => {
       ["'self'", "'wasm-unsafe-eval'", ...scriptHashes, ...INTERCOM.scripts],
     ],
     // Vue style bindings and the libraries' injected styles need inline.
-    ['style-src', ["'self'", "'unsafe-inline'"]],
+    ['style-src', ["'self'", "'unsafe-inline'", GOOGLE_TRANSLATE_STYLES]],
     ['img-src', ["'self'", 'data:', 'blob:', 'https:']],
     ['font-src', ["'self'", 'data:', ...INTERCOM.fonts]],
     ['media-src', ["'self'", ...INTERCOM.media]],
