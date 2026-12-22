@@ -4,7 +4,10 @@ const WALLET_URL = 'https://auth.privy.io/apps/app-1/embedded-wallets'
 
 const fake = vi.hoisted(() => ({
   setMessagePoster: vi.fn(),
-  onMessage: vi.fn(),
+  // Like the SDK's handler, which reads `event` before anything else.
+  onMessage: vi.fn((message: { event: string }) =>
+    message.event.startsWith('privy:'),
+  ),
   reload: vi.fn(),
 }))
 
@@ -101,6 +104,24 @@ describe('walletIframe', () => {
     expect(() =>
       messageFrom(frame().contentWindow, 'https://auth.privy.io', '{not json'),
     ).not.toThrow()
+    expect(fake.onMessage).not.toHaveBeenCalled()
+  })
+
+  it('ignores an iframe message that is not a Privy event, so the SDK never throws on it', () => {
+    mountWalletIframe()
+    const errors: unknown[] = []
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.error)
+      event.preventDefault()
+    }
+    window.addEventListener('error', onError)
+
+    for (const data of [{}, { type: 'x' }, '{"foo":1}', 5, 'null', null]) {
+      messageFrom(frame().contentWindow, 'https://auth.privy.io', data)
+    }
+    window.removeEventListener('error', onError)
+
+    expect(errors).toEqual([])
     expect(fake.onMessage).not.toHaveBeenCalled()
   })
 

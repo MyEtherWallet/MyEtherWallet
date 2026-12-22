@@ -46,6 +46,9 @@ export const mountWalletIframe = (): void => {
         return
       }
     }
+    // Other scripts in the frame can post too; the SDK reads `event` first
+    // and throws on anything without it.
+    if (typeof (data as { event?: unknown } | null)?.event !== 'string') return
     privy.embeddedWallet.onMessage(
       data as Parameters<typeof privy.embeddedWallet.onMessage>[0],
     )
