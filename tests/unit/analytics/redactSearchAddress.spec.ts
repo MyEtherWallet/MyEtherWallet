@@ -17,10 +17,13 @@ describe('redactSearchAddress', () => {
     expect(redactSearchAddress(value)).toBe(SEARCH_VALUE_ADDRESS)
   })
 
-  it.each(['usdc', '0x', '0x Protocol', 'Wrapped liquid staked Ether 2.0'])(
-    'keeps text: %s',
-    value => {
-      expect(redactSearchAddress(value)).toBe(value)
-    },
-  )
+  it.each([
+    'usdc',
+    '0x',
+    '0x Protocol',
+    'Wrapped liquid staked Ether 2.0',
+    'HarryPotterObamaSonic10Inu',
+  ])('keeps text: %s', value => {
+    expect(redactSearchAddress(value)).toBe(value)
+  })
 })
