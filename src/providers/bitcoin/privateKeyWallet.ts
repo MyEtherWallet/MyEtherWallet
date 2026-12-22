@@ -5,11 +5,23 @@ import { WalletType, type HexPrefixedString } from '../types'
 import HDkey from 'hdkey'
 
 import { Psbt } from 'bitcoinjs-lib'
-import { ECPairFactory } from 'ecpair'
-import * as tinysecp from 'tiny-secp256k1'
+import { ECPairFactory, type ECPairAPI } from 'ecpair'
 import { INFO_MAP } from '../common/btcInfo'
 import * as bitcoinMessage from 'bitcoinjs-message'
-const ECPair = ECPairFactory(tinysecp)
+
+let ecPairLoading: Promise<ECPairAPI> | undefined
+
+// Loaded on demand: its wasm init is a top-level await, which must stay out
+// of the entry chunk.
+const loadECPair = (): Promise<ECPairAPI> => {
+  ecPairLoading ??= import('tiny-secp256k1')
+    .then(ECPairFactory)
+    .catch(error => {
+      ecPairLoading = undefined
+      throw error
+    })
+  return ecPairLoading
+}
 
 export default class BitcoinPrivateKeyWallet extends BaseBtcWallet {
   private privateKey: Buffer
@@ -28,6 +40,7 @@ export default class BitcoinPrivateKeyWallet extends BaseBtcWallet {
   override async SignTransaction(
     serializedTx: HexPrefixedString,
   ): Promise<PostSignedTransaction> {
+    const ECPair = await loadECPair()
     const priv = ECPair.fromPrivateKey(this.privateKey, {
       network: INFO_MAP[this.chainName].network,
     })
@@ -49,6 +62,7 @@ export default class BitcoinPrivateKeyWallet extends BaseBtcWallet {
   }
 
   override async getAddress(): Promise<string> {
+    const ECPair = await loadECPair()
     const priv = ECPair.fromPrivateKey(this.privateKey, {
       network: INFO_MAP[this.chainName].network,
     })
@@ -61,6 +75,7 @@ export default class BitcoinPrivateKeyWallet extends BaseBtcWallet {
   }
 
   override async getPublicKey(): Promise<HexPrefixedString> {
+    const ECPair = await loadECPair()
     const priv = ECPair.fromPrivateKey(this.privateKey, {
       network: INFO_MAP[this.chainName].network,
     })
